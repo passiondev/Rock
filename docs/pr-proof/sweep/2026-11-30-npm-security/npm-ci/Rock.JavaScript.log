@@ -1,0 +1,102 @@
+===== npm ci Rock.JavaScript =====
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: mml-react@0.4.7
+npm warn Found: react@19.1.0
+npm warn node_modules/react
+npm warn   react@"^19.1.0" from the root project
+npm warn   21 more (@react-aria/focus, @react-aria/interactions, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer react@"^18.0.0 || ^17.0.0 || ^16.8.0" from mml-react@0.4.7
+npm warn node_modules/stream-chat-react/node_modules/mml-react
+npm warn   optional mml-react@"^0.4.7" from stream-chat-react@13.1.2
+npm warn   node_modules/stream-chat-react
+npm warn
+npm warn Conflicting peer dependency: react@18.3.1
+npm warn node_modules/react
+npm warn   peer react@"^18.0.0 || ^17.0.0 || ^16.8.0" from mml-react@0.4.7
+npm warn   node_modules/stream-chat-react/node_modules/mml-react
+npm warn     optional mml-react@"^0.4.7" from stream-chat-react@13.1.2
+npm warn     node_modules/stream-chat-react
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: mml-react@0.4.7
+npm warn Found: react-dom@19.1.0
+npm warn node_modules/react-dom
+npm warn   react-dom@"^19.1.0" from the root project
+npm warn   6 more (@react-aria/focus, @react-aria/interactions, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer react-dom@"^18.0.0 || ^17.0.0 || ^16.8.0" from mml-react@0.4.7
+npm warn node_modules/stream-chat-react/node_modules/mml-react
+npm warn   optional mml-react@"^0.4.7" from stream-chat-react@13.1.2
+npm warn   node_modules/stream-chat-react
+npm warn
+npm warn Conflicting peer dependency: react-dom@18.3.1
+npm warn node_modules/react-dom
+npm warn   peer react-dom@"^18.0.0 || ^17.0.0 || ^16.8.0" from mml-react@0.4.7
+npm warn   node_modules/stream-chat-react/node_modules/mml-react
+npm warn     optional mml-react@"^0.4.7" from stream-chat-react@13.1.2
+npm warn     node_modules/stream-chat-react
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: react-image-gallery@1.2.12
+npm warn Found: react@19.1.0
+npm warn node_modules/react
+npm warn   react@"^19.1.0" from the root project
+npm warn   21 more (@react-aria/focus, @react-aria/interactions, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer react@"^16.0.0 || ^17.0.0 || ^18.0.0" from react-image-gallery@1.2.12
+npm warn node_modules/stream-chat-react/node_modules/react-image-gallery
+npm warn   react-image-gallery@"1.2.12" from stream-chat-react@13.1.2
+npm warn   node_modules/stream-chat-react
+npm warn
+npm warn Conflicting peer dependency: react@18.3.1
+npm warn node_modules/react
+npm warn   peer react@"^16.0.0 || ^17.0.0 || ^18.0.0" from react-image-gallery@1.2.12
+npm warn   node_modules/stream-chat-react/node_modules/react-image-gallery
+npm warn     react-image-gallery@"1.2.12" from stream-chat-react@13.1.2
+npm warn     node_modules/stream-chat-react
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: react-popper@2.3.0
+npm warn Found: react@19.1.0
+npm warn node_modules/react
+npm warn   react@"^19.1.0" from the root project
+npm warn   21 more (@react-aria/focus, @react-aria/interactions, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer react@"^16.8.0 || ^17 || ^18" from react-popper@2.3.0
+npm warn node_modules/stream-chat-react/node_modules/react-popper
+npm warn   react-popper@"^2.3.0" from stream-chat-react@13.1.2
+npm warn   node_modules/stream-chat-react
+npm warn
+npm warn Conflicting peer dependency: react@18.3.1
+npm warn node_modules/react
+npm warn   peer react@"^16.8.0 || ^17 || ^18" from react-popper@2.3.0
+npm warn   node_modules/stream-chat-react/node_modules/react-popper
+npm warn     react-popper@"^2.3.0" from stream-chat-react@13.1.2
+npm warn     node_modules/stream-chat-react
+npm warn ERESOLVE overriding peer dependency
+npm warn While resolving: react-popper@2.3.0
+npm warn Found: react-dom@19.1.0
+npm warn node_modules/react-dom
+npm warn   react-dom@"^19.1.0" from the root project
+npm warn   6 more (@react-aria/focus, @react-aria/interactions, ...)
+npm warn
+npm warn Could not resolve dependency:
+npm warn peer react-dom@"^16.8.0 || ^17 || ^18" from react-popper@2.3.0
+npm warn node_modules/stream-chat-react/node_modules/react-popper
+npm warn   react-popper@"^2.3.0" from stream-chat-react@13.1.2
+npm warn   node_modules/stream-chat-react
+npm warn
+npm warn Conflicting peer dependency: react-dom@18.3.1
+npm warn node_modules/react-dom
+npm warn   peer react-dom@"^16.8.0 || ^17 || ^18" from react-popper@2.3.0
+npm warn   node_modules/stream-chat-react/node_modules/react-popper
+npm warn     react-popper@"^2.3.0" from stream-chat-react@13.1.2
+npm warn     node_modules/stream-chat-react
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+npm warn deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported
+npm warn deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported
+
+added 692 packages in 10s
+EXIT:0

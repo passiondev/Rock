@@ -1,0 +1,97 @@
+===== blocks-test =====
+cwd Rock.JavaScript.Obsidian.Blocks
+cmd npm test
+
+> test
+> jest
+
+FAIL tests/Event/registrationEntry.fees.spec.ts
+  ● Test suite failed to run
+
+    File not found: ./Tests/tsconfig.json (resolved as: /agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/Tests/tsconfig.json)
+
+      at ConfigSet.resolvePath (node_modules/ts-jest/dist/legacy/config/config-set.js:616:19)
+      at ConfigSet._setupConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:322:71)
+      at new ConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:206:14)
+      at TsJestTransformer._createConfigSet (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:119:16)
+      at TsJestTransformer._configsFor (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:98:34)
+      at TsJestTransformer.getCacheKey (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:249:30)
+
+FAIL tests/Issues/issue5612.spec.ts
+  ● Test suite failed to run
+
+    File not found: ./Tests/tsconfig.json (resolved as: /agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/Tests/tsconfig.json)
+
+      at ConfigSet.resolvePath (node_modules/ts-jest/dist/legacy/config/config-set.js:616:19)
+      at ConfigSet._setupConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:322:71)
+      at new ConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:206:14)
+      at TsJestTransformer._createConfigSet (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:119:16)
+      at TsJestTransformer._configsFor (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:98:34)
+      at TsJestTransformer.getCacheKey (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:249:30)
+
+FAIL tests/Issues/issue5607.spec.ts
+  ● Test suite failed to run
+
+    File not found: ./Tests/tsconfig.json (resolved as: /agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/Tests/tsconfig.json)
+
+      at ConfigSet.resolvePath (node_modules/ts-jest/dist/legacy/config/config-set.js:616:19)
+      at ConfigSet._setupConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:322:71)
+      at new ConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:206:14)
+      at TsJestTransformer._createConfigSet (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:119:16)
+      at TsJestTransformer._configsFor (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:98:34)
+      at TsJestTransformer.getCacheKey (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:249:30)
+
+FAIL tests/Issues/issue5610.spec.ts
+  ● Test suite failed to run
+
+    File not found: ./Tests/tsconfig.json (resolved as: /agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/Tests/tsconfig.json)
+
+      at ConfigSet.resolvePath (node_modules/ts-jest/dist/legacy/config/config-set.js:616:19)
+      at ConfigSet._setupConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:322:71)
+      at new ConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:206:14)
+      at TsJestTransformer._createConfigSet (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:119:16)
+      at TsJestTransformer._configsFor (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:98:34)
+      at TsJestTransformer.getCacheKey (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:249:30)
+
+FAIL tests/Issues/issue5547.spec.ts
+  ● Test suite failed to run
+
+    File not found: ./Tests/tsconfig.json (resolved as: /agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/Tests/tsconfig.json)
+
+      at ConfigSet.resolvePath (node_modules/ts-jest/dist/legacy/config/config-set.js:616:19)
+      at ConfigSet._setupConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:322:71)
+      at new ConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:206:14)
+      at TsJestTransformer._createConfigSet (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:119:16)
+      at TsJestTransformer._configsFor (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:98:34)
+      at TsJestTransformer.getCacheKey (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:249:30)
+
+FAIL tests/Issues/issue5425.spec.ts
+  ● Test suite failed to run
+
+    File not found: ./Tests/tsconfig.json (resolved as: /agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/Tests/tsconfig.json)
+
+      at ConfigSet.resolvePath (node_modules/ts-jest/dist/legacy/config/config-set.js:616:19)
+      at ConfigSet._setupConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:322:71)
+      at new ConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:206:14)
+      at TsJestTransformer._createConfigSet (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:119:16)
+      at TsJestTransformer._configsFor (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:98:34)
+      at TsJestTransformer.getCacheKey (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:249:30)
+
+FAIL tests/Event/registrationEntry.spec.ts
+  ● Test suite failed to run
+
+    File not found: ./Tests/tsconfig.json (resolved as: /agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/Tests/tsconfig.json)
+
+      at ConfigSet.resolvePath (node_modules/ts-jest/dist/legacy/config/config-set.js:616:19)
+      at ConfigSet._setupConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:322:71)
+      at new ConfigSet (node_modules/ts-jest/dist/legacy/config/config-set.js:206:14)
+      at TsJestTransformer._createConfigSet (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:119:16)
+      at TsJestTransformer._configsFor (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:98:34)
+      at TsJestTransformer.getCacheKey (node_modules/ts-jest/dist/legacy/ts-jest-transformer.js:249:30)
+
+Test Suites: 7 failed, 7 total
+Tests:       0 total
+Snapshots:   0 total
+Time:        3.037 s
+Ran all test suites.
+EXIT:1

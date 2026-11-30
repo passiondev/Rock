@@ -44,5 +44,8 @@
     "signalr-no-jquery": "0.2.0",
     "stream-chat": "^9.6.0",
     "stream-chat-react": "^13.1.2"
+  },
+  "overrides": {
+    "form-data": "4.0.6"
   }
 }

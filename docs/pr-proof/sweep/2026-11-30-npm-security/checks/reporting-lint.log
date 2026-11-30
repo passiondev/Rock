@@ -1,0 +1,8 @@
+===== reporting-lint =====
+cwd Rock.JavaScript.Obsidian.Reporting
+cmd npm run lint
+
+> lint
+> eslint --ext .ts --ext .obs src
+
+EXIT:0
