@@ -1,0 +1,2 @@
+<dependency id="AngleSharp" version="1.7.2" exclude="Build,Analyzers" />
+<dependency id="AngleSharp" version="1.7.2" exclude="Build,Analyzers" />

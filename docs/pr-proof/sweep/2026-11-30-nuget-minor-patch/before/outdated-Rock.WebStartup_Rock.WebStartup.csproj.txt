@@ -1,0 +1,13 @@
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock.WebStartup` has the following updates to its packages
+   [net472]: 
+   Top-level Package                                Requested   Resolved   Latest
+   > Microsoft.Extensions.DependencyInjection       10.0.0      10.0.0     11.0.0
+   > Microsoft.Extensions.Logging.Abstractions      10.0.0      10.0.0     11.0.0
+   > OpenTelemetry                                  1.14.0      1.14.0     1.21.0
+   > OpenTelemetry.Api                              1.14.0      1.14.0     1.21.0
+

@@ -1,0 +1,2 @@
+resx_files=4
+path_rewrites=106

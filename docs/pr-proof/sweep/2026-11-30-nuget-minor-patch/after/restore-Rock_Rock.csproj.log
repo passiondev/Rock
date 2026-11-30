@@ -1,0 +1,39 @@
+  Determining projects to restore...
+  Restored /agent/repos/Rock/Rock.DownhillCss/Rock.DownhillCss.csproj (in 174 ms).
+  Restored /agent/repos/Rock/Rock.Common/Rock.Common.csproj (in 174 ms).
+  Restored /agent/repos/Rock/Rock.Enums/Rock.Enums.csproj (in 1 ms).
+  Restored /agent/repos/Rock/Rock.Lava.Shared/Rock.Lava.Shared.csproj (in 1 ms).
+  Restored /agent/repos/Rock/Rock.ViewModels/Rock.ViewModels.csproj (in 1 ms).
+  Restored /agent/repos/Rock/Rock.Version/Rock.Version.csproj (in 0.9 ms).
+  Restored /agent/repos/Rock/Rock.Lava/Rock.Lava.csproj (in 522 ms).
+  Restored /agent/repos/Rock/Rock.Lava.Fluid/Rock.Lava.Fluid.csproj (in 825 ms).
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'AngleSharp' 1.4.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-pgww-w46g-26qg [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-2f33-pr97-265q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-2x83-8g95-xh59 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-382j-8mxh-c7x2 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-cj9g-3mj2-g8vv [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-cxmj-83gh-fp49 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-hv8m-jj95-wg3x [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q2h6-ghwm-5qm8 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-qhmf-xw27-6rqr [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-qhrr-8q5h-9q3h [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-v72x-2h86-7f8m [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-vh6j-jc39-fggf [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-w567-gjr2-hm5j [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wfr3-xj75-pfwh [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.11.1 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605: Warning As Error: Detected package downgrade: System.IO.Pipelines from 10.0.10 to 10.0.0. Reference the package directly from the project to select a different version.  [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605:  Rock -> System.Text.Json 10.0.10 -> System.IO.Pipelines (>= 10.0.10)  [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605:  Rock -> System.IO.Pipelines (>= 10.0.0) [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605: Warning As Error: Detected package downgrade: Microsoft.Extensions.FileProviders.Abstractions from 10.0.10 to 10.0.0. Reference the package directly from the project to select a different version.  [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605:  Rock -> Azure.Core 1.65.0 -> Microsoft.Extensions.Hosting.Abstractions 10.0.10 -> Microsoft.Extensions.FileProviders.Abstractions (>= 10.0.10)  [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605:  Rock -> Microsoft.Extensions.FileProviders.Abstractions (>= 10.0.0) [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605: Warning As Error: Detected package downgrade: Microsoft.IdentityModel.Clients.ActiveDirectory from 3.19.8 to 2.29.0. Reference the package directly from the project to select a different version.  [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605:  Rock -> MassTransit.AzureServiceBus 5.5.6 -> WindowsAzure.ServiceBus 5.2.0 -> Microsoft.IdentityModel.Clients.ActiveDirectory (>= 3.19.8)  [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : error NU1605:  Rock -> Microsoft.IdentityModel.Clients.ActiveDirectory (>= 2.29.0) [TargetFramework=net472]
+  Failed to restore /agent/repos/Rock/Rock/Rock.csproj (in 1.42 sec).

@@ -1,0 +1,12 @@
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock.Tests` has the following updates to its packages
+   [net472]: 
+   Top-level Package             Requested   Resolved   Latest 
+   > Microsoft.NET.Test.Sdk      18.0.1      18.0.1     18.12.0
+   > Moq                         4.20.72     4.20.72    4.21.0 
+   > MSTest                      4.0.2       4.0.2      4.5.3  
+
