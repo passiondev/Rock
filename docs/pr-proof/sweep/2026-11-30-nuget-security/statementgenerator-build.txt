@@ -1,0 +1,9 @@
+/home/ubuntu/.dotnet/sdk/9.0.321/Microsoft.Common.CurrentVersion.targets(1259,5): error MSB3644: The reference assemblies for .NETFramework,Version=v4.7.2 were not found. To resolve this, install the Developer Pack (SDK/Targeting Pack) for this framework version or retarget your application. You can download .NET Framework Developer Packs at https://aka.ms/msbuild/developerpacks [/agent/repos/Rock/Applications/Wpf/Rock.Wpf/Rock.Wpf.csproj]
+
+Build FAILED.
+
+/home/ubuntu/.dotnet/sdk/9.0.321/Microsoft.Common.CurrentVersion.targets(1259,5): error MSB3644: The reference assemblies for .NETFramework,Version=v4.7.2 were not found. To resolve this, install the Developer Pack (SDK/Targeting Pack) for this framework version or retarget your application. You can download .NET Framework Developer Packs at https://aka.ms/msbuild/developerpacks [/agent/repos/Rock/Applications/Wpf/Rock.Wpf/Rock.Wpf.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:01.61
