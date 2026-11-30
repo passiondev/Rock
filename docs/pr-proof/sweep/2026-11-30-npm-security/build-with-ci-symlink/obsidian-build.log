@@ -1,0 +1,65 @@
+===== obsidian-build =====
+cwd Rock.JavaScript.Obsidian
+cmd npm run build
+symlink: lrwxrwxrwx 1 ubuntu ubuntu 5 Nov 30 01:41 Rock.JavaScript.Obsidian/build -> Build
+
+> build
+> npm run build-core && npm run build-framework && npm run copy-webforms-core && echo '' > dist/.buildstamp && echo DONE
+
+
+> build-core
+> webpack --no-color && lessc --js System/vendor.less dist/System/obsidian-vendor.css && cleancss --source-map dist/System/obsidian-vendor.css -o dist/System/obsidian-vendor.min.css
+
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+asset obsidian-vendor.js 563 KiB [compared for emit] [minimized] [big] (name: obsidian-vendor)
+asset obsidian-core.js 16 KiB [compared for emit] [minimized] (name: obsidian-core)
+cached modules 2.12 MiB (javascript) 1.21 KiB (runtime) [cached] 301 modules
+
+WARNING in asset size limit: The following asset(s) exceed the recommended size limit (244 KiB).
+This can impact web performance.
+Assets: 
+  obsidian-vendor.js (563 KiB)
+
+WARNING in entrypoint size limit: The following entrypoint(s) combined asset size exceeds the recommended limit (244 KiB). This can impact web performance.
+Entrypoints:
+  obsidian-vendor (563 KiB)
+      obsidian-vendor.js
+
+WARNING in webpack performance recommendations: 
+You can limit the size of your bundles by using import() or require.ensure to lazy load some parts of your application.
+For more info visit https://webpack.js.org/guides/code-splitting/
+
+webpack 5.102.1 compiled with 3 warnings in 241 ms
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 15, column 20:
+15   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 24, column 20:
+24   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 33, column 20:
+33   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 42, column 20:
+42   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 51, column 20:
+51   .typography-title(
+
+
+> build-framework
+> npm run build:types && node ./Build/rollup-mt.js Framework/rollup.config.cjs
+
+
+> build:types
+> node ./Build/build-types.js
+
+Project 'Framework/Enums/tsconfig.json' built in 2,476ms.
+Project 'Framework/SystemGuids/tsconfig.json' built in 1,427ms.
+Project 'Framework/Libs/tsconfig.json' built in 1,473ms.
+Project 'Framework/ViewModels/tsconfig.json' built in 1,334ms.
+Framework/Utility/address.ts(20,57): error TS2307: Cannot find module '@Obsidian/ViewModels/Rest/Controls/AddressControlValidateAddressOptionsBag' or its corresponding type declarations.
+Framework/Utility/address.ts(21,57): error TS2307: Cannot find module '@Obsidian/ViewModels/Rest/Controls/AddressControlValidateAddressResultsBag' or its corresponding type declarations.
+Framework/Utility/treeItemProviders.ts(42,51): error TS2307: Cannot find module '@Obsidian/ViewModels/Rest/Controls/UniversalItemTreePickerOptionsBag' or its corresponding type declarations.
+Project 'Framework/Utility/tsconfig.json' failed to build in 2,083ms.
+Build completed in 8.9s.
+Error: The following projects never attempted to build: Framework/Core/tsconfig.json, Framework/ValidationRules/tsconfig.json, Framework/Utility/tsconfig.json, Framework/PageState/tsconfig.json, Framework/Controls/tsconfig.json, Framework/Directives/tsconfig.json, Framework/FieldTypes/tsconfig.json, Framework/Templates/tsconfig.json
