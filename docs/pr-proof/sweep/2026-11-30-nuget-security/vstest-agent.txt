@@ -1,0 +1,25 @@
+VSTest version 17.14.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+  Skipped FunctionSingleParameter_IsCalledOnce (1234,"search jason j",["jason j"])
+  Skipped FunctionSingleParameter_IsCalledOnce (1234,"search for the person entity with a name like jason j",["jason j"])
+  Skipped FunctionSingleParameter_IsCalledOnce (1234,"search for the decker group",["decker group"])
+  Skipped FunctionFourParameter_IsCalledOnce (1234,"search jason j",["jason/j//","/jason/j/","jason j/Jason/J/","jason j/Jason//"])
+  Skipped FunctionFourParameter_IsCalledOnce (1234,"search for the person entity with a name like jason j",["jason j/jason/j/","/jason/j/","jason j/Jason/J/","/Jason/J/"])
+  Skipped FunctionFourParameter_IsCalledOnce (1234,"search for the decker group",["///decker","decker group///decker group","///Decker Group","///decker group"])
+  Skipped FunctionWithArrayParameter_IsCalledOnce (1234,"search jason j",["/jason/j//person","jason j////","jason j/Jason/J//person","/Jason/J//person"])
+  Skipped FunctionWithArrayParameter_IsCalledOnce (1234,"search for the person entity with a name like jason j",["/jason/j//person","jason j/Jason/J//person","jason j/jason/j//person"])
+  Skipped FunctionWithArrayParameter_IsCalledOnce (1234,"search for the decker group",["///decker/group","decker group///decker/group","decker group///Decker Group/group","decker group///decker group/group"])
+  Skipped FunctionWithArrayParameter_IsCalledOnce (1234,"search for decker as either a person entity or group entity",["decker////person,group"])
+  Skipped FunctionWithCommaDelimitedParameter_IsCalledOnce (1234,"search jason j",["/jason/j//","/j/j//","/jason/j//person","jason j/Jason/J//person"])
+  Skipped FunctionWithCommaDelimitedParameter_IsCalledOnce (1234,"search for the person entity with a name like jason j",["/jason/j//person","jason j/jason/j//person","jason j/Jason/J//person"])
+  Skipped FunctionWithCommaDelimitedParameter_IsCalledOnce (1234,"search for the decker group",["///decker/","///decker/group","decker///decker/group","///decker group/group"])
+  Skipped FunctionWithCommaDelimitedParameter_IsCalledOnce (1234,"search for decker as either a person entity or group entity",["decker////person,group"])
+  Skipped DetermineDateRangeFunctionCall_WorksAsExpected ("Determine the date range for this week",["this week"]) [< 1 ms]
+  Skipped DetermineDateRangeFunctionCall_WorksAsExpected ("Show me the date range for last 3 months",["last 3 months"]) [< 1 ms]
+  Skipped DetermineDateRangeFunctionCall_WorksAsExpected ("I want a range for March 14th to July 31st",["March 14th to July 31st"]) [< 1 ms]
+  Skipped GetCurrentDateTimeFunctionCall_WorksAsExpected ("what is today","2025-07-30T12:00:00") [< 1 ms]
+  Skipped GetCurrentDateTimeFunctionCall_WorksAsExpected ("what is the current date and time?","2025-07-30T12:00:00") [< 1 ms]
+
+Passed!  - Failed:     0, Passed:   111, Skipped:    19, Total:   130, Duration: 1 s - Rock.AI.Agent.Tests.dll (net472)

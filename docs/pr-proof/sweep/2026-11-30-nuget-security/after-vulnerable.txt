@@ -1,0 +1,140 @@
+######## Rock/Rock.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock` has the following vulnerable packages
+   [net472]: 
+   Top-level Package           Requested   Resolved   Severity   Advisory URL                                     
+   > jQuery                    1.12.4      1.12.4     Moderate   https://github.com/advisories/GHSA-rmxg-73gg-4p98
+                                                      Moderate   https://github.com/advisories/GHSA-jpcq-cgw6-v4j6
+                                                      Moderate   https://github.com/advisories/GHSA-6c3j-c64m-qhgq
+                                                      Moderate   https://github.com/advisories/GHSA-gxr4-xjj5-5px2
+   > RestSharp                 105.2.3     105.2.3    High       https://github.com/advisories/GHSA-9pq7-rcxv-47vq
+   > SixLabors.ImageSharp      2.1.12      2.1.12     Moderate   https://github.com/advisories/GHSA-gwg2-r3hj-4w44
+                                                      High       https://github.com/advisories/GHSA-j3p4-wp97-rph4
+                                                      High       https://github.com/advisories/GHSA-j9gm-c75j-xc9q
+                                                      Moderate   https://github.com/advisories/GHSA-wmxv-xphr-5c9g
+                                                      High       https://github.com/advisories/GHSA-jjfr-hcj7-qf5w
+
+
+######## Rock.Oidc/Rock.Oidc.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock.Oidc` has the following vulnerable packages
+   [net472]: 
+   Transitive Package          Resolved   Severity   Advisory URL                                     
+   > jQuery                    1.12.4     Moderate   https://github.com/advisories/GHSA-rmxg-73gg-4p98
+                                          Moderate   https://github.com/advisories/GHSA-jpcq-cgw6-v4j6
+                                          Moderate   https://github.com/advisories/GHSA-6c3j-c64m-qhgq
+                                          Moderate   https://github.com/advisories/GHSA-gxr4-xjj5-5px2
+   > RestSharp                 105.2.3    High       https://github.com/advisories/GHSA-9pq7-rcxv-47vq
+   > SixLabors.ImageSharp      2.1.12     Moderate   https://github.com/advisories/GHSA-gwg2-r3hj-4w44
+                                          High       https://github.com/advisories/GHSA-j3p4-wp97-rph4
+                                          High       https://github.com/advisories/GHSA-j9gm-c75j-xc9q
+                                          Moderate   https://github.com/advisories/GHSA-wmxv-xphr-5c9g
+                                          High       https://github.com/advisories/GHSA-jjfr-hcj7-qf5w
+
+
+######## Rock.WebStartup/Rock.WebStartup.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock.WebStartup` has the following vulnerable packages
+   [net472]: 
+   Transitive Package          Resolved   Severity   Advisory URL                                     
+   > jQuery                    1.12.4     Moderate   https://github.com/advisories/GHSA-rmxg-73gg-4p98
+                                          Moderate   https://github.com/advisories/GHSA-jpcq-cgw6-v4j6
+                                          Moderate   https://github.com/advisories/GHSA-6c3j-c64m-qhgq
+                                          Moderate   https://github.com/advisories/GHSA-gxr4-xjj5-5px2
+   > RestSharp                 105.2.3    High       https://github.com/advisories/GHSA-9pq7-rcxv-47vq
+   > SixLabors.ImageSharp      2.1.12     Moderate   https://github.com/advisories/GHSA-gwg2-r3hj-4w44
+                                          High       https://github.com/advisories/GHSA-j3p4-wp97-rph4
+                                          High       https://github.com/advisories/GHSA-j9gm-c75j-xc9q
+                                          Moderate   https://github.com/advisories/GHSA-wmxv-xphr-5c9g
+                                          High       https://github.com/advisories/GHSA-jjfr-hcj7-qf5w
+
+
+######## Rock.AI.Agent/Rock.AI.Agent.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock.AI.Agent` has the following vulnerable packages
+   [net472]: 
+   Transitive Package                   Resolved   Severity   Advisory URL                                     
+   > jQuery                             1.12.4     Moderate   https://github.com/advisories/GHSA-rmxg-73gg-4p98
+                                                   Moderate   https://github.com/advisories/GHSA-jpcq-cgw6-v4j6
+                                                   Moderate   https://github.com/advisories/GHSA-6c3j-c64m-qhgq
+                                                   Moderate   https://github.com/advisories/GHSA-gxr4-xjj5-5px2
+   > Microsoft.SemanticKernel.Core      1.67.1     Critical   https://github.com/advisories/GHSA-2ww3-72rp-wpp4
+   > RestSharp                          105.2.3    High       https://github.com/advisories/GHSA-9pq7-rcxv-47vq
+   > SixLabors.ImageSharp               2.1.12     Moderate   https://github.com/advisories/GHSA-gwg2-r3hj-4w44
+                                                   High       https://github.com/advisories/GHSA-j3p4-wp97-rph4
+                                                   High       https://github.com/advisories/GHSA-j9gm-c75j-xc9q
+                                                   Moderate   https://github.com/advisories/GHSA-wmxv-xphr-5c9g
+                                                   High       https://github.com/advisories/GHSA-jjfr-hcj7-qf5w
+
+
+######## Rock.Common/Rock.Common.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+The given project `Rock.Common` has no vulnerable packages given the current sources.
+
+######## Applications/RockCloudPrint/Rock.CloudPrint.Shared/Rock.CloudPrint.Shared.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+The given project `Rock.CloudPrint.Shared` has no vulnerable packages given the current sources.
+
+######## Applications/RockCloudPrint/Rock.CloudPrint.Service/Rock.CloudPrint.Service.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+The given project `Rock.CloudPrint.Service` has no vulnerable packages given the current sources.
+
+######## Rock.Tests.Integration/Rock.Tests.Integration.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock.Tests.Integration` has the following vulnerable packages
+   [net472]: 
+   Transitive Package          Resolved   Severity   Advisory URL                                     
+   > jQuery                    1.12.4     Moderate   https://github.com/advisories/GHSA-rmxg-73gg-4p98
+                                          Moderate   https://github.com/advisories/GHSA-jpcq-cgw6-v4j6
+                                          Moderate   https://github.com/advisories/GHSA-6c3j-c64m-qhgq
+                                          Moderate   https://github.com/advisories/GHSA-gxr4-xjj5-5px2
+   > RestSharp                 105.2.3    High       https://github.com/advisories/GHSA-9pq7-rcxv-47vq
+   > SixLabors.ImageSharp      2.1.12     Moderate   https://github.com/advisories/GHSA-gwg2-r3hj-4w44
+                                          High       https://github.com/advisories/GHSA-j3p4-wp97-rph4
+                                          High       https://github.com/advisories/GHSA-j9gm-c75j-xc9q
+                                          Moderate   https://github.com/advisories/GHSA-wmxv-xphr-5c9g
+                                          High       https://github.com/advisories/GHSA-jjfr-hcj7-qf5w
+   > SSH.NET                   2025.1.0   High       https://github.com/advisories/GHSA-q939-rpr3-3284
+                                          High       https://github.com/advisories/GHSA-mggc-4xg6-vcxf
+
+
+######## Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+The given project `Rock.Build.Tasks` has no vulnerable packages given the current sources.
+

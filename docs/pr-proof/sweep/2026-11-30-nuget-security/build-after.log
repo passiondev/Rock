@@ -1,0 +1,665 @@
+######## BUILD Rock/Rock.csproj -p:TargetFrameworks=net472 -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  All projects are up-to-date for restore.
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Copying files to RockWeb.
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(171,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(224,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(259,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+    Rock.dll => ../RockWeb/Bin/Rock.dll
+    Rock.pdb => ../RockWeb/Bin/Rock.pdb
+    Rock.xml => ../RockWeb/Bin/Rock.xml
+    Azure.AI.DocumentIntelligence.dll => ../RockWeb/Bin/Azure.AI.DocumentIntelligence.dll
+    Azure.Core.Amqp.dll => ../RockWeb/Bin/Azure.Core.Amqp.dll
+    Azure.Messaging.ServiceBus.dll => ../RockWeb/Bin/Azure.Messaging.ServiceBus.dll
+    BCrypt.Net.dll => ../RockWeb/Bin/BCrypt.Net.dll
+    CSScriptLibrary.dll => ../RockWeb/Bin/CSScriptLibrary.dll
+    Microsoft.CodeAnalysis.CSharp.Scripting.dll => ../RockWeb/Bin/Microsoft.CodeAnalysis.CSharp.Scripting.dll
+    Microsoft.CodeAnalysis.CSharp.dll => ../RockWeb/Bin/Microsoft.CodeAnalysis.CSharp.dll
+    Microsoft.CodeAnalysis.Scripting.dll => ../RockWeb/Bin/Microsoft.CodeAnalysis.Scripting.dll
+    Microsoft.CodeAnalysis.dll => ../RockWeb/Bin/Microsoft.CodeAnalysis.dll
+    Mono.CSharp.dll => ../RockWeb/Bin/Mono.CSharp.dll
+    System.Reflection.Metadata.dll => ../RockWeb/Bin/System.Reflection.Metadata.dll
+    dotless.Core.dll => ../RockWeb/Bin/dotless.Core.dll
+    EF6.TagWith.dll => ../RockWeb/Bin/EF6.TagWith.dll
+    FirebaseAdmin.dll => ../RockWeb/Bin/FirebaseAdmin.dll
+    Google.Api.Gax.dll => ../RockWeb/Bin/Google.Api.Gax.dll
+    Google.Api.Gax.Rest.dll => ../RockWeb/Bin/Google.Api.Gax.Rest.dll
+    Google.Apis.dll => ../RockWeb/Bin/Google.Apis.dll
+    Google.Apis.Auth.dll => ../RockWeb/Bin/Google.Apis.Auth.dll
+    Google.Apis.Core.dll => ../RockWeb/Bin/Google.Apis.Core.dll
+    Google.Apis.Storage.v1.dll => ../RockWeb/Bin/Google.Apis.Storage.v1.dll
+    Google.Cloud.Storage.V1.dll => ../RockWeb/Bin/Google.Cloud.Storage.V1.dll
+    GreenPipes.dll => ../RockWeb/Bin/GreenPipes.dll
+    IdentityModel.dll => ../RockWeb/Bin/IdentityModel.dll
+    MassTransit.dll => ../RockWeb/Bin/MassTransit.dll
+    MassTransit.Abstractions.dll => ../RockWeb/Bin/MassTransit.Abstractions.dll
+    MassTransit.Azure.ServiceBus.Core.dll => ../RockWeb/Bin/MassTransit.Azure.ServiceBus.Core.dll
+    MassTransit.AzureServiceBusTransport.dll => ../RockWeb/Bin/MassTransit.AzureServiceBusTransport.dll
+    MassTransit.RabbitMqTransport.dll => ../RockWeb/Bin/MassTransit.RabbitMqTransport.dll
+    Microsoft.AspNetCore.Connections.Abstractions.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Connections.Abstractions.dll
+    Microsoft.AspNetCore.Http.Connections.Client.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Http.Connections.Client.dll
+    Microsoft.AspNetCore.Http.Connections.Common.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Http.Connections.Common.dll
+    Microsoft.AspNetCore.Http.Features.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Http.Features.dll
+    Microsoft.Azure.Amqp.dll => ../RockWeb/Bin/Microsoft.Azure.Amqp.dll
+    Microsoft.Azure.SignalR.AspNet.dll => ../RockWeb/Bin/Microsoft.Azure.SignalR.AspNet.dll
+    Microsoft.Azure.SignalR.Common.dll => ../RockWeb/Bin/Microsoft.Azure.SignalR.Common.dll
+    Microsoft.Azure.SignalR.Protocols.dll => ../RockWeb/Bin/Microsoft.Azure.SignalR.Protocols.dll
+    Microsoft.Extensions.Diagnostics.HealthChecks.dll => ../RockWeb/Bin/Microsoft.Extensions.Diagnostics.HealthChecks.dll
+    Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions.dll => ../RockWeb/Bin/Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions.dll
+    Microsoft.Extensions.Hosting.Abstractions.dll => ../RockWeb/Bin/Microsoft.Extensions.Hosting.Abstractions.dll
+    Microsoft.Extensions.Logging.EventSource.dll => ../RockWeb/Bin/Microsoft.Extensions.Logging.EventSource.dll
+    Microsoft.WindowsAzure.Configuration.dll => ../RockWeb/Bin/Microsoft.WindowsAzure.Configuration.dll
+    NewId.dll => ../RockWeb/Bin/NewId.dll
+    RabbitMQ.Client.dll => ../RockWeb/Bin/RabbitMQ.Client.dll
+    UAParser.dll => ../RockWeb/Bin/UAParser.dll
+    Microsoft.ServiceBus.dll => ../RockWeb/Bin/Microsoft.ServiceBus.dll
+    xxHashSharp.dll => ../RockWeb/Bin/xxHashSharp.dll
+    cs/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/cs/Microsoft.Web.XmlTransform.resources.dll
+    de/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/de/Microsoft.Web.XmlTransform.resources.dll
+    es/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/es/Microsoft.Web.XmlTransform.resources.dll
+    fr/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/fr/Microsoft.Web.XmlTransform.resources.dll
+    it/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/it/Microsoft.Web.XmlTransform.resources.dll
+    ja/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/ja/Microsoft.Web.XmlTransform.resources.dll
+    ko/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/ko/Microsoft.Web.XmlTransform.resources.dll
+    pl/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/pl/Microsoft.Web.XmlTransform.resources.dll
+    pt-BR/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/pt-BR/Microsoft.Web.XmlTransform.resources.dll
+    ru/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/ru/Microsoft.Web.XmlTransform.resources.dll
+    tr/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/tr/Microsoft.Web.XmlTransform.resources.dll
+    zh-Hans/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/zh-Hans/Microsoft.Web.XmlTransform.resources.dll
+    zh-Hant/Microsoft.Web.XmlTransform.resources.dll => ../RockWeb/Bin/zh-Hant/Microsoft.Web.XmlTransform.resources.dll
+    EntityFramework.Utilities.dll => ../RockWeb/Bin/EntityFramework.Utilities.dll
+    EPPlus.dll => ../RockWeb/Bin/EPPlus.dll
+    EXIFextractor.dll => ../RockWeb/Bin/EXIFextractor.dll
+    FCM.Net.dll => ../RockWeb/Bin/FCM.Net.dll
+    Quartz.dll => ../RockWeb/Bin/Quartz.dll
+    Rock.Common.Tv.dll => ../RockWeb/Bin/Rock.Common.Tv.dll
+    stream-chat-net.dll => ../RockWeb/Bin/stream-chat-net.dll
+    C5.dll => ../RockWeb/Bin/C5.dll
+    Rock.Common.Tv.pdb => ../RockWeb/Bin/Rock.Common.Tv.pdb
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(171,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(224,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(259,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+    13 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:20.59
+BUILD_EXIT Rock/Rock.csproj 0
+######## BUILD Rock.Oidc/Rock.Oidc.csproj -p:TargetFrameworks=net472 -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+  Restored /agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj (in 1.05 sec).
+  9 of 10 projects are up-to-date for restore.
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Copying files to RockWeb.
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+  Rock.Oidc -> /agent/repos/Rock/Rock.Oidc/bin/Release/net472/Rock.Oidc.dll
+  Copying files to RockWeb.
+    Rock.Oidc.dll => ../RockWeb/Bin/Rock.Oidc.dll
+    Rock.Oidc.pdb => ../RockWeb/Bin/Rock.Oidc.pdb
+    AspNet.Security.OpenIdConnect.Primitives.dll => ../RockWeb/Bin/AspNet.Security.OpenIdConnect.Primitives.dll
+    Microsoft.AspNetCore.Cryptography.Internal.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Cryptography.Internal.dll
+    Microsoft.AspNetCore.DataProtection.dll => ../RockWeb/Bin/Microsoft.AspNetCore.DataProtection.dll
+    Microsoft.AspNetCore.DataProtection.Abstractions.dll => ../RockWeb/Bin/Microsoft.AspNetCore.DataProtection.Abstractions.dll
+    Microsoft.AspNetCore.DataProtection.Extensions.dll => ../RockWeb/Bin/Microsoft.AspNetCore.DataProtection.Extensions.dll
+    Microsoft.AspNetCore.Hosting.Abstractions.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Hosting.Abstractions.dll
+    Microsoft.AspNetCore.Hosting.Server.Abstractions.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Hosting.Server.Abstractions.dll
+    Microsoft.AspNetCore.Http.Abstractions.dll => ../RockWeb/Bin/Microsoft.AspNetCore.Http.Abstractions.dll
+    Microsoft.IdentityModel.Protocol.Extensions.dll => ../RockWeb/Bin/Microsoft.IdentityModel.Protocol.Extensions.dll
+    Microsoft.Owin.Security.Interop.dll => ../RockWeb/Bin/Microsoft.Owin.Security.Interop.dll
+    Microsoft.Win32.Registry.dll => ../RockWeb/Bin/Microsoft.Win32.Registry.dll
+    Owin.Security.OAuth.Validation.dll => ../RockWeb/Bin/Owin.Security.OAuth.Validation.dll
+    Owin.Security.OpenIdConnect.Extensions.dll => ../RockWeb/Bin/Owin.Security.OpenIdConnect.Extensions.dll
+    Owin.Security.OpenIdConnect.Server.dll => ../RockWeb/Bin/Owin.Security.OpenIdConnect.Server.dll
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.Oidc/Rock.Oidc.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+    10 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:03.64
+BUILD_EXIT Rock.Oidc/Rock.Oidc.csproj 0
+######## BUILD Rock.WebStartup/Rock.WebStartup.csproj -p:TargetFrameworks=net472 -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+  Restored /agent/repos/Rock/Rock.Migrations/Rock.Migrations.csproj (in 269 ms).
+  Restored /agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj (in 269 ms).
+  Restored /agent/repos/Rock/Rock.Rest/Rock.Rest.csproj (in 225 ms).
+  9 of 12 projects are up-to-date for restore.
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+  Copying files to RockWeb.
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+  Rock.Rest -> /agent/repos/Rock/Rock.Rest/bin/Release/net472/Rock.Rest.dll
+  Copying files to RockWeb.
+    Rock.Rest.dll => ../RockWeb/Bin/Rock.Rest.dll
+    Rock.Rest.pdb => ../RockWeb/Bin/Rock.Rest.pdb
+    Rock.Rest.xml => ../RockWeb/Bin/Rock.Rest.xml
+    de/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/de/Microsoft.Data.Edm.resources.dll
+    es/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/es/Microsoft.Data.Edm.resources.dll
+    fr/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/fr/Microsoft.Data.Edm.resources.dll
+    it/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/it/Microsoft.Data.Edm.resources.dll
+    ja/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/ja/Microsoft.Data.Edm.resources.dll
+    ko/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/ko/Microsoft.Data.Edm.resources.dll
+    ru/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/ru/Microsoft.Data.Edm.resources.dll
+    zh-Hans/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/zh-Hans/Microsoft.Data.Edm.resources.dll
+    zh-Hant/Microsoft.Data.Edm.resources.dll => ../RockWeb/Bin/zh-Hant/Microsoft.Data.Edm.resources.dll
+    de/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/de/Microsoft.Data.OData.resources.dll
+    es/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/es/Microsoft.Data.OData.resources.dll
+    fr/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/fr/Microsoft.Data.OData.resources.dll
+    it/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/it/Microsoft.Data.OData.resources.dll
+    ja/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/ja/Microsoft.Data.OData.resources.dll
+    ko/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/ko/Microsoft.Data.OData.resources.dll
+    ru/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/ru/Microsoft.Data.OData.resources.dll
+    zh-Hans/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/zh-Hans/Microsoft.Data.OData.resources.dll
+    zh-Hant/Microsoft.Data.OData.resources.dll => ../RockWeb/Bin/zh-Hant/Microsoft.Data.OData.resources.dll
+    de/System.Spatial.resources.dll => ../RockWeb/Bin/de/System.Spatial.resources.dll
+    es/System.Spatial.resources.dll => ../RockWeb/Bin/es/System.Spatial.resources.dll
+    fr/System.Spatial.resources.dll => ../RockWeb/Bin/fr/System.Spatial.resources.dll
+    it/System.Spatial.resources.dll => ../RockWeb/Bin/it/System.Spatial.resources.dll
+    ja/System.Spatial.resources.dll => ../RockWeb/Bin/ja/System.Spatial.resources.dll
+    ko/System.Spatial.resources.dll => ../RockWeb/Bin/ko/System.Spatial.resources.dll
+    ru/System.Spatial.resources.dll => ../RockWeb/Bin/ru/System.Spatial.resources.dll
+    zh-Hans/System.Spatial.resources.dll => ../RockWeb/Bin/zh-Hans/System.Spatial.resources.dll
+    zh-Hant/System.Spatial.resources.dll => ../RockWeb/Bin/zh-Hant/System.Spatial.resources.dll
+  Rock.Migrations -> /agent/repos/Rock/Rock.Migrations/bin/Release/net472/Rock.Migrations.dll
+  Copying files to RockWeb.
+    Rock.Migrations.dll => ../RockWeb/Bin/Rock.Migrations.dll
+    Rock.Migrations.pdb => ../RockWeb/Bin/Rock.Migrations.pdb
+  Rock.WebStartup -> /agent/repos/Rock/Rock.WebStartup/bin/Release/net472/Rock.WebStartup.dll
+  Copying files to RockWeb.
+    Rock.WebStartup.dll => ../RockWeb/Bin/Rock.WebStartup.dll
+    Rock.WebStartup.pdb => ../RockWeb/Bin/Rock.WebStartup.pdb
+    Rock.WebStartup.xml => ../RockWeb/Bin/Rock.WebStartup.xml
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.WebStartup/Rock.WebStartup.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+    10 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:07.20
+BUILD_EXIT Rock.WebStartup/Rock.WebStartup.csproj 0
+######## BUILD Rock.AI.Agent/Rock.AI.Agent.csproj -p:TargetFrameworks=net472 -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+  Restored /agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj (in 789 ms).
+  9 of 10 projects are up-to-date for restore.
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Copying files to RockWeb.
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+  Rock.AI.Agent -> /agent/repos/Rock/Rock.AI.Agent/bin/Release/net472/Rock.AI.Agent.dll
+  Copying files to RockWeb.
+    Rock.AI.Agent.dll => ../RockWeb/Bin/Rock.AI.Agent.dll
+    Rock.AI.Agent.pdb => ../RockWeb/Bin/Rock.AI.Agent.pdb
+    Azure.AI.OpenAI.dll => ../RockWeb/Bin/Azure.AI.OpenAI.dll
+    Microsoft.Extensions.AI.OpenAI.dll => ../RockWeb/Bin/Microsoft.Extensions.AI.OpenAI.dll
+    Microsoft.Extensions.Caching.Memory.dll => ../RockWeb/Bin/Microsoft.Extensions.Caching.Memory.dll
+    Microsoft.ML.Tokenizers.dll => ../RockWeb/Bin/Microsoft.ML.Tokenizers.dll
+    Microsoft.ML.Tokenizers.Data.O200kBase.dll => ../RockWeb/Bin/Microsoft.ML.Tokenizers.Data.O200kBase.dll
+    Microsoft.Recognizers.Definitions.dll => ../RockWeb/Bin/Microsoft.Recognizers.Definitions.dll
+    Microsoft.Recognizers.Text.dll => ../RockWeb/Bin/Microsoft.Recognizers.Text.dll
+    Microsoft.Recognizers.Text.DataTypes.TimexExpression.dll => ../RockWeb/Bin/Microsoft.Recognizers.Text.DataTypes.TimexExpression.dll
+    Microsoft.Recognizers.Text.DateTime.dll => ../RockWeb/Bin/Microsoft.Recognizers.Text.DateTime.dll
+    Microsoft.Recognizers.Text.Number.dll => ../RockWeb/Bin/Microsoft.Recognizers.Text.Number.dll
+    Microsoft.Recognizers.Text.NumberWithUnit.dll => ../RockWeb/Bin/Microsoft.Recognizers.Text.NumberWithUnit.dll
+    Microsoft.SemanticKernel.dll => ../RockWeb/Bin/Microsoft.SemanticKernel.dll
+    Microsoft.SemanticKernel.Connectors.AzureOpenAI.dll => ../RockWeb/Bin/Microsoft.SemanticKernel.Connectors.AzureOpenAI.dll
+    Microsoft.SemanticKernel.Connectors.OpenAI.dll => ../RockWeb/Bin/Microsoft.SemanticKernel.Connectors.OpenAI.dll
+    Microsoft.SemanticKernel.Core.dll => ../RockWeb/Bin/Microsoft.SemanticKernel.Core.dll
+    OpenAI.dll => ../RockWeb/Bin/OpenAI.dll
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.AI.Agent/Rock.AI.Agent.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+    10 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:03.82
+BUILD_EXIT Rock.AI.Agent/Rock.AI.Agent.csproj 0
+######## BUILD Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj -p:TargetFrameworks=net472 -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+  Restored /agent/repos/Rock/Rock.Mailgun/Rock.Mailgun.csproj (in 336 ms).
+  Restored /agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj (in 366 ms).
+  Restored /agent/repos/Rock/Rock.Tests.Shared/Rock.Tests.Shared.csproj (in 366 ms).
+  12 of 15 projects are up-to-date for restore.
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Copying files to RockWeb.
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+  Rock.Rest -> /agent/repos/Rock/Rock.Rest/bin/Release/net472/Rock.Rest.dll
+  Copying files to RockWeb.
+  Rock.Mailgun -> /agent/repos/Rock/Rock.Mailgun/bin/Release/net472/Rock.Mailgun.dll
+  Copying files to RockWeb.
+    Rock.Mailgun.dll => ../RockWeb/Bin/Rock.Mailgun.dll
+    Rock.Mailgun.pdb => ../RockWeb/Bin/Rock.Mailgun.pdb
+  Rock.Migrations -> /agent/repos/Rock/Rock.Migrations/bin/Release/net472/Rock.Migrations.dll
+  Copying files to RockWeb.
+  Rock.AI.Agent -> /agent/repos/Rock/Rock.AI.Agent/bin/Release/net472/Rock.AI.Agent.dll
+  Copying files to RockWeb.
+  Rock.Tests.Shared -> /agent/repos/Rock/Rock.Tests.Shared/bin/Release/net472/Rock.Tests.Shared.dll
+  Rock.AI.Agent.Tests -> /agent/repos/Rock/Rock.AI.Agent.Tests/bin/Release/net472/Rock.AI.Agent.Tests.dll
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+    10 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.04
+BUILD_EXIT Rock.AI.Agent.Tests/Rock.AI.Agent.Tests.csproj 0
+######## BUILD Rock.Common/Rock.Common.csproj -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+  Restored /agent/repos/Rock/Rock.Enums/Rock.Enums.csproj (in 174 ms).
+  Restored /agent/repos/Rock/Rock.Common/Rock.Common.csproj (in 1.1 sec).
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+    Rock.Enums.dll => ../RockWeb/Bin/Rock.Enums.dll
+    Rock.Enums.pdb => ../RockWeb/Bin/Rock.Enums.pdb
+    Rock.Enums.xml => ../RockWeb/Bin/Rock.Enums.xml
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net9.0/Rock.Enums.dll
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net9.0/Rock.Common.dll
+  Copying files to RockWeb.
+    Rock.Common.dll => ../RockWeb/Bin/Rock.Common.dll
+    Rock.Common.pdb => ../RockWeb/Bin/Rock.Common.pdb
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.37
+BUILD_EXIT Rock.Common/Rock.Common.csproj 0
+######## BUILD Applications/RockCloudPrint/Rock.CloudPrint.Shared/Rock.CloudPrint.Shared.csproj -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+  Restored /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Shared/Rock.CloudPrint.Shared.csproj (in 196 ms).
+  Rock.CloudPrint.Shared -> /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Shared/bin/Release/net472/Rock.CloudPrint.Shared.dll
+  Rock.CloudPrint.Shared -> /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Shared/bin/Release/net8.0/Rock.CloudPrint.Shared.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.31
+BUILD_EXIT Applications/RockCloudPrint/Rock.CloudPrint.Shared/Rock.CloudPrint.Shared.csproj 0
+######## BUILD Applications/RockCloudPrint/Rock.CloudPrint.Service/Rock.CloudPrint.Service.csproj -p:EnableWindowsTargeting=true -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+  Restored /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Shared/Rock.CloudPrint.Shared.csproj (in 798 ms).
+  Restored /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Service/Rock.CloudPrint.Service.csproj (in 1.23 sec).
+  Rock.CloudPrint.Shared -> /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Shared/bin/Release/net8.0/Rock.CloudPrint.Shared.dll
+  Rock.CloudPrint.Service -> /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Service/bin/Release/net8.0/win-x64/Rock.CloudPrint.Service.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.40
+BUILD_EXIT Applications/RockCloudPrint/Rock.CloudPrint.Service/Rock.CloudPrint.Service.csproj 0
+######## BUILD Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+  Restored /agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj (in 974 ms).
+/home/ubuntu/.nuget/packages/system.text.encoding.codepages/9.0.0/buildTransitive/netcoreapp2.0/System.Text.Encoding.CodePages.targets(4,5): warning : System.Text.Encoding.CodePages 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.security.cryptography.protecteddata/9.0.0/buildTransitive/netcoreapp2.0/System.Security.Cryptography.ProtectedData.targets(4,5): warning : System.Security.Cryptography.ProtectedData 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.diagnostics.diagnosticsource/9.0.0/buildTransitive/netcoreapp2.0/System.Diagnostics.DiagnosticSource.targets(4,5): warning : System.Diagnostics.DiagnosticSource 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.configuration.configurationmanager/9.0.0/buildTransitive/netcoreapp2.0/System.Configuration.ConfigurationManager.targets(4,5): warning : System.Configuration.ConfigurationManager 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.collections.immutable/9.0.0/buildTransitive/netcoreapp2.0/System.Collections.Immutable.targets(4,5): warning : System.Collections.Immutable 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+  Rock.Build.Tasks -> /agent/repos/Rock/Dev Tools/Rock.Build.Tasks/bin/Release/net472/Rock.Build.Tasks.dll
+  Rock.Build.Tasks -> /agent/repos/Rock/Dev Tools/Rock.Build.Tasks/bin/Release/net6.0/Rock.Build.Tasks.dll
+
+Build succeeded.
+
+/home/ubuntu/.nuget/packages/system.text.encoding.codepages/9.0.0/buildTransitive/netcoreapp2.0/System.Text.Encoding.CodePages.targets(4,5): warning : System.Text.Encoding.CodePages 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.security.cryptography.protecteddata/9.0.0/buildTransitive/netcoreapp2.0/System.Security.Cryptography.ProtectedData.targets(4,5): warning : System.Security.Cryptography.ProtectedData 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.diagnostics.diagnosticsource/9.0.0/buildTransitive/netcoreapp2.0/System.Diagnostics.DiagnosticSource.targets(4,5): warning : System.Diagnostics.DiagnosticSource 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.configuration.configurationmanager/9.0.0/buildTransitive/netcoreapp2.0/System.Configuration.ConfigurationManager.targets(4,5): warning : System.Configuration.ConfigurationManager 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+/home/ubuntu/.nuget/packages/system.collections.immutable/9.0.0/buildTransitive/netcoreapp2.0/System.Collections.Immutable.targets(4,5): warning : System.Collections.Immutable 9.0.0 doesn't support net6.0 and has not been tested with it. Consider upgrading your TargetFramework to net8.0 or later. You may also set <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings> in the project file to ignore this warning and attempt to run in this unsupported configuration at your own risk. [/agent/repos/Rock/Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj::TargetFramework=net6.0]
+    5 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.79
+BUILD_EXIT Dev Tools/Rock.Build.Tasks/Rock.Build.Tasks.csproj 0
+######## BUILD Rock.Tests/Rock.Tests.csproj -p:TargetFrameworks=net472 -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+  Restored /agent/repos/Rock/Rock.Common/Rock.Common.csproj (in 146 ms).
+  Restored /agent/repos/Rock/Rock.Enums/Rock.Enums.csproj (in 146 ms).
+  Restored /agent/repos/Rock/Rock.Slingshot.Model/Rock.Slingshot.Model.csproj (in 3 ms).
+  Restored /agent/repos/Rock/Rock.Slingshot/Rock.Slingshot.csproj (in 300 ms).
+  Restored /agent/repos/Rock/Rock.Tests/Rock.Tests.csproj (in 315 ms).
+  11 of 16 projects are up-to-date for restore.
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+    Rock.Enums.dll => ../RockWeb/Bin/Rock.Enums.dll
+    Rock.Enums.pdb => ../RockWeb/Bin/Rock.Enums.pdb
+    Rock.Enums.xml => ../RockWeb/Bin/Rock.Enums.xml
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+    Rock.Lava.Shared.dll => ../RockWeb/Bin/Rock.Lava.Shared.dll
+    Rock.Lava.Shared.pdb => ../RockWeb/Bin/Rock.Lava.Shared.pdb
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Copying files to RockWeb.
+    Rock.Common.dll => ../RockWeb/Bin/Rock.Common.dll
+    Rock.Common.pdb => ../RockWeb/Bin/Rock.Common.pdb
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+    Rock.ViewModels.dll => ../RockWeb/Bin/Rock.ViewModels.dll
+    Rock.ViewModels.pdb => ../RockWeb/Bin/Rock.ViewModels.pdb
+    Rock.ViewModels.xml => ../RockWeb/Bin/Rock.ViewModels.xml
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+  Rock.Slingshot.Model -> /agent/repos/Rock/Rock.Slingshot.Model/bin/Release/net472/Rock.Slingshot.Model.dll
+  Copying files to RockWeb.
+    Rock.Slingshot.Model.dll => ../RockWeb/Bin/Rock.Slingshot.Model.dll
+    Rock.Slingshot.Model.pdb => ../RockWeb/Bin/Rock.Slingshot.Model.pdb
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+    Rock.Lava.dll => ../RockWeb/Bin/Rock.Lava.dll
+    Rock.Lava.pdb => ../RockWeb/Bin/Rock.Lava.pdb
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+    Rock.Lava.Fluid.dll => ../RockWeb/Bin/Rock.Lava.Fluid.dll
+    Rock.Lava.Fluid.pdb => ../RockWeb/Bin/Rock.Lava.Fluid.pdb
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(171,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(224,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(259,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+    Rock.dll => ../RockWeb/Bin/Rock.dll
+    Rock.pdb => ../RockWeb/Bin/Rock.pdb
+    Rock.xml => ../RockWeb/Bin/Rock.xml
+  Rock.Rest -> /agent/repos/Rock/Rock.Rest/bin/Release/net472/Rock.Rest.dll
+  Copying files to RockWeb.
+    Rock.Rest.dll => ../RockWeb/Bin/Rock.Rest.dll
+    Rock.Rest.pdb => ../RockWeb/Bin/Rock.Rest.pdb
+    Rock.Rest.xml => ../RockWeb/Bin/Rock.Rest.xml
+  Rock.Mailgun -> /agent/repos/Rock/Rock.Mailgun/bin/Release/net472/Rock.Mailgun.dll
+  Copying files to RockWeb.
+    Rock.Mailgun.dll => ../RockWeb/Bin/Rock.Mailgun.dll
+    Rock.Mailgun.pdb => ../RockWeb/Bin/Rock.Mailgun.pdb
+  Rock.Migrations -> /agent/repos/Rock/Rock.Migrations/bin/Release/net472/Rock.Migrations.dll
+  Copying files to RockWeb.
+    Rock.Migrations.dll => ../RockWeb/Bin/Rock.Migrations.dll
+    Rock.Migrations.pdb => ../RockWeb/Bin/Rock.Migrations.pdb
+  Rock.Slingshot -> /agent/repos/Rock/Rock.Slingshot/bin/Release/net472/Rock.Slingshot.dll
+  Copying files to RockWeb.
+    Rock.Slingshot.dll => ../RockWeb/Bin/Rock.Slingshot.dll
+    Rock.Slingshot.pdb => ../RockWeb/Bin/Rock.Slingshot.pdb
+    CsvHelper.dll => ../RockWeb/Bin/CsvHelper.dll
+    Slingshot.Core.dll => ../RockWeb/Bin/Slingshot.Core.dll
+  Rock.Tests.Shared -> /agent/repos/Rock/Rock.Tests.Shared/bin/Release/net472/Rock.Tests.Shared.dll
+  Rock.Tests -> /agent/repos/Rock/Rock.Tests/bin/Release/net472/Rock.Tests.dll
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.Tests/Rock.Tests.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(171,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(224,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Observability/ObservabilityHelper.cs(259,197): warning CS0618: 'OtlpExportProtocol.Grpc' is obsolete: 'CAUTION: OTLP/gRPC is no longer supported for .NET Framework or .NET Standard targets without supplying a properly configured HttpClientFactory. It is strongly encouraged that you migrate to using OTLP/HTTPPROTOBUF.' [/agent/repos/Rock/Rock/Rock.csproj::TargetFramework=net472]
+    13 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:19.85
+BUILD_EXIT Rock.Tests/Rock.Tests.csproj 0
+######## BUILD Rock.Tests.Integration/Rock.Tests.Integration.csproj -p:TargetFrameworks=net472 -p:RunAnalyzers=false -p:RunAnalyzersDuringBuild=false -p:EnforceCodeStyleInBuild=false
+  Determining projects to restore...
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+  Restored /agent/repos/Rock/Rock.AI.OpenAI/Rock.AI.OpenAI.csproj (in 237 ms).
+  Restored /agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj (in 856 ms).
+  15 of 17 projects are up-to-date for restore.
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+  Rock.Rest -> /agent/repos/Rock/Rock.Rest/bin/Release/net472/Rock.Rest.dll
+  Copying files to RockWeb.
+  Rock.Migrations -> /agent/repos/Rock/Rock.Migrations/bin/Release/net472/Rock.Migrations.dll
+  Copying files to RockWeb.
+  Rock.Oidc -> /agent/repos/Rock/Rock.Oidc/bin/Release/net472/Rock.Oidc.dll
+  Copying files to RockWeb.
+    Rock.Oidc.dll => ../RockWeb/Bin/Rock.Oidc.dll
+    Rock.Oidc.pdb => ../RockWeb/Bin/Rock.Oidc.pdb
+  Rock.AI.OpenAI -> /agent/repos/Rock/Rock.AI.OpenAI/bin/Release/net472/Rock.AI.OpenAI.dll
+  Copying files to RockWeb.
+    Rock.AI.OpenAI.dll => ../RockWeb/Bin/Rock.AI.OpenAI.dll
+    Rock.AI.OpenAI.pdb => ../RockWeb/Bin/Rock.AI.OpenAI.pdb
+  Rock.Mailgun -> /agent/repos/Rock/Rock.Mailgun/bin/Release/net472/Rock.Mailgun.dll
+  Copying files to RockWeb.
+  Rock.WebStartup -> /agent/repos/Rock/Rock.WebStartup/bin/Release/net472/Rock.WebStartup.dll
+  Copying files to RockWeb.
+    Rock.WebStartup.dll => ../RockWeb/Bin/Rock.WebStartup.dll
+    Rock.WebStartup.pdb => ../RockWeb/Bin/Rock.WebStartup.pdb
+    Rock.WebStartup.xml => ../RockWeb/Bin/Rock.WebStartup.xml
+  Rock.Tests.Shared -> /agent/repos/Rock/Rock.Tests.Shared/bin/Release/net472/Rock.Tests.Shared.dll
+  Rock.Tests.Integration -> /agent/repos/Rock/Rock.Tests.Integration/bin/Release/net472/Rock.Tests.Integration.dll
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [/agent/repos/Rock/Rock.Tests.Integration/Rock.Tests.Integration.csproj::TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+    10 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.89
+BUILD_EXIT Rock.Tests.Integration/Rock.Tests.Integration.csproj 0
