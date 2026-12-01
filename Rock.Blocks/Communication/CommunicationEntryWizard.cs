@@ -346,9 +346,35 @@ namespace Rock.Blocks.Communication
 
         /// <summary>
         /// Gets the estimated SMS send cost, in US dollars, that triggers the cost caution.
-        /// A nonpositive amount disables it.
+        /// A blank attribute value uses the $25 default, matching the attribute's
+        /// DefaultDecimalValue. A nonpositive amount disables it.
         /// </summary>
-        private decimal? SmsCostCautionAmount => GetAttributeValue( AttributeKey.SmsCostCautionAmount ).AsDecimalOrNull();
+        private decimal? SmsCostCautionAmount => ResolveSmsCostCautionAmount( GetAttributeValue( AttributeKey.SmsCostCautionAmount ) );
+
+        /// <summary>
+        /// Resolves the SMS cost caution amount from a block attribute value.
+        /// </summary>
+        /// <param name="rawValue">The stored attribute value, or the attribute default when no value row exists.</param>
+        /// <param name="defaultAmount">The amount to use when the value is blank. Must stay in sync with the attribute's DefaultDecimalValue (25.00).</param>
+        /// <returns>
+        /// The parsed amount, or <paramref name="defaultAmount"/> when the value is blank.
+        /// An unparsable value returns null, which the client treats as "caution off".
+        /// </returns>
+        /// <remarks>
+        /// BlockCache.GetAttributeValue returns a stored empty string when a value
+        /// row exists, and only falls back to DefaultValue when there is no row.
+        /// A staff member who clears the field therefore used to get null (caution
+        /// off) instead of the documented $25 default.
+        /// </remarks>
+        internal static decimal? ResolveSmsCostCautionAmount( string rawValue, decimal defaultAmount = 25.00m )
+        {
+            if ( string.IsNullOrWhiteSpace( rawValue ) )
+            {
+                return defaultAmount;
+            }
+
+            return rawValue.AsDecimalOrNull();
+        }
 
         /// <summary>
         /// Gets the Communication entity key passed to the "CommunicationId" page parameter.
