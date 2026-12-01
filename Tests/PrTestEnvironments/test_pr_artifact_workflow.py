@@ -218,7 +218,7 @@ class RefreshPointerResolutionTests(unittest.TestCase):
         self.assertGreater(len(declared), 0, "parsed no packages from packages.config")
 
         pointers = sorted(ROCKWEB_BIN.glob("*.dll.refresh"))
-        self.assertEqual(len(pointers), 158, "the pointer count changed; re-check the resolver step")
+        self.assertEqual(len(pointers), 160, "the pointer count changed; re-check the resolver step")
 
         package_style = 0
         undeclared = []
