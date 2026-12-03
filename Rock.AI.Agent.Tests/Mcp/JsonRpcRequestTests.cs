@@ -31,7 +31,27 @@ public class JsonRpcRequestTests
 
         var request = new JsonRpcRequest( ms, AgentSerializerOptions.GetOptions( AgentType.Mcp, AudienceType.Public ) );
 
-        Assert.AreEqual( 123, request.Id );
+        Assert.AreEqual( 123L, request.Id );
+    }
+
+    [TestMethod]
+    public void Constructor_WithStringIdValue_DecodesCorrectly()
+    {
+        var ms = ToStream( "{\"id\":\"abc\"}" );
+
+        var request = new JsonRpcRequest( ms, AgentSerializerOptions.GetOptions( AgentType.Mcp, AudienceType.Public ) );
+
+        Assert.AreEqual( "abc", request.Id );
+    }
+
+    [TestMethod]
+    public void Constructor_WithExplicitNullIdValue_DecodesAsNullWithoutThrowing()
+    {
+        var ms = ToStream( "{\"id\":null}" );
+
+        var request = new JsonRpcRequest( ms, AgentSerializerOptions.GetOptions( AgentType.Mcp, AudienceType.Public ) );
+
+        Assert.IsNull( request.Id );
     }
 
     [TestMethod]
@@ -113,6 +133,17 @@ public class JsonRpcRequestTests
         var result = request.CreateResult( "test" );
 
         Assert.AreEqual( "test", result.Result );
+    }
+
+    [TestMethod]
+    public void CreateResult_WithStringId_PreservesStringId()
+    {
+        var ms = ToStream( "{\"id\": \"abc\"}" );
+        var request = new JsonRpcRequest( ms, AgentSerializerOptions.GetOptions( AgentType.Mcp, AudienceType.Public ) );
+
+        var result = request.CreateResult( "test" );
+
+        Assert.AreEqual( "abc", result.Id );
     }
 
     #endregion

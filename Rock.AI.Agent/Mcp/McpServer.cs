@@ -76,7 +76,7 @@ internal class McpServer : IMcpServer
     /// <returns>The response to the request.</returns>
     internal async Task<JsonRpcResult> HandleRequestAsync( ChatAgentImplementation agent, JsonRpcRequest request, JsonSerializerOptions serializerOptions, CancellationToken cancellationToken )
     {
-        if ( request.Method.StartsWith( "notifications/" ) || !request.Id.HasValue )
+        if ( request.Method.StartsWith( "notifications/" ) || request.Id == null )
         {
             // Indicate no response should be sent.
             return null;

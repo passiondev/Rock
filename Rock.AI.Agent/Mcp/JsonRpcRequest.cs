@@ -48,9 +48,11 @@ internal class JsonRpcRequest
 
     /// <summary>
     /// The unique identifier for the request. Will be <c>null</c> for
-    /// notification messages that do not require a response.
+    /// notification messages that do not require a response. Per JSON-RPC 2.0
+    /// the value may be a number (<see cref="long"/> or <see cref="double"/>)
+    /// or a <see cref="string"/>.
     /// </summary>
-    public long? Id => _rootElement.TryGetProperty( "id", out var idProperty ) ? idProperty.GetInt64() : ( long? ) null;
+    public object Id => GetId();
 
     /// <summary>
     /// The method name of the request, which indicates the action to be
@@ -78,6 +80,36 @@ internal class JsonRpcRequest
     #endregion
 
     #region Methods
+
+    /// <summary>
+    /// Reads the request identifier from the root element without assuming
+    /// it is numeric.
+    /// </summary>
+    /// <returns>A <see cref="long"/>, <see cref="double"/>, <see cref="string"/> or <c>null</c> if the id is missing, null or an unsupported type.</returns>
+    private object GetId()
+    {
+        if ( !_rootElement.TryGetProperty( "id", out var idProperty ) )
+        {
+            return null;
+        }
+
+        switch ( idProperty.ValueKind )
+        {
+            case JsonValueKind.Number:
+                if ( idProperty.TryGetInt64( out var longId ) )
+                {
+                    return longId;
+                }
+
+                return idProperty.TryGetDouble( out var doubleId ) ? doubleId : ( object ) null;
+
+            case JsonValueKind.String:
+                return idProperty.GetString();
+
+            default:
+                return null;
+        }
+    }
 
     /// <summary>
     /// Gets the parameters of the request as a strongly typed object.
@@ -111,12 +143,12 @@ internal class JsonRpcRequest
     /// <returns>A new instance of <see cref="JsonRpcResult"/> that represents the result.</returns>
     public JsonRpcResult CreateResult( object result )
     {
-        if ( !Id.HasValue )
+        if ( Id == null )
         {
             throw new InvalidOperationException( "Cannot create a result to a notification message." );
         }
 
-        return new JsonRpcResult( Id.Value, result );
+        return new JsonRpcResult( Id, result );
     }
 
     /// <summary>
@@ -128,12 +160,12 @@ internal class JsonRpcRequest
     /// <returns>A new instance of <see cref="JsonRpcResult"/> that represents the result.</returns>
     public JsonRpcResult CreateErrorResult( int errorCode, string errorMessage )
     {
-        if ( !Id.HasValue )
+        if ( Id == null )
         {
             throw new InvalidOperationException( "Cannot create an error result to a notification message." );
         }
 
-        return new JsonRpcResult( Id.Value, errorCode, errorMessage );
+        return new JsonRpcResult( Id, errorCode, errorMessage );
     }
 
     #endregion

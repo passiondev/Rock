@@ -117,6 +117,25 @@ public class McpServerTests : MockDatabaseTestsBase
         Assert.AreEqual( JsonRpcErrorCode.MethodNotFound, response.Error.Code );
     }
 
+    [TestMethod]
+    public async Task HandleRequest_WithStringId_EchoesStringId()
+    {
+        var rockContextMock = MockDatabaseHelper.CreateRockContextMock();
+        var rockContextFactory = MockDatabaseHelper.CreateRockContextFactory( rockContextMock );
+
+        using var scopedApp = TestHelper.CreateScopedRockApp( sc => sc.AddSingleton( rockContextFactory ) );
+
+        var mcp = new McpServer();
+        var agent = new AgentBuilder().Build( buildForMcp: true );
+        var rpcRequest = new JsonRpcRequest( JsonRpcRequestTests.ToStream( "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"method\":\"ping\"}" ), _serializerOptions );
+
+        var response = await mcp.HandleRequestAsync( ( ChatAgentImplementation ) agent.Agent, rpcRequest, _serializerOptions, CancellationToken.None );
+
+        Assert.IsNotNull( response );
+        Assert.IsNull( response.Error );
+        Assert.AreEqual( "abc", response.Id );
+    }
+
     #endregion
 
     #region Initialize Tests

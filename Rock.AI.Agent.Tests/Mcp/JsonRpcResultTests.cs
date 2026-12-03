@@ -30,6 +30,38 @@ public class JsonRpcResultTests
     }
 
     [TestMethod]
+    public void ToJson_WithStringId_WritesIdAsJsonString()
+    {
+        var result = new JsonRpcResult( "abc", "test" );
+        var ms = new MemoryStream();
+
+        result.ToJson( ms, AgentSerializerOptions.GetOptions( AgentType.Mcp, AudienceType.Public ) );
+
+        ms.Position = 0;
+        using var reader = new StreamReader( ms );
+        var element = JsonSerializer.Deserialize<JsonElement>( reader.ReadToEnd() );
+
+        Assert.AreEqual( JsonValueKind.String, element.GetProperty( "id" ).ValueKind );
+        Assert.AreEqual( "abc", element.GetProperty( "id" ).GetString() );
+    }
+
+    [TestMethod]
+    public void ToJson_WithNumericId_WritesIdAsJsonNumber()
+    {
+        var result = new JsonRpcResult( 123L, "test" );
+        var ms = new MemoryStream();
+
+        result.ToJson( ms, AgentSerializerOptions.GetOptions( AgentType.Mcp, AudienceType.Public ) );
+
+        ms.Position = 0;
+        using var reader = new StreamReader( ms );
+        var element = JsonSerializer.Deserialize<JsonElement>( reader.ReadToEnd() );
+
+        Assert.AreEqual( JsonValueKind.Number, element.GetProperty( "id" ).ValueKind );
+        Assert.AreEqual( 123L, element.GetProperty( "id" ).GetInt64() );
+    }
+
+    [TestMethod]
     public void ToJson_WithErrorResult_ReturnsExpectedJson()
     {
         var result = new JsonRpcResult( 123, 456, "test" );
