@@ -36,9 +36,10 @@ internal class JsonRpcResult
     public string Version { get; } = "2.0";
 
     /// <summary>
-    /// The identifier of the request this result corresponds to.
+    /// The identifier of the request this result corresponds to. This is
+    /// echoed back with its original JSON type (number or string).
     /// </summary>
-    public long Id { get; }
+    public object Id { get; }
 
     /// <summary>
     /// The result of the request, if successful.
@@ -60,7 +61,7 @@ internal class JsonRpcResult
     /// </summary>
     /// <param name="id">The identifier of the JSON-RPC request this result corresponds to.</param>
     /// <param name="result">The result value of the JSON-RPC operation.</param>
-    internal JsonRpcResult( long id, object result )
+    internal JsonRpcResult( object id, object result )
     {
         Id = id;
         Result = result;
@@ -72,7 +73,7 @@ internal class JsonRpcResult
     /// <param name="id">The identifier of the JSON-RPC request this result corresponds to.</param>
     /// <param name="errorCode">The code that identifies what type of error happened.</param>
     /// <param name="errorMessage">A concise description of the error.</param>
-    internal JsonRpcResult( long id, int errorCode, string errorMessage )
+    internal JsonRpcResult( object id, int errorCode, string errorMessage )
     {
         Id = id;
         Error = new JsonRpcError
