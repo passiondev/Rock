@@ -1,0 +1,91 @@
+===== obsidian-build =====
+cwd Rock.JavaScript.Obsidian
+cmd npm run build
+NODE_OPTIONS=--max-old-space-size=6144
+
+> build
+> npm run build-core && npm run build-framework && npm run copy-webforms-core && echo '' > dist/.buildstamp && echo DONE
+
+
+> build-core
+> webpack --no-color && lessc --js System/vendor.less dist/System/obsidian-vendor.css && cleancss --source-map dist/System/obsidian-vendor.css -o dist/System/obsidian-vendor.min.css
+
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+asset obsidian-vendor.js 563 KiB [emitted] [minimized] [big] (name: obsidian-vendor)
+asset obsidian-core.js 16 KiB [emitted] [minimized] (name: obsidian-core)
+orphan modules 516 KiB [orphan] 12 modules
+runtime modules 1.21 KiB 6 modules
+modules by path ./node_modules/ 1.61 MiB
+  modules by path ./node_modules/ant-design-vue/lib/ 426 KiB 121 modules
+  modules by path ./node_modules/lodash/*.js 63 KiB 91 modules
+  modules by path ./node_modules/@ant-design/ 53.4 KiB 32 modules
+  modules by path ./node_modules/@babel/runtime/ 21.2 KiB 23 modules
+  modules by path ./node_modules/@ctrl/tinycolor/dist/module/*.js 49.4 KiB
+    ./node_modules/@ctrl/tinycolor/dist/module/public_api.js + 5 modules 30.5 KiB [built] [code generated]
+    + 4 modules
+  + 9 modules
+modules by path ./System/*.ts 9.04 KiB
+  ./System/core.ts 8.25 KiB [built] [code generated]
+  ./System/vendor.ts 805 bytes [built] [code generated]
+
+WARNING in asset size limit: The following asset(s) exceed the recommended size limit (244 KiB).
+This can impact web performance.
+Assets: 
+  obsidian-vendor.js (563 KiB)
+
+WARNING in entrypoint size limit: The following entrypoint(s) combined asset size exceeds the recommended limit (244 KiB). This can impact web performance.
+Entrypoints:
+  obsidian-vendor (563 KiB)
+      obsidian-vendor.js
+
+WARNING in webpack performance recommendations: 
+You can limit the size of your bundles by using import() or require.ensure to lazy load some parts of your application.
+For more info visit https://webpack.js.org/guides/code-splitting/
+
+webpack 5.102.1 compiled with 3 warnings in 6935 ms
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 15, column 20:
+15   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 24, column 20:
+24   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 33, column 20:
+33   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 42, column 20:
+42   .typography-title(
+
+DEPRECATED WARNING: Whitespace between a mixin name and parentheses for a mixin call is deprecated in /agent/repos/Rock/Rock.JavaScript.Obsidian/node_modules/ant-design-vue/lib/style/mixins/typography.less on line 51, column 20:
+51   .typography-title(
+
+
+> build-framework
+> npm run build:types && node ./Build/rollup-mt.js Framework/rollup.config.cjs
+
+
+> build:types
+> node ./Build/build-types.js
+
+node:internal/modules/cjs/loader:1433
+  throw err;
+  ^
+
+Error: Cannot find module '../../Rock.JavaScript.Obsidian/build/build-tools'
+Require stack:
+- /agent/repos/Rock/Rock.JavaScript.Obsidian/Build/build-types.js
+    at Function._resolveFilename (node:internal/modules/cjs/loader:1430:15)
+    at defaultResolveImpl (node:internal/modules/cjs/loader:1040:19)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1045:22)
+    at Function._load (node:internal/modules/cjs/loader:1216:25)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Module.require (node:internal/modules/cjs/loader:1527:12)
+    at require (node:internal/modules/helpers:147:16)
+    at Object.<anonymous> (/agent/repos/Rock/Rock.JavaScript.Obsidian/Build/build-types.js:1:28)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [ '/agent/repos/Rock/Rock.JavaScript.Obsidian/Build/build-types.js' ]
+}
+
+Node.js v22.23.4
+EXIT:1

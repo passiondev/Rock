@@ -1,0 +1,22 @@
+node v22.23.4
+npm 10.9.9
+date 2026-11-30T01:45:15Z
+
+===== Rock.JavaScript.Obsidian =====
+liquid render: "Hello Rock"
+liquidjs 10.30.1
+axios 1.21.1
+form-data 4.0.6
+handlebars 4.7.10
+===== Rock.JavaScript.Obsidian.Blocks =====
+form-data 4.0.6
+handlebars 4.7.10
+===== Rock.JavaScript =====
+form-data 4.0.6
+axios 1.8.4
+===== Rock.JavaScript.Obsidian.Reporting =====
+@babel/core 7.29.16
+@babel/traverse 7.29.16
+@babel/preset-env 7.29.14
+@babel/preset-typescript 7.29.16
+@babel/plugin-transform-modules-systemjs 7.29.16

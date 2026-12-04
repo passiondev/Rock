@@ -1,0 +1,97 @@
+===== javascript-build =====
+cwd Rock.JavaScript
+cmd npm run build
+NODE_OPTIONS=--max-old-space-size=6144
+
+> prebuild
+> rimraf ../RockWeb/Scripts/Rock/Monaco
+
+
+> build
+> webpack --no-color && webpack --config ./webpack.config.monaco.js --no-color
+
+assets by status 26.7 KiB [cached] 4 assets
+assets by status 3.63 MiB [emitted]
+  asset streamchat.js 3.03 MiB [emitted] [minimized] [big] (name: StreamChat) 1 related asset
+  asset plyr.js 560 KiB [emitted] [minimized] [big] (name: Plyr) 1 related asset
+  asset realtime.js 54.3 KiB [emitted] [minimized] (name: RealTime) 1 related asset
+orphan modules 149 KiB [orphan] 80 modules
+runtime modules 4.42 KiB 18 modules
+javascript modules 7.16 MiB
+  modules by path ./node_modules/ 6.53 MiB 185 modules
+  modules by path ./src/ 644 KiB 77 modules
+  jsonwebtoken (ignored) 15 bytes [built] [code generated]
+asset modules 13.6 KiB (javascript) 26.7 KiB (asset)
+  modules by mime type image/svg+xml 13.5 KiB
+    data:image/svg+xml;base64,PHN2ZyB4bWxucz0i.. 400 bytes [built] [code generated]
+    data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94.. 1.04 KiB [built] [code generated]
+    + 12 modules
+  modules by path ./ 168 bytes (javascript) 26.7 KiB (asset)
+    ./node_modules/stream-chat-react/dist/assets/icons/stream-chat-icons.eot 42 bytes (javascript) 8.6 KiB (asset) [built] [code generated]
+    ./node_modules/stream-chat-react/dist/assets/icons/stream-chat-icons.woff 42 bytes (javascript) 4.88 KiB (asset) [built] [code generated]
+    + 2 modules
+
+WARNING in asset size limit: The following asset(s) exceed the recommended size limit (500 KiB).
+This can impact web performance.
+Assets: 
+  plyr.js (560 KiB)
+  streamchat.js (3.03 MiB)
+
+WARNING in entrypoint size limit: The following entrypoint(s) combined asset size exceeds the recommended limit (500 KiB). This can impact web performance.
+Entrypoints:
+  Plyr (560 KiB)
+      plyr.js
+  StreamChat (3.03 MiB)
+      streamchat.js
+
+WARNING in webpack performance recommendations: 
+You can limit the size of your bundles by using import() or require.ensure to lazy load some parts of your application.
+For more info visit https://webpack.js.org/guides/code-splitting/
+
+webpack 5.88.2 compiled with 3 warnings in 17023 ms
+assets by status 13.6 MiB [big]
+  asset ts.worker.js 6.12 MiB [emitted] [minimized] [big] 1 related asset
+  asset monaco.js 3.69 MiB [emitted] [minimized] [big] (name: Monaco) 1 related asset
+  asset css.worker.js 1.37 MiB [emitted] [minimized] [big] 1 related asset
+  asset html.worker.js 1.05 MiB [emitted] [minimized] [big] 1 related asset
+  asset json.worker.js 771 KiB [emitted] [minimized] [big] 1 related asset
+  asset editor.worker.js 644 KiB [emitted] [minimized] [big] 1 related asset
+assets by chunk 124 KiB (id hint: vendors)
+  asset 665.js 39.8 KiB [emitted] [minimized] (id hint: vendors) 1 related asset
+  asset 377.js 31 KiB [emitted] [minimized] (id hint: vendors) 1 related asset
+  asset 288.js 30.5 KiB [emitted] [minimized] (id hint: vendors) 1 related asset
+  asset 401.js 22.4 KiB [emitted] [minimized] (id hint: vendors) 1 related asset
++ 14 assets
+orphan modules 6.92 MiB [orphan] 742 modules
+runtime modules 6.96 KiB 12 modules
+code generated modules 9.02 MiB (javascript) 78.5 KiB (asset) [code generated]
+  modules by path ./node_modules/monaco-editor/esm/vs/ 9 MiB (javascript) 78.5 KiB (asset) 262 modules
+  modules by path ./node_modules/style-loader/dist/runtime/*.js 5.84 KiB
+    ./node_modules/style-loader/dist/runtime/injectStylesIntoStyleTag.js 2.42 KiB [code generated]
+    + 5 modules
+  modules by path ./node_modules/css-loader/dist/runtime/*.js 3.33 KiB
+    ./node_modules/css-loader/dist/runtime/sourceMaps.js 505 bytes [code generated]
+    + 2 modules
+  modules by mime type image/svg+xml 3.17 KiB
+    data:image/svg+xml;base64,PHN2ZyB3aWR0aD0i.. 1.59 KiB [built] [code generated]
+    data:image/svg+xml;base64,PHN2ZyB3aWR0aD0i.. 1.59 KiB [built] [code generated]
+  ./src/monaco.js 90 bytes [built] [code generated]
+  data:image/png;base64,iVBORw0KGgoAAAAN.. 268 bytes [built] [code generated]
+
+WARNING in asset size limit: The following asset(s) exceed the recommended size limit (244 KiB).
+This can impact web performance.
+Assets: 
+  css.worker.js (1.37 MiB)
+  json.worker.js (771 KiB)
+  editor.worker.js (644 KiB)
+  html.worker.js (1.05 MiB)
+  ts.worker.js (6.12 MiB)
+  monaco.js (3.69 MiB)
+
+WARNING in entrypoint size limit: The following entrypoint(s) combined asset size exceeds the recommended limit (244 KiB). This can impact web performance.
+Entrypoints:
+  Monaco (3.69 MiB)
+      monaco.js
+
+webpack 5.88.2 compiled with 2 warnings in 38451 ms
+EXIT:0
