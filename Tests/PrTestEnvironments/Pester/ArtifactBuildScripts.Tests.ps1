@@ -14,6 +14,7 @@ BeforeAll {
         'Get-NuGetNormalizedVersion',
         'Read-RefreshPointerText',
         'Get-RockRequiredProjects',
+        'New-RockWebPackagesProject',
         'Resolve-CaseInsensitiveFile',
         'Resolve-RefreshAssemblies'
     ))
@@ -85,6 +86,41 @@ Describe '.github/scripts/Invoke-RockDotNetBuild.ps1 helpers' {
         $res.Unresolved | Should -BeNullOrEmpty
         $res.Copied | Should -Be @('Owin.dll')
         Test-Path -LiteralPath (Join-Path $bin 'Owin.dll') | Should -BeTrue
+    }
+
+    It 'restores RockWeb/packages.config without NuGet downgrade or graph errors and resolves every .dll.refresh pointer' {
+        $packagesConfig = Get-RepositoryPath 'RockWeb/packages.config'
+        $nugetConfig = Get-RepositoryPath 'NuGet.config'
+        $realBinDir = Get-RepositoryPath 'RockWeb/Bin'
+
+        $workDir = Join-Path $TestDrive 'rockweb-restore-check'
+        New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+        $projPath = Join-Path $workDir 'rockweb-packages.csproj'
+
+        $count = New-RockWebPackagesProject -PackagesConfigPath $packagesConfig -DestinationPath $projPath
+        $count | Should -BeGreaterThan 0
+
+        # Catches transitive package downgrades (NU1605) and missing NuGet versions
+        # on PRs before they merge to the trunk and break Deploy Staging's Ubuntu build.
+        $output = & dotnet restore $projPath --configfile $nugetConfig -v:minimal 2>&1
+        $exitCode = $LASTEXITCODE
+        $exitCode | Should -Be 0 -Because ("dotnet restore of RockWeb/packages.config failed:`n" + ($output -join "`n"))
+
+        $cacheDir = if ($env:NUGET_PACKAGES) {
+            $env:NUGET_PACKAGES
+        }
+        else {
+            Join-Path ([Environment]::GetFolderPath('UserProfile')) (Join-Path '.nuget' 'packages')
+        }
+
+        $stagingRoot = Join-Path $workDir 'staging'
+        $stagingBin = Join-Path $stagingRoot (Join-Path 'RockWeb' 'Bin')
+        New-Item -ItemType Directory -Path $stagingBin -Force | Out-Null
+        Copy-Item -LiteralPath $packagesConfig -Destination (Join-Path $stagingRoot (Join-Path 'RockWeb' 'packages.config'))
+        Get-ChildItem -LiteralPath $realBinDir -Filter '*.dll.refresh' -File | Copy-Item -Destination $stagingBin
+
+        $resolved = Resolve-RefreshAssemblies -RootPath $stagingRoot -NuGetCacheDir $cacheDir
+        $resolved.Unresolved | Should -BeNullOrEmpty -Because 'every RockWeb/Bin/*.dll.refresh pointer must resolve inside the restored NuGet cache'
     }
 }
 

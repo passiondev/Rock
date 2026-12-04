@@ -45,6 +45,7 @@ name: Deployment Pipeline Tests
       - 'RockWeb/Styles/**'
       - 'RockWeb/Bin/**'
       - 'RockWeb/packages.config'
+      - 'NuGet.config'
       # Two Pester suites assert against the web.config that actually ships, and
       # upstream edits it most releases. Named as the one file rather than
       # RockWeb/**, which would run this suite on every content change in Rock.
@@ -119,6 +120,7 @@ name: Deployment Pipeline Tests
       - 'RockWeb/Styles/**'
       - 'RockWeb/Bin/**'
       - 'RockWeb/packages.config'
+      - 'NuGet.config'
       # Two Pester suites assert against the web.config that actually ships, and
       # upstream edits it most releases. Named as the one file rather than
       # RockWeb/**, which would run this suite on every content change in Rock.
