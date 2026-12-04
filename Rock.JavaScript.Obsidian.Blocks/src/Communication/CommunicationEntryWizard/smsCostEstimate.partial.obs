@@ -31,9 +31,9 @@
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import { getSmsSendEstimate, mmsMessageCost, SmsSendEstimate, smsSegmentCost } from "./smsSegmentCalculator.partial";
+    import { renderSmsCostCautionText } from "./smsCostCautionText.partial";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
-    import { resolveMergeFields } from "@Obsidian/Utility/lava";
     import { asFormattedString, toCurrencyOrNull } from "@Obsidian/Utility/numberUtils";
     import { pluralConditional } from "@Obsidian/Utility/stringUtils";
 
@@ -196,22 +196,11 @@
         const cautionAmountText = `$${asFormattedString(cautionAmount, Number.isInteger(cautionAmount) ? 0 : 2)}`;
         const defaultCautionText = `This send is over the ${cautionAmountText} caution level. Make sure that every recipient needs it.`;
 
-        if (!props.cautionTemplate.trim()) {
-            return defaultCautionText;
-        }
-
-        try {
-            const renderedCautionText = resolveMergeFields(props.cautionTemplate, {
-                CautionAmount: cautionAmountText,
-                EstimatedCost: totalCostText.value,
-                RecipientCount: asFormattedString(props.recipientCount, 0)
-            });
-
-            return renderedCautionText.trim() ? renderedCautionText : defaultCautionText;
-        }
-        catch {
-            return defaultCautionText;
-        }
+        return renderSmsCostCautionText(props.cautionTemplate, {
+            cautionAmountText,
+            estimatedCostText: totalCostText.value,
+            recipientCountText: asFormattedString(props.recipientCount, 0)
+        }, defaultCautionText);
     });
 
     /** The rates come from the constants, so the text always agrees with the math. */
