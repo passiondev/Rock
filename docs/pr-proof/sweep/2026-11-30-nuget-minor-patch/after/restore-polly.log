@@ -1,0 +1,4 @@
+  Determining projects to restore...
+/agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Shared/Rock.CloudPrint.Shared.csproj : warning NU1903: Package 'System.Text.Json' 8.0.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-8g4q-xg66-9fp4 [/agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Service/Rock.CloudPrint.Service.csproj]
+  Restored /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Shared/Rock.CloudPrint.Shared.csproj (in 1.14 sec).
+  Restored /agent/repos/Rock/Applications/RockCloudPrint/Rock.CloudPrint.Service/Rock.CloudPrint.Service.csproj (in 1.21 sec).

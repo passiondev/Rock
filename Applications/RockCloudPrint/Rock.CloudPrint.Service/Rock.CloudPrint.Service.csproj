@@ -22,7 +22,7 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.0" />
     <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.21.0" />
-    <PackageReference Include="Polly.Core" Version="8.4.1" />
+    <PackageReference Include="Polly.Core" Version="8.9.1" />
   </ItemGroup>
 
   <ItemGroup>

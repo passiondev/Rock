@@ -1,0 +1,37 @@
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   https://www.myget.org/F/rockdev/api/v3/index.json
+
+Project `Rock.Tests` has the following vulnerable packages
+   [net472]: 
+   Transitive Package                                  Resolved   Severity   Advisory URL                                     
+   > AngleSharp                                        1.4.0      Moderate   https://github.com/advisories/GHSA-pgww-w46g-26qg
+   > jQuery                                            1.12.4     Moderate   https://github.com/advisories/GHSA-rmxg-73gg-4p98
+                                                                  Moderate   https://github.com/advisories/GHSA-jpcq-cgw6-v4j6
+                                                                  Moderate   https://github.com/advisories/GHSA-6c3j-c64m-qhgq
+                                                                  Moderate   https://github.com/advisories/GHSA-gxr4-xjj5-5px2
+   > MessagePack                                       3.1.4      High       https://github.com/advisories/GHSA-hv8m-jj95-wg3x
+                                                                  High       https://github.com/advisories/GHSA-382j-8mxh-c7x2
+                                                                  High       https://github.com/advisories/GHSA-vh6j-jc39-fggf
+                                                                  Moderate   https://github.com/advisories/GHSA-2f33-pr97-265q
+                                                                  Moderate   https://github.com/advisories/GHSA-v72x-2h86-7f8m
+                                                                  Moderate   https://github.com/advisories/GHSA-2x83-8g95-xh59
+                                                                  Moderate   https://github.com/advisories/GHSA-cj9g-3mj2-g8vv
+                                                                  Moderate   https://github.com/advisories/GHSA-wfr3-xj75-pfwh
+                                                                  Moderate   https://github.com/advisories/GHSA-w567-gjr2-hm5j
+                                                                  Moderate   https://github.com/advisories/GHSA-cxmj-83gh-fp49
+                                                                  Moderate   https://github.com/advisories/GHSA-q2h6-ghwm-5qm8
+                                                                  Moderate   https://github.com/advisories/GHSA-qhmf-xw27-6rqr
+                                                                  Moderate   https://github.com/advisories/GHSA-qhrr-8q5h-9q3h
+   > OpenTelemetry.Api                                 1.14.0     Moderate   https://github.com/advisories/GHSA-g94r-2vxg-569j
+   > OpenTelemetry.Exporter.OpenTelemetryProtocol      1.11.1     Moderate   https://github.com/advisories/GHSA-4625-4j76-fww9
+   > RestSharp                                         105.2.3    High       https://github.com/advisories/GHSA-9pq7-rcxv-47vq
+   > SixLabors.ImageSharp                              2.1.12     Moderate   https://github.com/advisories/GHSA-gwg2-r3hj-4w44
+                                                                  High       https://github.com/advisories/GHSA-j3p4-wp97-rph4
+                                                                  High       https://github.com/advisories/GHSA-j9gm-c75j-xc9q
+                                                                  Moderate   https://github.com/advisories/GHSA-wmxv-xphr-5c9g
+                                                                  High       https://github.com/advisories/GHSA-jjfr-hcj7-qf5w
+   > SSH.NET                                           2025.1.0   High       https://github.com/advisories/GHSA-q939-rpr3-3284
+                                                                  High       https://github.com/advisories/GHSA-mggc-4xg6-vcxf
+

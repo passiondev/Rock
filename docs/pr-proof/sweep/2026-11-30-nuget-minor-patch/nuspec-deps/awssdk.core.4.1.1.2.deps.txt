@@ -1,0 +1,7 @@
+<dependency id="System.Text.Json" version="8.0.6" />
+<dependency id="System.IO.Hashing" version="11.0.0" />
+<dependency id="System.Text.Json" version="8.0.6" />
+<dependency id="System.IO.Hashing" version="11.0.0" />
+<dependency id="System.IO.Hashing" version="11.0.0" />
+<dependency id="System.IO.Hashing" version="11.0.0" />
+<dependency id="System.IO.Hashing" version="11.0.0" />

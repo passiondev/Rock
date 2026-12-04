@@ -1,0 +1,83 @@
+  Rock.Enums -> /agent/repos/Rock/Rock.Enums/bin/Release/net472/Rock.Enums.dll
+  Copying files to RockWeb.
+  Rock.ViewModels -> /agent/repos/Rock/Rock.ViewModels/bin/Release/net472/Rock.ViewModels.dll
+  Copying files to RockWeb.
+  Rock.Lava.Shared -> /agent/repos/Rock/Rock.Lava.Shared/bin/Release/net472/Rock.Lava.Shared.dll
+  Copying files to RockWeb.
+  Rock.Common -> /agent/repos/Rock/Rock.Common/bin/Release/net472/Rock.Common.dll
+  Copying files to RockWeb.
+  Rock.Slingshot.Model -> /agent/repos/Rock/Rock.Slingshot.Model/bin/Release/net472/Rock.Slingshot.Model.dll
+  Copying files to RockWeb.
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'AngleSharp' 1.4.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-pgww-w46g-26qg [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-2f33-pr97-265q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-2x83-8g95-xh59 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-382j-8mxh-c7x2 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-cj9g-3mj2-g8vv [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-cxmj-83gh-fp49 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-hv8m-jj95-wg3x [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q2h6-ghwm-5qm8 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-qhmf-xw27-6rqr [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-qhrr-8q5h-9q3h [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-v72x-2h86-7f8m [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-vh6j-jc39-fggf [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-w567-gjr2-hm5j [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wfr3-xj75-pfwh [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.11.1 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+  Rock.Version -> /agent/repos/Rock/Rock.Version/bin/Release/net472/Rock.Version.dll
+  Copying files to RockWeb.
+  Rock.DownhillCss -> /agent/repos/Rock/Rock.DownhillCss/bin/Release/net472/Rock.DownhillCss.dll
+  Copying files to RockWeb.
+  Rock.Lava -> /agent/repos/Rock/Rock.Lava/bin/Release/net472/Rock.Lava.dll
+  Copying files to RockWeb.
+  Rock.Lava.Fluid -> /agent/repos/Rock/Rock.Lava.Fluid/bin/Release/net472/Rock.Lava.Fluid.dll
+  Copying files to RockWeb.
+  Rock -> /agent/repos/Rock/Rock/bin/Release/net472/Rock.dll
+  Copying files to RockWeb.
+  Rock.Mailgun -> /agent/repos/Rock/Rock.Mailgun/bin/Release/net472/Rock.Mailgun.dll
+  Copying files to RockWeb.
+    Rock.Mailgun.dll => ../RockWeb/Bin/Rock.Mailgun.dll
+    Rock.Mailgun.pdb => ../RockWeb/Bin/Rock.Mailgun.pdb
+  Rock.Migrations -> /agent/repos/Rock/Rock.Migrations/bin/Release/net472/Rock.Migrations.dll
+  Copying files to RockWeb.
+  Rock.Rest -> /agent/repos/Rock/Rock.Rest/bin/Release/net472/Rock.Rest.dll
+  Copying files to RockWeb.
+  Rock.Slingshot -> /agent/repos/Rock/Rock.Slingshot/bin/Release/net472/Rock.Slingshot.dll
+  Copying files to RockWeb.
+    Rock.Slingshot.dll => ../RockWeb/Bin/Rock.Slingshot.dll
+    Rock.Slingshot.pdb => ../RockWeb/Bin/Rock.Slingshot.pdb
+    CsvHelper.dll => ../RockWeb/Bin/CsvHelper.dll
+    Slingshot.Core.dll => ../RockWeb/Bin/Slingshot.Core.dll
+  Rock.Tests.Shared -> /agent/repos/Rock/Rock.Tests.Shared/bin/Release/net472/Rock.Tests.Shared.dll
+  Rock.Tests -> /agent/repos/Rock/Rock.Tests/bin/Release/net472/Rock.Tests.dll
+
+Build succeeded.
+
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'AngleSharp' 1.4.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-pgww-w46g-26qg [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-2f33-pr97-265q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-2x83-8g95-xh59 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-382j-8mxh-c7x2 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-cj9g-3mj2-g8vv [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-cxmj-83gh-fp49 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-hv8m-jj95-wg3x [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-q2h6-ghwm-5qm8 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-qhmf-xw27-6rqr [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-qhrr-8q5h-9q3h [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-v72x-2h86-7f8m [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'MessagePack' 3.1.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-vh6j-jc39-fggf [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-w567-gjr2-hm5j [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'MessagePack' 3.1.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wfr3-xj75-pfwh [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'OpenTelemetry.Exporter.OpenTelemetryProtocol' 1.11.1 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-4625-4j76-fww9 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-gwg2-r3hj-4w44 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j3p4-wp97-rph4 [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-j9gm-c75j-xc9q [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 2.1.12 has a known high severity vulnerability, https://github.com/advisories/GHSA-jjfr-hcj7-qf5w [TargetFramework=net472]
+/agent/repos/Rock/Rock/Rock.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 2.1.12 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-wmxv-xphr-5c9g [TargetFramework=net472]
+    20 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:03.77
