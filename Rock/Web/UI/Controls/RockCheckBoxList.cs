@@ -381,7 +381,17 @@ namespace Rock.Web.UI.Controls
             }
             else
             {
-                return base.LoadPostData( postDataKey, postCollection );
+                // The base class assumes the post data key is in the format "<UniqueID>$<index>" and throws
+                // an ArgumentOutOfRangeException if the key is shorter, so only pass along valid item keys.
+                string itemKeyPrefix = this.UniqueID + "$";
+                if ( postDataKey != null
+                    && postDataKey.Length > itemKeyPrefix.Length
+                    && postDataKey.StartsWith( itemKeyPrefix, System.StringComparison.Ordinal ) )
+                {
+                    return base.LoadPostData( postDataKey, postCollection );
+                }
+
+                return false;
             }
         }
 
