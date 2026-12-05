@@ -428,6 +428,19 @@ namespace RockWeb.Blocks.WorkFlow
                 If the Form Action exists, complete the Form Action, regardless of the Form Action validation.
             
             */
+
+            // The workflow may no longer be active, or may have already advanced or completed (e.g. double submit or stale page).
+            if ( _workflow == null || _actionType == null || _actionType.WorkflowForm == null )
+            {
+                // Don't overwrite a more specific message that may have been set while hydrating.
+                if ( !nbMessage.Visible )
+                {
+                    ShowMessage( NotificationBoxType.Warning, string.Empty, "This form is no longer available or has already been submitted. Please reload the page and try again." );
+                }
+
+                return;
+            }
+
             var formUserActions = WorkflowActionFormUserAction.FromUriEncodedString( _actionType.WorkflowForm.Actions );
             var formUserAction = formUserActions.FirstOrDefault( x => x.ActionName == eventArgument );
 
