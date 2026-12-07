@@ -168,7 +168,7 @@ namespace Rock.Observability
 
             Uri.TryCreate( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ), UriKind.Absolute, out var endpointUri );
             var endpointHeaders = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS )?.Replace( "^", "=" ).Replace( "|", "," );
-            var endpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ).ToString().ConvertToEnumOrNull<OpenTelemetry.Exporter.OtlpExportProtocol>() ?? OpenTelemetry.Exporter.OtlpExportProtocol.Grpc;
+            var endpointProtocol = ResolveExportProtocol( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ) );
             var serviceName = ObservabilityHelper.ServiceName;
 
             if ( endpointUri != null && endpointProtocol == OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf )
@@ -221,7 +221,7 @@ namespace Rock.Observability
 
             Uri.TryCreate( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ), UriKind.Absolute, out var endpointUri );
             var endpointHeaders = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS )?.Replace( "^", "=" ).Replace( "|", "," );
-            var endpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ).ToString().ConvertToEnumOrNull<OpenTelemetry.Exporter.OtlpExportProtocol>() ?? OpenTelemetry.Exporter.OtlpExportProtocol.Grpc;
+            var endpointProtocol = ResolveExportProtocol( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ) );
             var serviceName = ObservabilityHelper.ServiceName;
 
             if ( endpointUri != null && endpointProtocol == OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf )
@@ -256,7 +256,7 @@ namespace Rock.Observability
         {
             Uri.TryCreate( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT ), UriKind.Absolute, out var endpointUri );
             var endpointHeaders = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_HEADERS )?.Replace( "^", "=" ).Replace( "|", "," );
-            var endpointProtocol = Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ).ToString().ConvertToEnumOrNull<OpenTelemetry.Exporter.OtlpExportProtocol>() ?? OpenTelemetry.Exporter.OtlpExportProtocol.Grpc;
+            var endpointProtocol = ResolveExportProtocol( Rock.Web.SystemSettings.GetValue( SystemSetting.OBSERVABILITY_ENDPOINT_PROTOCOL ) );
 
             if ( endpointUri != null && endpointProtocol == OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf )
             {
@@ -529,6 +529,31 @@ namespace Rock.Observability
         private static bool IsFeatureEnabled( FeatureFlags feature )
         {
             return GetEnabledFeatures().HasFlag( feature );
+        }
+
+        /// <summary>
+        /// Resolves the configured OTLP export protocol to a protocol supported on the current runtime.
+        /// OpenTelemetry.Exporter.OpenTelemetryProtocol 1.12+ throws <see cref="NotSupportedException"/>
+        /// when <see cref="OpenTelemetry.Exporter.OtlpExportProtocol.Grpc"/> is used with the default
+        /// HTTP client factory on .NET Framework.
+        /// </summary>
+        /// <param name="rawProtocol">The raw protocol setting value from system settings.</param>
+        /// <returns>A supported <see cref="OpenTelemetry.Exporter.OtlpExportProtocol"/> value.</returns>
+        internal static OpenTelemetry.Exporter.OtlpExportProtocol ResolveExportProtocol( string rawProtocol )
+        {
+            var configured = rawProtocol?.ConvertToEnumOrNull<OpenTelemetry.Exporter.OtlpExportProtocol>();
+#if NETFRAMEWORK
+#pragma warning disable CS0618 // Coerce legacy saved Grpc settings to HttpProtobuf because OTLP 1.12+ throws NotSupportedException on net472.
+            if ( configured == null || configured == OpenTelemetry.Exporter.OtlpExportProtocol.Grpc )
+            {
+                return OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf;
+            }
+#pragma warning restore CS0618
+
+            return configured.Value;
+#else
+            return configured ?? OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf;
+#endif
         }
 
         /// <summary>

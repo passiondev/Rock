@@ -92,6 +92,8 @@ name: Deployment Pipeline Tests
       - 'Rock/Cms/ThemeCustomizationSettings.cs'
       - 'Rock/SystemGuid/DefinedValue.cs'
       - 'Rock/Model/CMS/Theme/ThemeService.cs'
+      # Guarded by test_observability_otlp_guard.py so OTLP 1.12+ never crashes net472 startup on Grpc.
+      - 'Rock/Observability/ObservabilityHelper.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The
@@ -148,6 +150,8 @@ name: Deployment Pipeline Tests
       - 'Rock/Cms/ThemeCustomizationSettings.cs'
       - 'Rock/SystemGuid/DefinedValue.cs'
       - 'Rock/Model/CMS/Theme/ThemeService.cs'
+      # Guarded by test_observability_otlp_guard.py so OTLP 1.12+ never crashes net472 startup on Grpc.
+      - 'Rock/Observability/ObservabilityHelper.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The

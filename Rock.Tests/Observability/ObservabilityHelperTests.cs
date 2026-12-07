@@ -14,9 +14,15 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.Diagnostics;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using OpenTelemetry;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 using Rock.Observability;
 using Rock.Tests.Shared;
@@ -85,6 +91,54 @@ namespace Rock.Tests.Observability
                         ObservabilityHelper.SetTraceLevel( oldTraceLevel );
                     }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Verifies that OTLP exporter configuration resolves to <see cref="OtlpExportProtocol.HttpProtobuf"/>
+        /// on .NET Framework (including when settings are unset or still set to Grpc) and builds
+        /// trace, metric, and log exporters without throwing <see cref="NotSupportedException"/>.
+        /// </summary>
+        [TestMethod]
+        public void ResolveExportProtocolReturnsSupportedProtocolAndBuildsExporters()
+        {
+            Assert.AreEqual( OtlpExportProtocol.HttpProtobuf, ObservabilityHelper.ResolveExportProtocol( null ) );
+            Assert.AreEqual( OtlpExportProtocol.HttpProtobuf, ObservabilityHelper.ResolveExportProtocol( string.Empty ) );
+            Assert.AreEqual( OtlpExportProtocol.HttpProtobuf, ObservabilityHelper.ResolveExportProtocol( "Grpc" ) );
+            Assert.AreEqual( OtlpExportProtocol.HttpProtobuf, ObservabilityHelper.ResolveExportProtocol( "HttpProtobuf" ) );
+
+            var protocol = ObservabilityHelper.ResolveExportProtocol( "Grpc" );
+            var endpoint = new Uri( "https://example.invalid/v1/traces" );
+
+            using ( var tracer = Sdk.CreateTracerProviderBuilder()
+                .AddOtlpExporter( o =>
+                {
+                    o.Endpoint = endpoint;
+                    o.Protocol = protocol;
+                } )
+                .Build() )
+            {
+                Assert.IsNotNull( tracer );
+            }
+
+            using ( var meter = Sdk.CreateMeterProviderBuilder()
+                .AddOtlpExporter( o =>
+                {
+                    o.Endpoint = new Uri( "https://example.invalid/v1/metrics" );
+                    o.Protocol = protocol;
+                } )
+                .Build() )
+            {
+                Assert.IsNotNull( meter );
+            }
+
+            using ( var logExporter = new OtlpLogExporter( new OtlpExporterOptions
+            {
+                Endpoint = new Uri( "https://example.invalid/v1/logs" ),
+                Protocol = protocol
+            } ) )
+            {
+                Assert.IsNotNull( logExporter );
             }
         }
     }
