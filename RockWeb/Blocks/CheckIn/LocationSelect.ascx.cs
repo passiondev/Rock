@@ -180,13 +180,15 @@ namespace RockWeb.Blocks.CheckIn
             {
                 if ( !Page.IsPostBack )
                 {
-                    ClearSelection();
-
                     var person = CurrentCheckInState.CheckIn.CurrentPerson;
                     if ( person == null )
                     {
                         GoBack();
+                        base.OnLoad( e );
+                        return;
                     }
+
+                    ClearSelection();
 
                     var schedule = person.CurrentSchedule;
 
@@ -194,12 +196,16 @@ namespace RockWeb.Blocks.CheckIn
                     if ( groupTypes == null || !groupTypes.Any() )
                     {
                         GoBack();
+                        base.OnLoad( e );
+                        return;
                     }
 
                     var group = groupTypes.SelectMany( t => t.SelectedGroups( schedule ) ).FirstOrDefault();
                     if ( group == null )
                     {
                         GoBack();
+                        base.OnLoad( e );
+                        return;
                     }
 
                     lTitle.Text = GetTitleText();
@@ -283,7 +289,13 @@ namespace RockWeb.Blocks.CheckIn
             if ( person != null )
             {
                 var schedule = person.CurrentSchedule;
-                foreach ( var groupType in person.SelectedGroupTypes( schedule ) )
+                var selectedGroupTypes = person.SelectedGroupTypes( schedule );
+                if ( selectedGroupTypes == null )
+                {
+                    return;
+                }
+
+                foreach ( var groupType in selectedGroupTypes )
                 {
                     foreach ( var group in groupType.SelectedGroups( schedule ) )
                     {
