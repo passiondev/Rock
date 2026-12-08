@@ -41,6 +41,25 @@ namespace Rock.Model
             var rockContext = ( RockContext ) Context;
             rockContext.WrapTransaction( () =>
             {
+                // Delete course requirements first. Their FKs to LearningCourse are required and not cascaded.
+                var courseIds = new LearningCourseService( rockContext )
+                    .Queryable()
+                    .Where( c => c.LearningProgramId == programId )
+                    .Select( c => c.Id )
+                    .ToList();
+
+                if ( courseIds.Any() )
+                {
+                    var requirementService = new LearningCourseRequirementService( rockContext );
+                    var requirements = requirementService
+                        .Queryable()
+                        .Where( r => courseIds.Contains( r.LearningCourseId ) || courseIds.Contains( r.RequiredLearningCourseId ) )
+                        .ToList();
+
+                    requirementService.DeleteRange( requirements );
+                    rockContext.SaveChanges();
+                }
+
                 var learningClassService = new LearningClassService( rockContext );
                 var classes = learningClassService
                     .Queryable()
@@ -49,7 +68,6 @@ namespace Rock.Model
                     .Include( c => c.ContentPages )
                     .Include( c => c.Announcements )
                     .Include( c => c.LearningCourse )
-                    .Include( c => c.LearningCourse.LearningCourseRequirements )
                     .Where( c => c.LearningCourse.LearningProgramId == programId );
 
                 learningClassService.DeleteRange( classes );
@@ -60,7 +78,10 @@ namespace Rock.Model
                     .Include( p => p.LearningProgramCompletions )
                     .FirstOrDefault( p => p.Id == programId );
 
-                base.Delete( program );
+                if ( program != null )
+                {
+                    base.Delete( program );
+                }
             } );
         }
 
