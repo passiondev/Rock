@@ -6,10 +6,15 @@ description: >
 inputs:
   bucket:
     description: >
-      The GCS bucket holding the bootstrap prefix the VMs sync from. One bucket
-      serves the whole fleet and the named environments, so every caller passes
-      the same value and the published set compared is the same set.
+      The GCS bucket holding the bootstrap prefix the VMs sync from.
     required: true
+  bootstrap-prefix:
+    description: >
+      The GCS prefix the target VM syncs its deployment scripts from
+      (pr-environments/bootstrap/prod/ for production,
+      pr-environments/bootstrap/latest/ for staging and the PR fleet).
+    required: false
+    default: 'pr-environments/bootstrap/latest/'
 
 # The caller must have checked out Deployment/PrTestEnvironments and
 # Deployment/Database. An action cannot widen its caller's sparse-checkout, and a
@@ -31,6 +36,7 @@ runs:
       shell: pwsh
       env:
         DRIFT_BUCKET: ${{ inputs.bucket }}
+        DRIFT_BOOTSTRAP_PREFIX: ${{ inputs.bootstrap-prefix }}
         # A literal, and the only thing the script's early-return guard reads.
         # See the sibling note in queue-vm-command/action.yml.
         DRIFT_INVOKED: "1"

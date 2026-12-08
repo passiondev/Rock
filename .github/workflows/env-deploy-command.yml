@@ -209,6 +209,7 @@ jobs:
         uses: ./.github/actions/report-script-drift
         with:
           bucket: ${{ env.GCS_BUCKET }}
+          bootstrap-prefix: ${{ env.QUEUE_NAME == 'commands-prod' && 'pr-environments/bootstrap/prod/' || 'pr-environments/bootstrap/latest/' }}
 
       # The two target fields are sent only under InPlace. Resolve-DeploymentTarget
       # rejects them under DedicatedSite rather than ignoring them, and this input

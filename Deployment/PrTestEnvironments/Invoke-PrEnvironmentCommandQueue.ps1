@@ -1431,6 +1431,10 @@ function Invoke-CommandJob {
 
         Set-StrictMode -Version Latest
         $ErrorActionPreference = "Stop"
+        # Suppress Write-Progress CLIXML records inside background jobs. Draining
+        # thousands of ProgressRecord objects from Invoke-WebRequest / Expand-Archive
+        # via Receive-Job *>&1 caused a 521-second post-Done hang on connect-srv-prod.
+        $ProgressPreference = "SilentlyContinue"
 
         & (Join-Path $DeployRoot $ScriptName) @Arguments
 
@@ -1440,6 +1444,14 @@ function Invoke-CommandJob {
     $job = Start-Job -ScriptBlock $jobScript -ArgumentList $DeployRoot, $ScriptName, $Arguments
     try {
         $finished = Wait-Job -Job $job -Timeout $TimeoutSeconds
+
+        # Belt-and-braces: discard any progress stream records emitted by child
+        # modules before draining output so Receive-Job never stalls on CLIXML.
+        foreach ($childJob in @($job.ChildJobs)) {
+            if ($null -ne $childJob -and $null -ne $childJob.Progress) {
+                try { $childJob.Progress.Clear() } catch { }
+            }
+        }
 
         # Surface the command's output into the scheduled-task log regardless of
         # outcome, and keep a copy to upload so the workflow can print it too.

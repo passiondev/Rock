@@ -264,6 +264,21 @@ jobs:
             Copy-GcsObjectToFile -ObjectName "$prefix`$script" -DestinationPath "C:\RockDeploy\`$script"
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\RockDeploy\Install-PrEnvironmentCommandQueueTask.ps1 -BucketName '$bucketName' -DeployRoot 'C:\RockDeploy' -QueueName '$queueName' -BootstrapPrefix '$prefix'
+          # Best-effort 7-Zip install so Expand-ArtifactArchive extracts 5,169-file
+          # RockWeb zips in ~4s instead of ~92s via Expand-Archive.
+          if (!(Test-Path 'C:\Program Files\7-Zip\7z.exe')) {
+            try {
+              `$ProgressPreference = 'SilentlyContinue'
+              [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+              `$sevenZipMsi = Join-Path `$env:TEMP '7z2409-x64.msi'
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ip7z/7zip/releases/download/24.09/7z2409-x64.msi' -OutFile `$sevenZipMsi
+              Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', `$sevenZipMsi, '/qn', '/norestart') -Wait | Out-Null
+              Remove-Item -LiteralPath `$sevenZipMsi -Force -ErrorAction SilentlyContinue
+            }
+            catch {
+              Write-Host "Optional 7-Zip install skipped (`$(`$_.Exception.Message))."
+            }
+          }
           # Not running the agent inline, for the reason written out in the staging
           # bootstrap: a second agent is what once re-ran a working deploy and
           # reported it as a lock timeout. The agent now claims each command, so a

@@ -111,6 +111,33 @@ function Get-ScriptDriftReport {
     }
 }
 
+function Resolve-DriftBootstrapPrefix {
+    <#
+    .SYNOPSIS
+        Normalizes and validates the GCS bootstrap prefix compared by the drift check.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$BootstrapPrefix = ''
+    )
+
+    if ([string]::IsNullOrWhiteSpace($BootstrapPrefix)) {
+        return 'pr-environments/bootstrap/latest/'
+    }
+
+    $normalized = $BootstrapPrefix.Trim().TrimStart('/')
+    if (-not $normalized.EndsWith('/')) {
+        $normalized = "$normalized/"
+    }
+
+    if ($normalized -notmatch '^pr-environments/[a-z0-9][a-z0-9/-]*/$') {
+        throw "BootstrapPrefix must start with 'pr-environments/' and end with '/': '$BootstrapPrefix'."
+    }
+
+    return $normalized
+}
+
 function Get-DriftReportMessage {
     <#
     .SYNOPSIS
@@ -126,7 +153,12 @@ function Get-DriftReportMessage {
     #>
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
-    param([Parameter(Mandatory = $true)]$Report)
+    param(
+        [Parameter(Mandatory = $true)]$Report,
+        [Parameter(Mandatory = $false)][string]$BootstrapPrefix = 'pr-environments/bootstrap/latest/'
+    )
+
+    $resolvedPrefix = Resolve-DriftBootstrapPrefix -BootstrapPrefix $BootstrapPrefix
 
     if ($Report.Checked -eq 0) {
         return [ordered]@{
@@ -139,8 +171,8 @@ function Get-DriftReportMessage {
     $stale = @($Report.Drifted) + @($Report.Missing)
     if ($stale.Count -eq 0) {
         return [ordered]@{
-            Console    = @("Deploy scripts published to the VMs match this commit ($($Report.Checked) checked).")
-            SummaryRow = "| Deploy scripts | in sync with this commit |"
+            Console    = @("Deploy scripts published to the VMs ($resolvedPrefix) match this commit ($($Report.Checked) checked).")
+            SummaryRow = "| Deploy scripts | in sync with this commit (``$resolvedPrefix``) |"
             Warning    = $null
         }
     }
@@ -149,11 +181,17 @@ function Get-DriftReportMessage {
     foreach ($name in $Report.Drifted) { $console += "  differs from the published copy: $name" }
     foreach ($name in $Report.Missing) { $console += "  never published: $name" }
 
+    $workflowName = if ($resolvedPrefix -eq 'pr-environments/bootstrap/prod/') {
+        'Production Bootstrap Command Queue'
+    } else {
+        'PR Test - Bootstrap command queue'
+    }
+
     $names = $stale -join ", "
     return [ordered]@{
         Console    = $console
-        SummaryRow = "| Deploy scripts | STALE ON THE VM -- $names |"
-        Warning    = "The deploy scripts on the VM are not the ones in this commit ($names). This deploy will run the published copies and will report success either way, so a fix you expect to be exercised here may not run at all. Dispatch the 'PR Test - Bootstrap command queue' workflow to publish them, then deploy again."
+        SummaryRow = "| Deploy scripts | STALE ON THE VM (``$resolvedPrefix``) -- $names |"
+        Warning    = "The deploy scripts on the VM ($resolvedPrefix) are not the ones in this commit ($names). This deploy will run the published copies and will report success either way, so a fix you expect to be exercised here may not run at all. Dispatch the '$workflowName' workflow to publish them, then deploy again."
     }
 }
 
@@ -173,7 +211,8 @@ if ([string]::IsNullOrWhiteSpace($env:DRIFT_INVOKED)) {
 # visible and must never become one. See the header.
 try {
     $localDirectories = @( "Deployment/PrTestEnvironments", "Deployment/Database" )
-    $publishedPrefix = "gs://$env:DRIFT_BUCKET/pr-environments/bootstrap/latest"
+    $bootstrapPrefix = Resolve-DriftBootstrapPrefix -BootstrapPrefix ([string]$env:DRIFT_BOOTSTRAP_PREFIX)
+    $publishedPrefix = "gs://$env:DRIFT_BUCKET/$($bootstrapPrefix.TrimEnd('/'))"
     $downloadDirectory = Join-Path $env:RUNNER_TEMP "published-deploy-scripts"
     New-Item -ItemType Directory -Force -Path $downloadDirectory | Out-Null
 
@@ -182,7 +221,7 @@ try {
     gsutil -m cp "$publishedPrefix/*.ps1" $downloadDirectory 2>&1 | Out-Null
 
     $report = Get-ScriptDriftReport -LocalDirectory $localDirectories -PublishedDirectory $downloadDirectory
-    $message = Get-DriftReportMessage -Report $report
+    $message = Get-DriftReportMessage -Report $report -BootstrapPrefix $bootstrapPrefix
 
     foreach ($line in $message.Console) { Write-Host $line }
     $message.SummaryRow | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
