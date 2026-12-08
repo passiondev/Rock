@@ -283,6 +283,86 @@ if ($EnvironmentName -cnotmatch '^[a-z][a-z0-9-]{1,30}$') {
     throw "EnvironmentName must be lowercase letters, digits and hyphens, starting with a letter: '$EnvironmentName'."
 }
 
+function Sync-RollbackJobsSlotDirectory {
+    <#
+    .SYNOPSIS
+        Re-links the isolated jobs-site wrapper to the rollback release with RunJobsInIISContext=True
+        and per-slot isolated Lucene*/Cache/Logs, preserving zero double-firing RockJobs.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$JobsSitePath,
+        [Parameter(Mandatory = $true)][string]$ReleasePath,
+        [Parameter(Mandatory = $true)][string]$SharedRoot,
+        [Parameter(Mandatory = $true)][string]$JobsPoolName
+    )
+
+    if (-not (Test-Path -LiteralPath $JobsSitePath)) {
+        New-Item -ItemType Directory -Path $JobsSitePath -Force | Out-Null
+    }
+
+    # Unlink existing top-level directory junctions in jobs-site (never touch shared targets).
+    foreach ($child in @(Get-ChildItem -LiteralPath $JobsSitePath -Directory -Force -ErrorAction SilentlyContinue)) {
+        if (($child.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                & cmd.exe /c "rmdir `"$($child.FullName)`"" 2>$null | Out-Null
+            }
+            else {
+                [System.IO.Directory]::Delete($child.FullName, $false)
+            }
+        }
+    }
+
+    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+        & icacls $JobsSitePath /grant "IIS AppPool\${JobsPoolName}:(OI)(CI)(M)" /Q | Out-Null
+    }
+
+    foreach ($file in @(Get-ChildItem -LiteralPath $ReleasePath -File -ErrorAction SilentlyContinue)) {
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $JobsSitePath $file.Name) -Force
+    }
+
+    foreach ($dir in @(Get-ChildItem -LiteralPath $ReleasePath -Directory -ErrorAction SilentlyContinue)) {
+        if ($dir.Name -ieq 'App_Data' -or $dir.Name -ieq 'Logs') { continue }
+        $linkPath = Join-Path $JobsSitePath $dir.Name
+        if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+            & cmd.exe /c "mklink /J `"$linkPath`" `"$($dir.FullName)`"" 2>&1 | Out-Null
+        }
+        else {
+            New-Item -ItemType SymbolicLink -Path $linkPath -Target $dir.FullName -Force | Out-Null
+        }
+    }
+
+    # Ensure isolated App_Data/Lucene*/Cache/Logs and shared Files/Avatar/Geolocation junctions.
+    foreach ($isoRel in @('Logs', 'App_Data\Logs', 'App_Data\Cache', 'App_Data\ChromeEngine', 'App_Data\LuceneSearchIndex', 'App_Data\LuceneContentCollectionIndex')) {
+        $p = Join-Path $JobsSitePath ($isoRel -replace '\\', [System.IO.Path]::DirectorySeparatorChar)
+        if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
+    }
+    foreach ($sharedRel in @('App_Data\Files', 'App_Data\Avatar', 'App_Data\Geolocation')) {
+        $nativeRel = $sharedRel -replace '\\', [System.IO.Path]::DirectorySeparatorChar
+        $linkPath = Join-Path $JobsSitePath $nativeRel
+        $targetPath = Join-Path $SharedRoot $nativeRel
+        if (-not (Test-Path -LiteralPath $targetPath)) { New-Item -ItemType Directory -Path $targetPath -Force | Out-Null }
+        if (-not (Test-Path -LiteralPath $linkPath)) {
+            if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                & cmd.exe /c "mklink /J `"$linkPath`" `"$targetPath`"" 2>&1 | Out-Null
+            }
+            else {
+                New-Item -ItemType SymbolicLink -Path $linkPath -Target $targetPath -Force | Out-Null
+            }
+        }
+    }
+
+    $jobsWebConfig = Join-Path $JobsSitePath 'web.config'
+    if (Test-Path -LiteralPath $jobsWebConfig) {
+        $cfg = Get-Content -Raw -LiteralPath $jobsWebConfig
+        $pattern = '<add\s+[^>]*\bkey="RunJobsInIISContext"[^>]*>'
+        if ([regex]::IsMatch($cfg, $pattern)) {
+            $cfg = ([regex]$pattern).Replace($cfg, { param($m) '<add key="RunJobsInIISContext" value="True" />' }, 1)
+        }
+        $cfg | Out-File -FilePath $jobsWebConfig -Encoding UTF8 -Force
+    }
+}
+
 $MutexName = "Global\RockEnvironment-$EnvironmentName"
 $Mutex = [System.Threading.Mutex]::new($false, $MutexName)
 $HasLock = $false
@@ -307,13 +387,20 @@ try {
     Write-RollbackStep "  from        : $($target.CurrentPath) ($($target.CurrentSha))"
     Write-RollbackStep "  to          : $($target.TargetPath) ($($target.TargetSha))"
 
+    $runJobsEnabled = ($state.PSObject.Properties.Name -contains 'runJobsEnabled') -and [bool]$state.runJobsEnabled
+    $previousSlotPoolToDrain = ''
+
     if ($target.Strategy -eq 'BlueGreen' -and $target.TargetPort -gt 0 -and -not [string]::IsNullOrWhiteSpace($target.TargetSlot)) {
         $slotSiteName = "rock-$EnvironmentName-$($target.TargetSlot)"
         $slotPoolName = $slotSiteName
-        $proxyRoot = Join-Path (Join-Path $EnvironmentRoot $EnvironmentName) 'proxy'
-        if ($Mode -eq 'InPlace') {
-            $proxyRoot = Join-Path (Split-Path -Parent (Split-Path -Parent $target.TargetPath)) 'proxy'
+        $envBaseRoot = if ($Mode -eq 'InPlace') {
+            Split-Path -Parent (Split-Path -Parent $target.TargetPath)
+        } else {
+            Join-Path $EnvironmentRoot $EnvironmentName
         }
+        $proxyRoot = Join-Path $envBaseRoot 'proxy'
+        $jobsSiteRoot = Join-Path $envBaseRoot 'jobs-site'
+        $sharedRoot = Join-Path $envBaseRoot 'shared'
 
         if (Test-Path "IIS:\Sites\$slotSiteName") {
             Set-ItemProperty "IIS:\Sites\$slotSiteName" -Name physicalPath -Value $target.TargetPath
@@ -351,10 +438,16 @@ try {
         $flipSw.Stop()
         Write-RollbackStep "Flipped ARR proxy to slot '$($target.TargetSlot)' (127.0.0.1:$($target.TargetPort)) in $([math]::Round($flipSw.Elapsed.TotalMilliseconds, 1)) ms."
 
-        if (Test-Path "IIS:\Sites\$jobsSite") {
-            Set-ItemProperty "IIS:\Sites\$jobsSite" -Name physicalPath -Value $target.TargetPath
+        if ($runJobsEnabled -and (Test-Path "IIS:\Sites\$jobsSite")) {
+            Sync-RollbackJobsSlotDirectory -JobsSitePath $jobsSiteRoot -ReleasePath $target.TargetPath -SharedRoot $sharedRoot -JobsPoolName $jobsSite
+            Set-ItemProperty "IIS:\Sites\$jobsSite" -Name physicalPath -Value $jobsSiteRoot
             Start-WebAppPool -Name $jobsSite -ErrorAction Continue
             Start-Website -Name $jobsSite -ErrorAction Continue
+            Write-RollbackStep "Restarted isolated single-instance jobs slot '$jobsSite' against $jobsSiteRoot."
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($target.CurrentSlot) -and $target.CurrentSlot -ne $target.TargetSlot) {
+            $previousSlotPoolToDrain = "rock-$EnvironmentName-$($target.CurrentSlot)"
         }
     }
     else {
@@ -385,6 +478,7 @@ try {
         previousSlot        = $target.CurrentSlot
         activePort          = $target.TargetPort
         previousPort        = $target.CurrentPort
+        runJobsEnabled      = $runJobsEnabled
         updatedAtUtc        = (Get-Date).ToUniversalTime().ToString('o')
         releases            = @($state.releases)
     }
@@ -414,6 +508,12 @@ try {
     }
     else {
         Write-RollbackStep "Rollback smoke check did not confirm /Login __VIEWSTATE (status=$($smoke.StatusCode) err=$($smoke.Error))."
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($previousSlotPoolToDrain) -and (Test-Path "IIS:\AppPools\$previousSlotPoolToDrain")) {
+        Write-RollbackStep "Draining in-flight connections on rolled-back slot '$previousSlotPoolToDrain' for 15s before stopping it."
+        Start-Sleep -Seconds 15
+        Stop-RollbackAppPool -Name $previousSlotPoolToDrain
     }
 
     Write-RollbackStep "Done. Rolled back $EnvironmentName to $($target.TargetPath)."

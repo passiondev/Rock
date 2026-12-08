@@ -300,7 +300,7 @@ jobs:
             Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value `$true -ErrorAction SilentlyContinue
             Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value `$false -ErrorAction SilentlyContinue
             Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'timeout' -Value '00:05:00' -ErrorAction SilentlyContinue
-            foreach (`$sv in @('HTTP_X_FORWARDED_PROTO', 'HTTP_X_ROCK_PROXY', 'HTTP_X_FORWARDED_FOR')) {
+            foreach (`$sv in @('HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_PORT', 'HTTP_X_ROCK_PROXY', 'HTTP_X_FORWARDED_FOR')) {
               `$existingSv = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -ErrorAction SilentlyContinue |
                 ForEach-Object { `$_.Collection } | Where-Object { `$_.name -eq `$sv }
               if (-not `$existingSv) {

@@ -3883,7 +3883,7 @@ function Invoke-AtomicReleasePrepare {
             Sync-SharedSiteAssets `
                 -SourceRoot $CurrentSitePath `
                 -DestinationRoot $releasePath `
-                -DirectoryList 'Plugins'
+                -DirectoryList 'Themes,Assets,Styles,Plugins'
 
             $liveBin = Join-Path $CurrentSitePath 'bin'
             $relBin = Join-Path $releasePath 'bin'
@@ -4135,13 +4135,17 @@ function Get-RockAssemblyMinorVersion {
     param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$SiteRoot)
 
     if ([string]::IsNullOrWhiteSpace($SiteRoot)) { return '' }
-    $dllPath = Join-Path (Join-Path $SiteRoot 'bin') 'Rock.dll'
-    if (-not (Test-Path -LiteralPath $dllPath -PathType Leaf)) { return '' }
-    try {
-        $ver = [string](Get-Item -LiteralPath $dllPath).VersionInfo.FileVersion
-        if ($ver -match '^(\d+\.\d+)') { return $Matches[1] }
+    $binDir = Join-Path $SiteRoot 'bin'
+    foreach ($candidate in @('Rock.Version.dll', 'Rock.dll')) {
+        $dllPath = Join-Path $binDir $candidate
+        if (-not (Test-Path -LiteralPath $dllPath -PathType Leaf)) { continue }
+        try {
+            $ver = [string](Get-Item -LiteralPath $dllPath).VersionInfo.FileVersion
+            if ($ver -match '^1\.(\d+\.\d+)') { return $Matches[1] }
+            if ($ver -match '^(\d+\.\d+)') { return $Matches[1] }
+        }
+        catch { }
     }
-    catch { }
     return ''
 }
 
@@ -5411,6 +5415,13 @@ try {
                 Ensure-IisLoopbackSlotSite -SlotSiteName $jobsSiteName -SlotPoolName $jobsPoolName -PhysicalPath $jobsSiteRoot -Port 18099
                 Start-WebAppPool -Name $jobsPoolName -ErrorAction Continue
                 Start-Website -Name $jobsSiteName -ErrorAction Continue
+                try {
+                    $jobsKick = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:18099/KeepAlive.aspx')
+                    $jobsKick.Method = 'GET'
+                    $jobsKick.Host = $HostName
+                    $jobsKick.Timeout = 5000
+                    [void]$jobsKick.BeginGetResponse($null, $null)
+                } catch { }
                 Write-DeployStep "Started isolated single-instance jobs slot '$jobsSiteName' (127.0.0.1:18099, RunJobsInIISContext=True)."
             }
             else {

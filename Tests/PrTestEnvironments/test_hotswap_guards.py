@@ -112,6 +112,24 @@ class HotSwapGuardTests(unittest.TestCase):
         self.assertIn("pr-environments/bootstrap/prod/", env_deploy)
         self.assertIn("pr-environments/bootstrap/latest/", env_deploy)
 
+    def test_production_deploy_exposes_blue_green_strategy_and_fallback_toggle(self):
+        """Production workflow exposes deploy_strategy and force_tier1_fallback
+        inputs and forwards them to env-deploy-command.yml."""
+        prod_deploy = (REPO_ROOT / ".github/workflows/production-deploy.yml").read_text()
+        self.assertIn("deploy_strategy:", prod_deploy)
+        self.assertIn("force_tier1_fallback:", prod_deploy)
+        self.assertIn("deploy_strategy: ${{ inputs.deploy_strategy }}", prod_deploy)
+        self.assertIn("force_tier1_fallback: ${{ inputs.force_tier1_fallback }}", prod_deploy)
+
+    def test_rollback_keeps_jobs_slot_isolated_and_preserves_run_jobs_flag(self):
+        """Rollback must never point rock-<env>-jobs directly at the web slot
+        release path (which has RunJobsInIISContext=False and shares Lucene
+        locks) and must preserve runJobsEnabled in releases-state.json."""
+        text = ROLLBACK_SCRIPT.read_text()
+        self.assertIn("Sync-RollbackJobsSlotDirectory", text)
+        self.assertIn("runJobsEnabled      = $runJobsEnabled", text)
+        self.assertNotIn('Set-ItemProperty "IIS:\\Sites\\$jobsSite" -Name physicalPath -Value $target.TargetPath', text)
+
 
 if __name__ == "__main__":
     unittest.main()
