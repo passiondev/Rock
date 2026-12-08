@@ -194,7 +194,7 @@ param(
     # for instant physicalPath rollback.
     [Parameter(Mandatory = $false)]
     [int]
-    $KeepReleases = 5
+    $KeepReleases = 3
 )
 
 Set-StrictMode -Version Latest
@@ -3614,6 +3614,111 @@ function Get-IisSitePhysicalPath {
     return $FallbackPath
 }
 
+function Get-VolumeFreeGb {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if ([System.IO.Path]::DirectorySeparatorChar -ne '\') { return -1.0 }
+    try {
+        $root = [System.IO.Path]::GetPathRoot($Path)
+        if ([string]::IsNullOrWhiteSpace($root)) { $root = 'C:\' }
+        $drive = New-Object System.IO.DriveInfo($root)
+        return [math]::Round($drive.AvailableFreeSpace / 1GB, 2)
+    }
+    catch {
+        return -1.0
+    }
+}
+
+function Invoke-PreDeployDiskCleanup {
+    <#
+    .SYNOPSIS
+        Reclaims stale extract/removing directories, one-time polluted App_Data seeds,
+        and excess non-active releases before downloading/extracting a new artifact.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$EnvironmentPath,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ReleasesRoot = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$SharedRoot = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ActiveSitePath = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$AppPoolName = '',
+        [Parameter(Mandatory = $false)][int]$KeepCount = 3
+    )
+
+    $beforeGb = Get-VolumeFreeGb -Path $EnvironmentPath
+    if ($beforeGb -ge 0) {
+        Write-DeployStep "Pre-deploy disk free space on $([System.IO.Path]::GetPathRoot($EnvironmentPath)): $beforeGb GB."
+    }
+
+    # Remove leftover async site.removing-* folders and stale extract directory.
+    foreach ($stale in @(Get-ChildItem -LiteralPath $EnvironmentPath -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like 'site.removing-*' -or $_.Name -eq 'extract' })) {
+        try {
+            Remove-ReleaseDirectorySafe -Path $stale.FullName
+            Write-DeployStep "Reclaimed stale directory $($stale.Name)."
+        }
+        catch {
+            Write-DeployStep "Could not reclaim $($stale.Name): $($_.Exception.Message)"
+        }
+    }
+
+    # One-time cleanup if an earlier AtomicRelease seeded SharedRoot\App_Data from C:\inetpub\wwwroot.
+    if (-not [string]::IsNullOrWhiteSpace($SharedRoot)) {
+        $sharedAppData = Join-Path $SharedRoot 'App_Data'
+        $cleanMarker = Join-Path $sharedAppData '.atomic-clean-v1'
+        if ((Test-Path -LiteralPath $sharedAppData) -and -not (Test-Path -LiteralPath $cleanMarker)) {
+            if (-not [string]::IsNullOrWhiteSpace($AppPoolName) -and (Test-Path "IIS:\AppPools\$AppPoolName")) {
+                Stop-EnvironmentAppPool -Name $AppPoolName
+            }
+            try {
+                Remove-DirectoryFast -Path $sharedAppData
+                Write-DeployStep "Reclaimed unverified shared App_Data directory at $sharedAppData."
+            }
+            catch {
+                Write-DeployStep "Partial cleanup of ${sharedAppData}: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    # Prune excess non-active release folders before unpacking a new ~1GB release.
+    if (-not [string]::IsNullOrWhiteSpace($ReleasesRoot) -and (Test-Path -LiteralPath $ReleasesRoot)) {
+        $effectiveKeep = if ($beforeGb -ge 0 -and $beforeGb -lt 10.0) { 2 } else { $KeepCount }
+        $protected = @()
+        if (-not [string]::IsNullOrWhiteSpace($ActiveSitePath)) { $protected += $ActiveSitePath }
+        $dirs = @(Get-ChildItem -LiteralPath $ReleasesRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
+        $kept = 0
+        foreach ($dir in $dirs) {
+            $isProtected = $false
+            foreach ($p in $protected) {
+                if ($dir.FullName.TrimEnd('\', '/').ToLowerInvariant() -eq $p.TrimEnd('\', '/').ToLowerInvariant()) {
+                    $isProtected = $true
+                    break
+                }
+            }
+            if ($isProtected) {
+                $kept++
+                continue
+            }
+            $isIncomplete = -not (Test-Path -LiteralPath (Join-Path $dir.FullName 'web.config'))
+            if (-not $isIncomplete -and $kept -lt $effectiveKeep) {
+                $kept++
+                continue
+            }
+            try {
+                Remove-ReleaseDirectorySafe -Path $dir.FullName
+                Write-DeployStep "Pre-deploy pruned release $($dir.Name) to preserve disk headroom."
+            }
+            catch {
+                Write-DeployStep "Could not prune $($dir.Name): $($_.Exception.Message)"
+            }
+        }
+    }
+
+    $afterGb = Get-VolumeFreeGb -Path $EnvironmentPath
+    if ($afterGb -ge 0 -and $afterGb -ne $beforeGb) {
+        Write-DeployStep "Disk free space after pre-deploy cleanup: $afterGb GB (reclaimed $([math]::Round($afterGb - $beforeGb, 2)) GB)."
+    }
+}
+
 function Write-IisHotSwapCapabilityReport {
     if ([System.IO.Path]::DirectorySeparatorChar -ne '\') { return }
     try {
@@ -3685,6 +3790,7 @@ function Invoke-AtomicReleasePrepare {
     Expand-ArtifactArchive -Path $SourceArchivePath -DestinationPath $releasePath
     Remove-PluginBuildArtifacts -Path $releasePath
     Write-DeployStep "Artifact extracted directly to $releasePath."
+    try { if (Test-Path -LiteralPath $SourceArchivePath) { Remove-Item -LiteralPath $SourceArchivePath -Force -ErrorAction SilentlyContinue } } catch { }
 
     # Read live site web.config & preserved files without stopping IIS.
     $existingWebConfig = ''
@@ -3935,6 +4041,14 @@ try {
             -SitePath $SitePath `
             -BackupRoot $BackupRoot
         Add-DeployDefenderExclusions -Paths @($EnvironmentRoot, $BackupRoot, $SitePath, $atomicLayout.ReleasesRoot, $atomicLayout.SharedRoot)
+        $livePathBeforeCleanup = Get-IisSitePhysicalPath -SiteName $SiteName -FallbackPath $SitePath
+        Invoke-PreDeployDiskCleanup `
+            -EnvironmentPath $EnvironmentPath `
+            -ReleasesRoot $atomicLayout.ReleasesRoot `
+            -SharedRoot $atomicLayout.SharedRoot `
+            -ActiveSitePath $livePathBeforeCleanup `
+            -AppPoolName $AppPoolName `
+            -KeepCount $KeepReleases
     }
     else {
         Add-DeployDefenderExclusions -Paths @($EnvironmentRoot, $BackupRoot, $SitePath)
