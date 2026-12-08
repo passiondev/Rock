@@ -4403,22 +4403,13 @@ public static class RockMigrationInspector
                 Version rockVersion = null;
                 try
                 {
-                    var verInfoDll = Path.Combine(binDir, "Rock.VersionInfo.dll");
-                    if (File.Exists(verInfoDll))
+                    var verDll = Path.Combine(binDir, "Rock.Version.dll");
+                    if (File.Exists(verDll))
                     {
-                        var verInfoAsm = Assembly.LoadFrom(verInfoDll);
-                        var verType = verInfoAsm.GetType("Rock.VersionInfo.VersionInfo");
-                        if (verType != null)
+                        var fv = FileVersionInfo.GetVersionInfo(verDll).FileVersion;
+                        if (!string.IsNullOrWhiteSpace(fv))
                         {
-                            var method = verType.GetMethod("GetRockProductVersionNumber");
-                            if (method != null)
-                            {
-                                var verStr = method.Invoke(null, null) as string;
-                                if (!string.IsNullOrWhiteSpace(verStr))
-                                {
-                                    rockVersion = new Version(verStr);
-                                }
-                            }
+                            rockVersion = new Version(fv.Split(' ', '+', '-')[0]);
                         }
                     }
                 }
@@ -4428,12 +4419,16 @@ public static class RockMigrationInspector
                     try
                     {
                         var fvi = FileVersionInfo.GetVersionInfo(rockDll);
-                        if (!string.IsNullOrWhiteSpace(fvi.ProductVersion))
+                        if (!string.IsNullOrWhiteSpace(fvi.FileVersion))
                         {
-                            rockVersion = new Version(fvi.ProductVersion.Split('-')[0]);
+                            rockVersion = new Version(fvi.FileVersion.Split(' ', '+', '-')[0]);
                         }
                     }
                     catch { }
+                }
+                if (rockVersion != null)
+                {
+                    lines.Add("VER|" + rockVersion.ToString());
                 }
 
                 var pluginBaseType = rockAsm.GetType("Rock.Plugin.Migration");
@@ -4478,23 +4473,22 @@ public static class RockMigrationInspector
                                 var attrs = t.GetCustomAttributes(migAttrType, false);
                                 foreach (var a in attrs)
                                 {
-                                    if (rockVersion != null && minVerProp != null)
+                                    var minStr = minVerProp != null ? (minVerProp.GetValue(a, null) as string) : "";
+                                    if (rockVersion != null && !string.IsNullOrWhiteSpace(minStr))
                                     {
-                                        var minStr = minVerProp.GetValue(a, null) as string;
-                                        if (!string.IsNullOrWhiteSpace(minStr))
+                                        try
                                         {
-                                            try
-                                            {
-                                                if (new Version(minStr).CompareTo(rockVersion) > 0) continue;
-                                            }
-                                            catch { }
+                                            if (new Version(minStr).CompareTo(rockVersion) > 0) continue;
                                         }
+                                        catch { }
                                     }
                                     var num = Convert.ToInt32(numberProp.GetValue(a, null));
                                     var key = asmShort + ":" + num;
                                     if (pluginSeen.Add(key))
                                     {
-                                        lines.Add("PLUGIN|" + key);
+                                        var safeMin = minStr;
+                                        if (safeMin == null) safeMin = "";
+                                        lines.Add("PLUGIN|" + key + "|" + safeMin + "|" + fileName);
                                     }
                                 }
                             }
@@ -4558,13 +4552,25 @@ Add-Type -TypeDefinition ([System.IO.File]::ReadAllText($CsFile)) -Language CSha
         }
         $efList = New-Object System.Collections.Generic.List[string]
         $pluginList = New-Object System.Collections.Generic.List[string]
+        $pluginFileMap = @{}
+        $rockVer = ''
         foreach ($line in [System.IO.File]::ReadAllLines($tempOut)) {
-            if ($line.StartsWith('EF|')) { $efList.Add($line.Substring(3)) }
-            elseif ($line.StartsWith('PLUGIN|')) { $pluginList.Add($line.Substring(7)) }
+            if ($line.StartsWith('VER|')) { $rockVer = $line.Substring(4) }
+            elseif ($line.StartsWith('EF|')) { $efList.Add($line.Substring(3)) }
+            elseif ($line.StartsWith('PLUGIN|')) {
+                $parts = $line.Substring(7).Split('|')
+                $pKey = $parts[0]
+                $pluginList.Add($pKey)
+                if ($parts.Length -ge 3 -and -not [string]::IsNullOrWhiteSpace($parts[2])) {
+                    $pluginFileMap[$pKey.ToLowerInvariant()] = $parts[2]
+                }
+            }
         }
         return @{
-            EfIds      = @($efList)
-            PluginKeys = @($pluginList)
+            RockVersion   = $rockVer
+            EfIds         = @($efList)
+            PluginKeys    = @($pluginList)
+            PluginFileMap = $pluginFileMap
         }
     }
     finally {
@@ -4678,7 +4684,7 @@ function Test-PendingRockMigrations {
             $conn.Dispose()
         }
 
-        return (Compare-MigrationSets `
+        $verdict = Compare-MigrationSets `
             -TargetEfIds $asmMeta.EfIds `
             -AppliedEfIds @($appliedEf) `
             -TargetPluginKeys $asmMeta.PluginKeys `
@@ -4686,7 +4692,56 @@ function Test-PendingRockMigrations {
             -HasRunMigrationMarker $false `
             -ActiveMinor $activeMinor `
             -TargetMinor $targetMinor `
-            -ForceFallback $false)
+            -ForceFallback $false
+
+        # If EF and core Rock HotFix migrations are all applied, check whether any unapplied
+        # third-party plugin migration comes exclusively from an unchanged DLL already live
+        # on $ActiveSitePath (e.g. a legacy server-installed plugin whose Up() is skipped/caught
+        # on startup). New or modified plugin DLLs ALWAYS remain fail-closed to Tier 1.
+        if ($verdict.HasPendingMigrations -and
+            $verdict.PendingEfMigrations.Count -eq 0 -and
+            $verdict.PendingPluginMigrations.Count -gt 0 -and
+            -not [string]::IsNullOrWhiteSpace($ActiveSitePath) -and
+            (Test-Path -LiteralPath (Join-Path $ActiveSitePath 'bin'))) {
+            $newOrChangedPluginMigs = @()
+            $preExistingSkipped = @()
+            $dllHashCache = @{}
+            foreach ($pKey in $verdict.PendingPluginMigrations) {
+                $asmPrefix = ($pKey -split ':')[0]
+                if ($asmPrefix -ieq 'Rock') {
+                    $newOrChangedPluginMigs += $pKey
+                    continue
+                }
+                $dllName = if ($null -ne $asmMeta.PluginFileMap -and $asmMeta.PluginFileMap.ContainsKey($pKey.ToLowerInvariant())) {
+                    [string]$asmMeta.PluginFileMap[$pKey.ToLowerInvariant()]
+                } else { "$asmPrefix.dll" }
+                $relDll = Join-Path (Join-Path $ReleasePath 'bin') $dllName
+                $actDll = Join-Path (Join-Path $ActiveSitePath 'bin') $dllName
+                $isUnchanged = $false
+                if ((Test-Path -LiteralPath $relDll -PathType Leaf) -and (Test-Path -LiteralPath $actDll -PathType Leaf)) {
+                    if (-not $dllHashCache.ContainsKey($dllName.ToLowerInvariant())) {
+                        $hRel = (Get-FileHash -LiteralPath $relDll -Algorithm SHA256).Hash
+                        $hAct = (Get-FileHash -LiteralPath $actDll -Algorithm SHA256).Hash
+                        $dllHashCache[$dllName.ToLowerInvariant()] = ($hRel -ieq $hAct)
+                    }
+                    $isUnchanged = [bool]$dllHashCache[$dllName.ToLowerInvariant()]
+                }
+                if ($isUnchanged) { $preExistingSkipped += $pKey }
+                else { $newOrChangedPluginMigs += $pKey }
+            }
+            if ($newOrChangedPluginMigs.Count -eq 0 -and $preExistingSkipped.Count -gt 0) {
+                $verdict = @{
+                    HasPendingMigrations    = $false
+                    Reason                  = "Schema is up to date (Rock $($asmMeta.RockVersion); $($asmMeta.EfIds.Count) EF applied; ignored $($preExistingSkipped.Count) pre-existing unapplied migration(s) from unchanged live plugin DLL: $($preExistingSkipped[0]))."
+                    PendingEfMigrations     = @()
+                    PendingPluginMigrations = @()
+                    ActiveMinor             = $activeMinor
+                    TargetMinor             = $targetMinor
+                }
+            }
+        }
+
+        return $verdict
     }
     catch {
         $errDetail = if ($null -ne $_.Exception -and -not [string]::IsNullOrWhiteSpace($_.Exception.Message)) {
