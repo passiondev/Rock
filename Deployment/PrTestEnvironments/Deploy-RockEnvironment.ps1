@@ -1367,6 +1367,118 @@ function Ensure-Website {
     $httpsBinding.AddSslCertificate((Get-EnvironmentCertificateThumbprint -HostHeader $HostHeader -Thumbprint $Thumbprint), "My") | Out-Null
 }
 
+function Repair-ExtractedArtifactTimestamps {
+    <#
+        .SYNOPSIS
+        Restores true UTC timestamps on extracted CI artifact files and clamps any
+        remaining future timestamps back to before now.
+
+        .DESCRIPTION
+        CI builds and repackages the RockWeb zip on UTC GitHub runners. ZIP DOS
+        timestamps carry no timezone, so when an extractor without UTC extra-field
+        support (such as .NET ZipFile, Expand-Archive, or 7z on a DOS-only zip)
+        unpacks the archive on a Windows VM in Eastern Time (UTC-5/UTC-4), every
+        extracted file lands 4 to 5 hours in the future.
+
+        Rock's ObsidianFingerprintManager (Rock/Web/ObsidianFingerprintManager.cs)
+        ignores any ~/Obsidian/**/*.js or ~/Plugins/**/*.js file whose LastWriteTime
+        is in the future (`.Where( d => d < now )`). When every newly deployed JS
+        bundle lands 4 to 5 hours ahead of the VM clock, Rock keeps serving the
+        previous deploy's `?v=...` fingerprint, and Web.config's 365-day static
+        cache header keeps returning browsers on stale JS.
+
+        When ArtifactPath is supplied, each entry's raw DOS wall-clock timestamp is
+        read from the zip central directory as UTC. If the extracted file already
+        matches it (within 2-second DOS granularity, e.g. 7z honouring an Info-ZIP
+        UT extra field), it is left alone instead of double-shifted; otherwise its
+        LastWriteTimeUtc is restored to that UTC timestamp. Without ArtifactPath,
+        the file's host-local wall-clock time is reinterpreted as UTC. A final clamp
+        to NowUtc - 1s absorbs runner/VM clock skew or hand-packed non-UTC archives
+        so no extracted file can ever reach the site with a future timestamp.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ArtifactPath = '',
+        [Parameter(Mandatory = $false)][DateTime]$NowUtc = [DateTime]::UtcNow,
+        [Parameter(Mandatory = $false)][System.TimeZoneInfo]$HostTimeZone = [System.TimeZoneInfo]::Local
+    )
+
+    $normalizedNowUtc = if ($NowUtc.Kind -eq [DateTimeKind]::Local) {
+        $NowUtc.ToUniversalTime()
+    }
+    else {
+        [DateTime]::SpecifyKind($NowUtc, [DateTimeKind]::Utc)
+    }
+    $ceilingUtc = $normalizedNowUtc.AddSeconds(-1)
+
+    $zipDosTimes = $null
+    if (![string]::IsNullOrWhiteSpace($ArtifactPath) -and (Test-Path -LiteralPath $ArtifactPath)) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+        $zipDosTimes = New-Object 'System.Collections.Generic.Dictionary[string, DateTime]' ([System.StringComparer]::OrdinalIgnoreCase)
+        $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $ArtifactPath).Path)
+        try {
+            foreach ($entry in $archive.Entries) {
+                $relKey = $entry.FullName.Replace('\', '/').TrimStart('/')
+                if ([string]::IsNullOrEmpty($relKey) -or $relKey.EndsWith('/')) {
+                    continue
+                }
+                $zipDosTimes[$relKey] = [DateTime]::SpecifyKind($entry.LastWriteTime.DateTime, [DateTimeKind]::Utc)
+            }
+        }
+        finally {
+            $archive.Dispose()
+        }
+    }
+
+    $rootFull = (Resolve-Path -LiteralPath $Path).Path.TrimEnd('\', '/')
+    $adjusted = 0
+    $clamped = 0
+
+    foreach ($file in @(Get-ChildItem -LiteralPath $rootFull -File -Recurse -ErrorAction Stop)) {
+        $targetUtc = $null
+        if ($null -ne $zipDosTimes) {
+            $relPath = $file.FullName.Substring($rootFull.Length).TrimStart('\', '/').Replace('\', '/')
+            if ($zipDosTimes.ContainsKey($relPath)) {
+                $dosAsUtc = $zipDosTimes[$relPath]
+                if ([Math]::Abs(($file.LastWriteTimeUtc - $dosAsUtc).TotalSeconds) -le 2) {
+                    $targetUtc = $file.LastWriteTimeUtc
+                }
+                else {
+                    $targetUtc = $dosAsUtc
+                }
+            }
+        }
+
+        if ($null -eq $targetUtc) {
+            $localWallClock = [System.TimeZoneInfo]::ConvertTimeFromUtc($file.LastWriteTimeUtc, $HostTimeZone)
+            $targetUtc = [DateTime]::SpecifyKind($localWallClock, [DateTimeKind]::Utc)
+        }
+
+        if ($targetUtc -gt $ceilingUtc) {
+            $targetUtc = $ceilingUtc
+            $clamped++
+        }
+
+        if ($file.LastWriteTimeUtc -ne $targetUtc) {
+            $wasReadOnly = $file.IsReadOnly
+            if ($wasReadOnly) { $file.IsReadOnly = $false }
+            try {
+                $file.LastWriteTimeUtc = $targetUtc
+            }
+            finally {
+                if ($wasReadOnly) { $file.IsReadOnly = $true }
+            }
+            $adjusted++
+        }
+    }
+
+    return [PSCustomObject]@{
+        Adjusted = $adjusted
+        Clamped  = $clamped
+    }
+}
+
 function Remove-PluginBuildArtifacts {
     param([Parameter(Mandatory = $true)][string]$Path)
 
@@ -3246,8 +3358,9 @@ try {
     Remove-DirectoryFast -Path $ExtractPath
     Ensure-Directory -Path $ExtractPath
     Expand-ArtifactArchive -Path $ArtifactPath -DestinationPath $ExtractPath
+    $timestampFix = Repair-ExtractedArtifactTimestamps -Path $ExtractPath -ArtifactPath $ArtifactPath
     Remove-PluginBuildArtifacts -Path $ExtractPath
-    Write-DeployStep "Artifact extracted to $ExtractPath."
+    Write-DeployStep "Artifact extracted to $ExtractPath (timestamps adjusted: $($timestampFix.Adjusted), future clamped: $($timestampFix.Clamped))."
 
     # From here until the app pool starts again, the site is down. Both ends of
     # that window are stamped so the outage can be measured after the fact rather
