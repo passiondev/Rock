@@ -84,6 +84,8 @@ namespace Rock.Plugin
         /// <param name="sql">The SQL.</param>
         public void Sql( string sql )
         {
+            sql = GuardDefinedTypeGuidQualifierUpdate( sql );
+
             if ( SqlConnection != null || SqlTransaction != null )
             {
                 using ( SqlCommand sqlCommand = new SqlCommand( sql, SqlConnection, SqlTransaction ) )
@@ -96,6 +98,763 @@ namespace Rock.Plugin
             {
                 throw new NullReferenceException( "The Plugin Migration requires valid SqlConnection and SqlTransaction values when executing SQL" );
             }
+        }
+
+        /// <summary>
+        /// Guards unscoped <c>AttributeQualifier</c> updates emitted by Rock's Plugin Migration Generator
+        /// that convert <c>[Key] = 'definedtypeguid'</c> to <c>[Key] = 'definedtype'</c>.
+        /// Without a <c>NOT EXISTS</c> check, any orphaned <c>definedtypeguid</c> row belonging to an
+        /// attribute that already has a <c>definedtype</c> qualifier causes SQL Error 2601 on unique index
+        /// <c>IX_AttributeIdKey</c> and aborts plugin migration startup.
+        /// </summary>
+        /// <param name="sql">The SQL batch passed to <see cref="Sql(string)"/>.</param>
+        /// <returns>
+        /// The guarded SQL batch when an unguarded <c>definedtypeguid</c> qualifier update is detected;
+        /// otherwise the original <paramref name="sql"/> unchanged.
+        /// </returns>
+        internal static string GuardDefinedTypeGuidQualifierUpdate( string sql )
+        {
+            if ( string.IsNullOrWhiteSpace( sql )
+                || sql.IndexOf( "definedtypeguid", StringComparison.OrdinalIgnoreCase ) < 0
+                || sql.IndexOf( "AttributeQualifier", StringComparison.OrdinalIgnoreCase ) < 0 )
+            {
+                return sql;
+            }
+
+            var tokens = TokenizeSql( sql );
+            if ( tokens.Count == 0 )
+            {
+                return sql;
+            }
+
+            List<SqlRewriteEdit> edits = null;
+            int parenDepth = 0;
+
+            for ( int i = 0; i < tokens.Count; i++ )
+            {
+                if ( tokens[i].IsSymbol( "(" ) )
+                {
+                    parenDepth++;
+                    continue;
+                }
+
+                if ( tokens[i].IsSymbol( ")" ) )
+                {
+                    if ( parenDepth > 0 )
+                    {
+                        parenDepth--;
+                    }
+                    continue;
+                }
+
+                if ( parenDepth != 0 || !tokens[i].IsKeyword( "UPDATE" ) )
+                {
+                    continue;
+                }
+
+                // Skip DDL / trigger keywords such as "ON UPDATE CASCADE" or "AFTER UPDATE".
+                if ( i > 0 && ( tokens[i - 1].IsKeyword( "ON" ) || tokens[i - 1].IsKeyword( "FOR" ) || tokens[i - 1].IsKeyword( "AFTER" ) || tokens[i - 1].IsKeyword( "OF" ) ) )
+                {
+                    continue;
+                }
+
+                int cursor = i + 1;
+
+                // Skip optional TOP (...) or TOP <n> [PERCENT].
+                if ( cursor < tokens.Count && tokens[cursor].IsKeyword( "TOP" ) )
+                {
+                    cursor++;
+                    if ( cursor < tokens.Count && tokens[cursor].IsSymbol( "(" ) )
+                    {
+                        cursor = SkipParenthesizedGroup( tokens, cursor );
+                    }
+                    else if ( cursor < tokens.Count )
+                    {
+                        cursor++;
+                    }
+
+                    if ( cursor < tokens.Count && tokens[cursor].IsKeyword( "PERCENT" ) )
+                    {
+                        cursor++;
+                    }
+                }
+
+                // Parse UPDATE target ([aq], aq, [AttributeQualifier], [dbo].[AttributeQualifier], etc.).
+                if ( cursor >= tokens.Count || !tokens[cursor].IsIdentifier )
+                {
+                    continue;
+                }
+
+                int targetStartToken = cursor;
+                int targetEndToken = ReadMultipartIdentifierEnd( tokens, cursor );
+                string targetSql = sql.Substring(
+                    tokens[targetStartToken].StartIndex,
+                    tokens[targetEndToken].EndIndex - tokens[targetStartToken].StartIndex );
+                string targetLastName = tokens[targetEndToken].Value;
+
+                cursor = targetEndToken + 1;
+
+                // Skip optional table hint: WITH ( ... ).
+                if ( cursor + 1 < tokens.Count && tokens[cursor].IsKeyword( "WITH" ) && tokens[cursor + 1].IsSymbol( "(" ) )
+                {
+                    cursor = SkipParenthesizedGroup( tokens, cursor + 1 );
+                }
+
+                if ( cursor >= tokens.Count || !tokens[cursor].IsKeyword( "SET" ) )
+                {
+                    continue;
+                }
+
+                int setStart = cursor + 1;
+                int fromIndex = -1;
+                int whereIndex = -1;
+                int whereEndExclusive = -1;
+                int localParen = 0;
+                int caseDepth = 0;
+                int j;
+
+                for ( j = setStart; j < tokens.Count; j++ )
+                {
+                    if ( tokens[j].IsSymbol( "(" ) )
+                    {
+                        localParen++;
+                        continue;
+                    }
+
+                    if ( tokens[j].IsSymbol( ")" ) )
+                    {
+                        if ( localParen == 0 )
+                        {
+                            break;
+                        }
+                        localParen--;
+                        continue;
+                    }
+
+                    if ( localParen > 0 )
+                    {
+                        continue;
+                    }
+
+                    if ( tokens[j].IsKeyword( "CASE" ) )
+                    {
+                        caseDepth++;
+                        continue;
+                    }
+
+                    if ( tokens[j].IsKeyword( "END" ) )
+                    {
+                        if ( caseDepth > 0 )
+                        {
+                            caseDepth--;
+                            continue;
+                        }
+                        break;
+                    }
+
+                    if ( tokens[j].IsKeyword( "ELSE" ) )
+                    {
+                        if ( caseDepth > 0 )
+                        {
+                            continue;
+                        }
+                        break;
+                    }
+
+                    if ( tokens[j].IsSymbol( ";" ) )
+                    {
+                        break;
+                    }
+
+                    if ( caseDepth > 0 )
+                    {
+                        continue;
+                    }
+
+                    if ( fromIndex < 0 && whereIndex < 0 && tokens[j].IsKeyword( "FROM" ) )
+                    {
+                        fromIndex = j;
+                        continue;
+                    }
+
+                    if ( whereIndex < 0 && tokens[j].IsKeyword( "WHERE" ) )
+                    {
+                        whereIndex = j;
+                        continue;
+                    }
+
+                    if ( whereIndex >= 0 && ( tokens[j].IsKeyword( "OPTION" ) || tokens[j].IsKeyword( "WITH" ) ) )
+                    {
+                        whereEndExclusive = j;
+                        break;
+                    }
+
+                    if ( IsStatementBoundaryKeyword( tokens[j] ) )
+                    {
+                        break;
+                    }
+                }
+
+                if ( whereEndExclusive < 0 )
+                {
+                    whereEndExclusive = j;
+                }
+
+                // Advance outer scan past this UPDATE statement while still inspecting token j itself.
+                i = j - 1;
+
+                if ( whereIndex < 0 || whereEndExclusive <= whereIndex + 1 )
+                {
+                    continue;
+                }
+
+                int setEndExclusive = fromIndex >= 0 ? fromIndex : whereIndex;
+
+                // Verify SET clause assigns [Key] = 'definedtype'.
+                if ( !SetClauseAssignsKeyToDefinedType( tokens, setStart, setEndExclusive ) )
+                {
+                    continue;
+                }
+
+                // Verify target references AttributeQualifier and resolve the exact correlation alias/name.
+                string correlationTarget = ResolveAttributeQualifierTarget( sql, tokens, targetSql, targetLastName, fromIndex, whereIndex );
+                if ( correlationTarget == null )
+                {
+                    continue;
+                }
+
+                // Verify WHERE clause filters on 'definedtypeguid' and does not already guard AttributeQualifier with NOT EXISTS.
+                bool hasTopLevelOr;
+                if ( !WhereClauseNeedsDefinedTypeGuard( tokens, whereIndex + 1, whereEndExclusive, out hasTopLevelOr ) )
+                {
+                    continue;
+                }
+
+                string subqueryAlias = string.Equals( targetLastName, "existing_aq", StringComparison.OrdinalIgnoreCase )
+                    ? "[existing_aq_guard]"
+                    : "[existing_aq]";
+
+                string guardClause = $" AND NOT EXISTS ( SELECT 1 FROM [dbo].[AttributeQualifier] {subqueryAlias} WHERE {subqueryAlias}.[AttributeId] = {correlationTarget}.[AttributeId] AND {subqueryAlias}.[Key] = 'definedtype' )";
+
+                if ( edits == null )
+                {
+                    edits = new List<SqlRewriteEdit>();
+                }
+
+                edits.Add( new SqlRewriteEdit(
+                    tokens[whereIndex + 1].StartIndex,
+                    tokens[whereEndExclusive - 1].EndIndex,
+                    hasTopLevelOr,
+                    guardClause ) );
+            }
+
+            if ( edits == null || edits.Count == 0 )
+            {
+                return sql;
+            }
+
+            var rewritten = new StringBuilder( sql.Length + ( edits.Count * 160 ) );
+            int lastCopied = 0;
+
+            foreach ( var edit in edits )
+            {
+                if ( edit.WrapWhereInParens )
+                {
+                    rewritten.Append( sql, lastCopied, edit.WhereFirstTokenStart - lastCopied );
+                    rewritten.Append( "( " );
+                    rewritten.Append( sql, edit.WhereFirstTokenStart, edit.WhereLastTokenEnd - edit.WhereFirstTokenStart );
+                    rewritten.Append( " )" );
+                }
+                else
+                {
+                    rewritten.Append( sql, lastCopied, edit.WhereLastTokenEnd - lastCopied );
+                }
+
+                rewritten.Append( edit.GuardClause );
+                lastCopied = edit.WhereLastTokenEnd;
+            }
+
+            rewritten.Append( sql, lastCopied, sql.Length - lastCopied );
+            return rewritten.ToString();
+        }
+
+        private enum SqlTokenKind
+        {
+            Word,
+            BracketedIdentifier,
+            QuotedIdentifier,
+            StringLiteral,
+            Symbol
+        }
+
+        private struct SqlToken
+        {
+            public SqlTokenKind Kind { get; }
+            public int StartIndex { get; }
+            public int EndIndex { get; }
+            public string Value { get; }
+
+            public SqlToken( SqlTokenKind kind, int startIndex, int endIndex, string value )
+            {
+                Kind = kind;
+                StartIndex = startIndex;
+                EndIndex = endIndex;
+                Value = value;
+            }
+
+            public bool IsIdentifier => Kind == SqlTokenKind.Word || Kind == SqlTokenKind.BracketedIdentifier || Kind == SqlTokenKind.QuotedIdentifier;
+
+            public bool IsKeyword( string keyword ) => Kind == SqlTokenKind.Word && string.Equals( Value, keyword, StringComparison.OrdinalIgnoreCase );
+
+            public bool IsSymbol( string symbol ) => Kind == SqlTokenKind.Symbol && string.Equals( Value, symbol, StringComparison.Ordinal );
+
+            public bool IdentifierEquals( string identifier ) => IsIdentifier && string.Equals( Value, identifier, StringComparison.OrdinalIgnoreCase );
+        }
+
+        private struct SqlRewriteEdit
+        {
+            public int WhereFirstTokenStart { get; }
+            public int WhereLastTokenEnd { get; }
+            public bool WrapWhereInParens { get; }
+            public string GuardClause { get; }
+
+            public SqlRewriteEdit( int whereFirstTokenStart, int whereLastTokenEnd, bool wrapWhereInParens, string guardClause )
+            {
+                WhereFirstTokenStart = whereFirstTokenStart;
+                WhereLastTokenEnd = whereLastTokenEnd;
+                WrapWhereInParens = wrapWhereInParens;
+                GuardClause = guardClause;
+            }
+        }
+
+        private static List<SqlToken> TokenizeSql( string sql )
+        {
+            var tokens = new List<SqlToken>();
+            int length = sql.Length;
+            int i = 0;
+
+            while ( i < length )
+            {
+                char c = sql[i];
+
+                if ( char.IsWhiteSpace( c ) )
+                {
+                    i++;
+                    continue;
+                }
+
+                // Single-line comment: -- ...
+                if ( c == '-' && i + 1 < length && sql[i + 1] == '-' )
+                {
+                    i += 2;
+                    while ( i < length && sql[i] != '\n' )
+                    {
+                        i++;
+                    }
+                    continue;
+                }
+
+                // Block comment: /* ... */ (supports T-SQL nesting)
+                if ( c == '/' && i + 1 < length && sql[i + 1] == '*' )
+                {
+                    int depth = 1;
+                    i += 2;
+                    while ( i < length && depth > 0 )
+                    {
+                        if ( sql[i] == '/' && i + 1 < length && sql[i + 1] == '*' )
+                        {
+                            depth++;
+                            i += 2;
+                        }
+                        else if ( sql[i] == '*' && i + 1 < length && sql[i + 1] == '/' )
+                        {
+                            depth--;
+                            i += 2;
+                        }
+                        else
+                        {
+                            i++;
+                        }
+                    }
+                    continue;
+                }
+
+                // String literal: '...' or N'...'
+                if ( c == '\'' || ( ( c == 'N' || c == 'n' ) && i + 1 < length && sql[i + 1] == '\'' ) )
+                {
+                    int start = i;
+                    if ( c != '\'' )
+                    {
+                        i++;
+                    }
+                    i++; // Opening quote
+
+                    var sb = new StringBuilder();
+                    while ( i < length )
+                    {
+                        if ( sql[i] == '\'' )
+                        {
+                            if ( i + 1 < length && sql[i + 1] == '\'' )
+                            {
+                                sb.Append( '\'' );
+                                i += 2;
+                            }
+                            else
+                            {
+                                i++; // Closing quote
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            sb.Append( sql[i] );
+                            i++;
+                        }
+                    }
+
+                    tokens.Add( new SqlToken( SqlTokenKind.StringLiteral, start, i, sb.ToString() ) );
+                    continue;
+                }
+
+                // Bracketed identifier: [...]
+                if ( c == '[' )
+                {
+                    int start = i;
+                    i++;
+                    var sb = new StringBuilder();
+                    while ( i < length )
+                    {
+                        if ( sql[i] == ']' )
+                        {
+                            if ( i + 1 < length && sql[i + 1] == ']' )
+                            {
+                                sb.Append( ']' );
+                                i += 2;
+                            }
+                            else
+                            {
+                                i++;
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            sb.Append( sql[i] );
+                            i++;
+                        }
+                    }
+
+                    tokens.Add( new SqlToken( SqlTokenKind.BracketedIdentifier, start, i, sb.ToString() ) );
+                    continue;
+                }
+
+                // Double-quoted identifier: "..."
+                if ( c == '"' )
+                {
+                    int start = i;
+                    i++;
+                    var sb = new StringBuilder();
+                    while ( i < length )
+                    {
+                        if ( sql[i] == '"' )
+                        {
+                            if ( i + 1 < length && sql[i + 1] == '"' )
+                            {
+                                sb.Append( '"' );
+                                i += 2;
+                            }
+                            else
+                            {
+                                i++;
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            sb.Append( sql[i] );
+                            i++;
+                        }
+                    }
+
+                    tokens.Add( new SqlToken( SqlTokenKind.QuotedIdentifier, start, i, sb.ToString() ) );
+                    continue;
+                }
+
+                // Unbracketed word (keyword or identifier)
+                if ( char.IsLetter( c ) || c == '_' || c == '@' || c == '#' )
+                {
+                    int start = i;
+                    i++;
+                    while ( i < length && ( char.IsLetterOrDigit( sql[i] ) || sql[i] == '_' || sql[i] == '@' || sql[i] == '#' || sql[i] == '$' ) )
+                    {
+                        i++;
+                    }
+
+                    tokens.Add( new SqlToken( SqlTokenKind.Word, start, i, sql.Substring( start, i - start ) ) );
+                    continue;
+                }
+
+                tokens.Add( new SqlToken( SqlTokenKind.Symbol, i, i + 1, sql.Substring( i, 1 ) ) );
+                i++;
+            }
+
+            return tokens;
+        }
+
+        private static int ReadMultipartIdentifierEnd( List<SqlToken> tokens, int startIndex )
+        {
+            int end = startIndex;
+            while ( end + 2 < tokens.Count && tokens[end + 1].IsSymbol( "." ) && tokens[end + 2].IsIdentifier )
+            {
+                end += 2;
+            }
+            return end;
+        }
+
+        private static int SkipParenthesizedGroup( List<SqlToken> tokens, int openParenIndex )
+        {
+            int depth = 0;
+            int i = openParenIndex;
+            while ( i < tokens.Count )
+            {
+                if ( tokens[i].IsSymbol( "(" ) )
+                {
+                    depth++;
+                }
+                else if ( tokens[i].IsSymbol( ")" ) )
+                {
+                    depth--;
+                    if ( depth == 0 )
+                    {
+                        return i + 1;
+                    }
+                }
+                i++;
+            }
+            return tokens.Count;
+        }
+
+        private static bool SetClauseAssignsKeyToDefinedType( List<SqlToken> tokens, int setStart, int setEndExclusive )
+        {
+            int parenDepth = 0;
+            for ( int i = setStart; i < setEndExclusive; i++ )
+            {
+                if ( tokens[i].IsSymbol( "(" ) )
+                {
+                    parenDepth++;
+                    continue;
+                }
+
+                if ( tokens[i].IsSymbol( ")" ) )
+                {
+                    if ( parenDepth > 0 )
+                    {
+                        parenDepth--;
+                    }
+                    continue;
+                }
+
+                if ( parenDepth != 0 )
+                {
+                    continue;
+                }
+
+                if ( i + 2 < setEndExclusive
+                    && tokens[i].IdentifierEquals( "key" )
+                    && ( i == setStart || tokens[i - 1].IsSymbol( "," ) || tokens[i - 1].IsSymbol( "." ) )
+                    && tokens[i + 1].IsSymbol( "=" )
+                    && tokens[i + 2].Kind == SqlTokenKind.StringLiteral
+                    && string.Equals( tokens[i + 2].Value, "definedtype", StringComparison.OrdinalIgnoreCase ) )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string ResolveAttributeQualifierTarget( string sql, List<SqlToken> tokens, string targetSql, string targetLastName, int fromIndex, int whereIndex )
+        {
+            bool targetIsTableName = string.Equals( targetLastName, "AttributeQualifier", StringComparison.OrdinalIgnoreCase );
+
+            if ( fromIndex < 0 )
+            {
+                return targetIsTableName ? targetSql : null;
+            }
+
+            int parenDepth = 0;
+            for ( int i = fromIndex; i < whereIndex; i++ )
+            {
+                if ( tokens[i].IsSymbol( "(" ) )
+                {
+                    parenDepth++;
+                    continue;
+                }
+
+                if ( tokens[i].IsSymbol( ")" ) )
+                {
+                    if ( parenDepth > 0 )
+                    {
+                        parenDepth--;
+                    }
+                    continue;
+                }
+
+                if ( parenDepth != 0 )
+                {
+                    continue;
+                }
+
+                if ( !( tokens[i].IsKeyword( "FROM" ) || tokens[i].IsKeyword( "JOIN" ) || tokens[i].IsSymbol( "," ) ) )
+                {
+                    continue;
+                }
+
+                int tableStart = i + 1;
+                if ( tableStart >= whereIndex || !tokens[tableStart].IsIdentifier )
+                {
+                    continue;
+                }
+
+                int tableEnd = ReadMultipartIdentifierEnd( tokens, tableStart );
+                if ( !tokens[tableEnd].IdentifierEquals( "AttributeQualifier" ) )
+                {
+                    continue;
+                }
+
+                int aliasIndex = tableEnd + 1;
+                bool explicitAs = false;
+                if ( aliasIndex < whereIndex && tokens[aliasIndex].IsKeyword( "AS" ) )
+                {
+                    explicitAs = true;
+                    aliasIndex++;
+                }
+
+                bool hasAlias = aliasIndex < whereIndex
+                    && tokens[aliasIndex].IsIdentifier
+                    && ( explicitAs || tokens[aliasIndex].Kind != SqlTokenKind.Word || !IsNonAliasKeyword( tokens[aliasIndex].Value ) );
+
+                if ( hasAlias )
+                {
+                    if ( string.Equals( targetLastName, tokens[aliasIndex].Value, StringComparison.OrdinalIgnoreCase ) )
+                    {
+                        return targetSql;
+                    }
+
+                    if ( targetIsTableName )
+                    {
+                        return sql.Substring( tokens[aliasIndex].StartIndex, tokens[aliasIndex].EndIndex - tokens[aliasIndex].StartIndex );
+                    }
+                }
+                else if ( targetIsTableName )
+                {
+                    return targetSql;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool WhereClauseNeedsDefinedTypeGuard( List<SqlToken> tokens, int whereStart, int whereEndExclusive, out bool hasTopLevelOr )
+        {
+            hasTopLevelOr = false;
+            bool hasKeyIdentifier = false;
+            bool hasDefinedTypeGuidLiteral = false;
+            int parenDepth = 0;
+            int caseDepth = 0;
+
+            for ( int i = whereStart; i < whereEndExclusive; i++ )
+            {
+                if ( tokens[i].IsSymbol( "(" ) )
+                {
+                    parenDepth++;
+                    continue;
+                }
+
+                if ( tokens[i].IsSymbol( ")" ) )
+                {
+                    if ( parenDepth > 0 )
+                    {
+                        parenDepth--;
+                    }
+                    continue;
+                }
+
+                if ( tokens[i].IsKeyword( "CASE" ) )
+                {
+                    caseDepth++;
+                    continue;
+                }
+
+                if ( tokens[i].IsKeyword( "END" ) && caseDepth > 0 )
+                {
+                    caseDepth--;
+                    continue;
+                }
+
+                if ( parenDepth == 0 && caseDepth == 0 && tokens[i].IsKeyword( "OR" ) )
+                {
+                    hasTopLevelOr = true;
+                }
+
+                // Check for an existing NOT EXISTS ( ... AttributeQualifier ... ) guard.
+                if ( i + 2 < whereEndExclusive
+                    && tokens[i].IsKeyword( "NOT" )
+                    && tokens[i + 1].IsKeyword( "EXISTS" )
+                    && tokens[i + 2].IsSymbol( "(" ) )
+                {
+                    int groupEnd = SkipParenthesizedGroup( tokens, i + 2 );
+                    int scanLimit = Math.Min( groupEnd, whereEndExclusive );
+                    for ( int k = i + 3; k < scanLimit; k++ )
+                    {
+                        if ( tokens[k].IdentifierEquals( "AttributeQualifier" ) )
+                        {
+                            return false;
+                        }
+                    }
+
+                    i = scanLimit - 1;
+                    continue;
+                }
+
+                if ( tokens[i].IdentifierEquals( "key" ) )
+                {
+                    hasKeyIdentifier = true;
+                }
+                else if ( tokens[i].Kind == SqlTokenKind.StringLiteral
+                    && string.Equals( tokens[i].Value, "definedtypeguid", StringComparison.OrdinalIgnoreCase ) )
+                {
+                    hasDefinedTypeGuidLiteral = true;
+                }
+            }
+
+            return hasKeyIdentifier && hasDefinedTypeGuidLiteral;
+        }
+
+        private static readonly HashSet<string> StatementBoundaryKeywords = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        {
+            "UPDATE", "INSERT", "DELETE", "MERGE", "SELECT", "DECLARE", "SET", "IF", "BEGIN",
+            "EXEC", "EXECUTE", "GO", "CREATE", "ALTER", "DROP", "PRINT", "RETURN", "TRUNCATE",
+            "WHILE", "COMMIT", "ROLLBACK", "RAISERROR", "THROW", "USE", "WAITFOR"
+        };
+
+        private static readonly HashSet<string> NonAliasKeywords = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        {
+            "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "OUTER", "JOIN", "ON", "WHERE", "WITH",
+            "SET", "OPTION", "ORDER", "GROUP", "HAVING", "UNION", "EXCEPT", "INTERSECT", "APPLY",
+            "PIVOT", "UNPIVOT", "TABLESAMPLE", "FOR", "OUTPUT", "INTO", "VALUES", "SELECT",
+            "UPDATE", "INSERT", "DELETE", "MERGE", "DECLARE", "IF", "BEGIN", "END", "ELSE", "GO",
+            "EXEC", "EXECUTE", "PRINT", "RETURN", "CREATE", "ALTER", "DROP", "COMMIT", "ROLLBACK"
+        };
+
+        private static bool IsStatementBoundaryKeyword( SqlToken token )
+        {
+            return token.Kind == SqlTokenKind.Word && StatementBoundaryKeywords.Contains( token.Value );
+        }
+
+        private static bool IsNonAliasKeyword( string word )
+        {
+            return NonAliasKeywords.Contains( word );
         }
 
         /// <summary>
