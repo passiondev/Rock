@@ -4124,7 +4124,7 @@ function Sync-BlueGreenSlotState {
         if (($relIso -like 'App_Data/Lucene*') -and -not [string]::IsNullOrWhiteSpace($ActiveSlotPath)) {
             $srcLucene = Join-Path $ActiveSlotPath $nativeIso
             if ((Test-Path -LiteralPath $srcLucene) -and [System.IO.Path]::DirectorySeparatorChar -eq '\') {
-                & robocopy $srcLucene $isoPath /E /XF write.lock /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                & robocopy $srcLucene $isoPath /E /XF write.lock /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
             }
         }
     }
