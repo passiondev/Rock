@@ -4517,7 +4517,7 @@ public static class RockMigrationInspector
 param([string]$CsFile, [string]$BinDir, [string]$OutFile)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-Add-Type -Path $CsFile -Language CSharp
+Add-Type -TypeDefinition ([System.IO.File]::ReadAllText($CsFile)) -Language CSharp
 [RockMigrationInspector]::Inspect($BinDir, $OutFile)
 '@
     $token = [guid]::NewGuid().ToString('n').Substring(0, 8)
