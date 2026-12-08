@@ -172,8 +172,12 @@ namespace Rock.Blocks.Lms
                 return ActionBadRequest( $"Not authorized to delete {LearningProgram.FriendlyTypeName}." );
             }
 
+            if ( !entityService.CanDelete( entity, out var errorMessage, includeSecondLvl: true ) )
+            {
+                return ActionBadRequest( errorMessage );
+            }
+
             entityService.Delete( entity.Id );
-            RockContext.SaveChanges();
 
             return ActionOk();
         }
