@@ -70,6 +70,10 @@ SHARED_HELPERS = {
         f"{DEPLOYMENT}/Invoke-SandboxRefreshWithPrEnvironments.ps1",
         f"{DEPLOYMENT}/Set-PrEnvironmentRuntimeConfiguration.ps1",
     ],
+    "Repair-ExtractedArtifactTimestamps": [
+        f"{DEPLOYMENT}/Deploy-PrEnvironment.ps1",
+        f"{DEPLOYMENT}/Deploy-RockEnvironment.ps1",
+    ],
     "Expand-ArtifactArchive": [
         f"{DEPLOYMENT}/Deploy-PrEnvironment.ps1",
         f"{DEPLOYMENT}/Deploy-RockEnvironment.ps1",
