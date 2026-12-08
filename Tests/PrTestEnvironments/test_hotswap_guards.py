@@ -130,6 +130,20 @@ class HotSwapGuardTests(unittest.TestCase):
         self.assertIn("runJobsEnabled      = $runJobsEnabled", text)
         self.assertNotIn('Set-ItemProperty "IIS:\\Sites\\$jobsSite" -Name physicalPath -Value $target.TargetPath', text)
 
+    def test_scheduled_disk_gc_runs_daily_and_skips_pr_cleanup_on_production(self):
+        """Command queue agent runs self-throttled daily GC and strictly passes
+        -SkipPrEnvironments on commands-prod; GCS GC workflow only touches pr-<digits>/."""
+        queue_text = QUEUE_SCRIPT.read_text()
+        self.assertIn("Invoke-ScheduledDiskGarbageCollection", queue_text)
+        self.assertIn("-SkipPrEnvironments", queue_text)
+        self.assertIn("commands-prod", queue_text)
+
+        gc_workflow = (REPO_ROOT / ".github/workflows/pr-test-cleanup.yml").read_text()
+        gc_script = (REPO_ROOT / ".github/scripts/prune-pr-gcs-artifacts.sh").read_text()
+        self.assertIn("schedule:", gc_workflow)
+        self.assertIn("prune-pr-gcs-artifacts.sh", gc_workflow)
+        self.assertIn("^pr-([0-9]+)$", gc_script)
+
 
 if __name__ == "__main__":
     unittest.main()

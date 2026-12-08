@@ -1758,6 +1758,83 @@ function Invoke-CommandQueuePass {
     }
 }
 
+function Test-DiskGarbageCollectionDue {
+    <#
+        .SYNOPSIS
+        Returns $true when at least IntervalHours have elapsed since the last
+        scheduled disk garbage-collection pass recorded in StampPath.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory = $true)][string]$StampPath,
+        [Parameter(Mandatory = $false)][int]$IntervalHours = 24,
+        [Parameter(Mandatory = $false)][DateTime]$NowUtc = [DateTime]::UtcNow
+    )
+
+    if (-not (Test-Path -LiteralPath $StampPath -PathType Leaf)) {
+        return $true
+    }
+    try {
+        $raw = (Get-Content -Raw -LiteralPath $StampPath).Trim()
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $true }
+        $lastUtc = [DateTime]::Parse($raw, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+        return (($NowUtc - $lastUtc).TotalHours -ge $IntervalHours)
+    }
+    catch {
+        return $true
+    }
+}
+
+function Invoke-ScheduledDiskGarbageCollection {
+    <#
+        .SYNOPSIS
+        Self-throttled daily host disk garbage collector invoked by the command queue
+        agent when idle. On commands-prod, strictly restricts cleanup to IIS log rotation
+        and stale temp files (-SkipPrEnvironments).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$DeployRoot,
+        [Parameter(Mandatory = $true)][string]$QueueName,
+        [Parameter(Mandatory = $false)][int]$IntervalHours = 24,
+        [Parameter(Mandatory = $false)][DateTime]$NowUtc = [DateTime]::UtcNow
+    )
+
+    $stampPath = Join-Path $DeployRoot 'last-gc-utc.txt'
+    if (-not (Test-DiskGarbageCollectionDue -StampPath $stampPath -IntervalHours $IntervalHours -NowUtc $NowUtc)) {
+        return $false
+    }
+
+    # Record stamp before invoking cleanup so a transient error cannot trigger a tight retry loop.
+    try {
+        [System.IO.File]::WriteAllText($stampPath, $NowUtc.ToString('o'), [System.Text.UTF8Encoding]::new($false))
+    }
+    catch {
+        return $false
+    }
+
+    $cleanupScript = Join-Path $DeployRoot 'Invoke-PrEnvironmentCleanup.ps1'
+    if (-not (Test-Path -LiteralPath $cleanupScript -PathType Leaf)) {
+        return $false
+    }
+
+    $isProd = ($QueueName -ieq 'commands-prod')
+    try {
+        if ($isProd) {
+            & $cleanupScript -SkipPrEnvironments -LogRetentionDays 14 | Out-Null
+        }
+        else {
+            & $cleanupScript -LogRetentionDays 7 | Out-Null
+        }
+        return $true
+    }
+    catch {
+        Write-Warning "Scheduled disk GC failed: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 # The scheduled task's whole job. Everything the pass reaches outside its own
 # process arrives through these three arguments, which is what lets the
 # CommandQueuePass Pester suite run this same function against a bucket held in
@@ -1796,4 +1873,12 @@ while ($pollStopwatch.Elapsed.TotalSeconds -lt 50) {
             -AllowedCommands $allowedCommands
         break
     }
+}
+
+# Run self-throttled daily host disk garbage collection once per 24h when idle.
+try {
+    Invoke-ScheduledDiskGarbageCollection -DeployRoot $DeployRoot -QueueName $QueueName | Out-Null
+}
+catch {
+    Write-Warning "Daily disk GC hook error: $($_.Exception.Message)"
 }
