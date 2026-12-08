@@ -115,6 +115,36 @@ jobs:
             Invoke-WebRequest -UseBasicParsing -Headers `$headers -Uri `$uri -OutFile `$DestinationPath
           }
           New-Item -ItemType Directory -Path 'C:\RockDeploy' -Force | Out-Null
+          # Reclaim stale extract/removing directories, temp zips, and any unverified
+          # shared App_Data copy BEFORE downloading scripts or MSIs so a full C: drive
+          # can never block bootstrap recovery.
+          try {
+            `$sharedAppData = 'C:\RockTestEnvs\staging\shared\App_Data'
+            if ((Test-Path -LiteralPath `$sharedAppData) -and -not (Test-Path -LiteralPath (Join-Path `$sharedAppData '.atomic-clean-v1'))) {
+              & cmd.exe /c "rmdir /s /q `"`$sharedAppData`"" 2>`$null | Out-Null
+            }
+            foreach (`$envDir in @(Get-ChildItem -LiteralPath 'C:\RockTestEnvs' -Directory -ErrorAction SilentlyContinue)) {
+              foreach (`$junk in @(Get-ChildItem -LiteralPath `$envDir.FullName -Directory -ErrorAction SilentlyContinue | Where-Object { `$_.Name -eq 'extract' -or `$_.Name -like 'site.removing-*' })) {
+                & cmd.exe /c "rmdir /s /q `"`$(`$junk.FullName)`"" 2>`$null | Out-Null
+              }
+              `$zip = Join-Path `$envDir.FullName 'artifact.zip'
+              if (Test-Path -LiteralPath `$zip) { Remove-Item -LiteralPath `$zip -Force -ErrorAction SilentlyContinue }
+            }
+            if (Test-Path -LiteralPath 'C:\RockTestEnvs\staging\releases') {
+              foreach (`$rel in @(Get-ChildItem -LiteralPath 'C:\RockTestEnvs\staging\releases' -Directory -ErrorAction SilentlyContinue)) {
+                if (-not (Test-Path -LiteralPath (Join-Path `$rel.FullName 'web.config'))) {
+                  foreach (`$sub in @('Content','Uploads','Logs','App_Data')) {
+                    `$sp = Join-Path `$rel.FullName `$sub
+                    if (Test-Path -LiteralPath `$sp) { & cmd.exe /c "rmdir `"`$sp`"" 2>`$null | Out-Null }
+                  }
+                  & cmd.exe /c "rmdir /s /q `"`$(`$rel.FullName)`"" 2>`$null | Out-Null
+                }
+              }
+            }
+          }
+          catch {
+            Write-Host "Pre-bootstrap disk cleanup note: `$(`$_.Exception.Message)"
+          }
           # The floor: what the box cannot come up without. Kept literal on purpose, so a
           # GCS listing that fails at boot still leaves a VM that can take commands.
           `$scripts = @('Deploy-PrEnvironment.ps1','Deploy-RockEnvironment.ps1','Rollback-RockEnvironment.ps1','Destroy-PrEnvironment.ps1','Install-PrEnvironmentCommandQueueTask.ps1','Invoke-PrEnvironmentCleanup.ps1','Invoke-PrEnvironmentCommandQueue.ps1','Invoke-PrEnvironmentCertificateRenewal.ps1','Invoke-SandboxRefreshWithPrEnvironments.ps1','Set-PrEnvironmentRuntimeConfiguration.ps1','Stop-PrEnvironment.ps1')
@@ -149,6 +179,7 @@ jobs:
           # RockWeb zips in ~4s instead of ~19s via .NET ZipFile.
           if (!(Test-Path 'C:\Program Files\7-Zip\7z.exe')) {
             try {
+              `$ProgressPreference = 'SilentlyContinue'
               [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
               `$sevenZipMsi = Join-Path `$env:TEMP '7z2409-x64.msi'
               Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ip7z/7zip/releases/download/24.09/7z2409-x64.msi' -OutFile `$sevenZipMsi
@@ -158,6 +189,39 @@ jobs:
             catch {
               Write-Host "Optional 7-Zip install skipped (`$(`$_.Exception.Message))."
             }
+          }
+          # Best-effort IIS URL Rewrite 2.1 + ARR 3.0 install for Tier 2 zero-downtime
+          # Blue/Green local reverse-proxy hot-swap.
+          try {
+            `$ProgressPreference = 'SilentlyContinue'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            if (!(Test-Path 'C:\Windows\System32\inetsrv\rewrite.dll')) {
+              `$rewriteMsi = Join-Path `$env:TEMP 'rewrite_amd64_en-US.msi'
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://download.microsoft.com/download/1/2/8/128E2E22-C1B9-44A4-BE2A-5859ED1D4592/rewrite_amd64_en-US.msi' -OutFile `$rewriteMsi
+              Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', `$rewriteMsi, '/qn', '/norestart') -Wait | Out-Null
+              Remove-Item -LiteralPath `$rewriteMsi -Force -ErrorAction SilentlyContinue
+            }
+            if (!(Test-Path 'C:\Windows\System32\inetsrv\requestRouter.dll') -and !(Test-Path 'C:\Program Files\IIS\Application Request Routing\requestRouter.dll')) {
+              `$arrMsi = Join-Path `$env:TEMP 'requestRouter_amd64.msi'
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://download.microsoft.com/download/E/9/8/E9849D6A-020E-47E4-9FD0-A023E99B54EB/requestRouter_amd64.msi' -OutFile `$arrMsi
+              Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', `$arrMsi, '/qn', '/norestart') -Wait | Out-Null
+              Remove-Item -LiteralPath `$arrMsi -Force -ErrorAction SilentlyContinue
+            }
+            Import-Module WebAdministration -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'enabled' -Value `$true -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value `$true -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value `$false -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'timeout' -Value '00:05:00' -ErrorAction SilentlyContinue
+            foreach (`$sv in @('HTTP_X_FORWARDED_PROTO', 'HTTP_X_ROCK_PROXY', 'HTTP_X_FORWARDED_FOR')) {
+              `$existingSv = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -ErrorAction SilentlyContinue |
+                ForEach-Object { `$_.Collection } | Where-Object { `$_.name -eq `$sv }
+              if (-not `$existingSv) {
+                Add-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -Value @{ name = `$sv } -ErrorAction SilentlyContinue
+              }
+            }
+          }
+          catch {
+            Write-Host "Optional IIS URL Rewrite/ARR install skipped (`$(`$_.Exception.Message))."
           }
           # Deliberately NOT running the agent inline here. The line above installs a
           # task that fires every minute, so a pending command is picked up within 60
