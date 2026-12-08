@@ -73,6 +73,7 @@ AUTHENTICATING_WORKFLOWS = [
     "env-rollback-command.yml",
     "pr-test-artifact.yml",
     "pr-test-bootstrap-command-queue.yml",
+    "pr-test-cleanup.yml",
     "pr-test-deploy.yml",
     "pr-test-destroy-all.yml",
     "pr-test-diagnose-command-queue.yml",

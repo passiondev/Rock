@@ -19,7 +19,23 @@ param(
 
     [Parameter(Mandatory = $false)]
     [string]
-    $GitHubRepository = "passiondev/Rock"
+    $GitHubRepository = "passiondev/Rock",
+
+    [Parameter(Mandatory = $false)]
+    [int]
+    $LogRetentionDays = 7,
+
+    [Parameter(Mandatory = $false)]
+    [string]
+    $IisLogsPath = "C:\inetpub\logs\LogFiles",
+
+    [Parameter(Mandatory = $false)]
+    [string]
+    $TempPath = "C:\Windows\Temp",
+
+    [Parameter(Mandatory = $false)]
+    [switch]
+    $SkipPrEnvironments
 )
 
 Set-StrictMode -Version Latest
@@ -121,6 +137,118 @@ function Update-GitHubStatusIfConfigured {
     Write-Host "GitHubToken supplied; external PR status update hook would report PR $PrNumber as $Status. $Message"
     # Intentionally leave the full sticky-comment update to GitHub Actions where the shared
     # .github/scripts/pr-test-status.js helper runs with a repository-scoped token.
+}
+
+function Invoke-HostDiskGarbageCollection {
+    <#
+        .SYNOPSIS
+        Prunes aged IIS logs, stale Rock/installer temp files, leftover extract/removing
+        folders, and orphaned pr-<N> directories that lack an env.json manifest.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $false)][string]$EnvironmentRoot = "C:\RockTestEnvs",
+        [Parameter(Mandatory = $false)][string]$IisLogsPath = "C:\inetpub\logs\LogFiles",
+        [Parameter(Mandatory = $false)][string]$TempPath = "C:\Windows\Temp",
+        [Parameter(Mandatory = $false)][int]$LogRetentionDays = 7,
+        [Parameter(Mandatory = $false)][switch]$SkipPrEnvironments,
+        [Parameter(Mandatory = $false)][DateTime]$NowUtc = [DateTime]::UtcNow
+    )
+
+    $logCutoffUtc = $NowUtc.AddDays(-[Math]::Abs($LogRetentionDays))
+    $orphanCutoffUtc = $NowUtc.AddHours(-24)
+    $summary = @{
+        PrunedLogs       = 0
+        PrunedTemp       = 0
+        PrunedStagingTmp = 0
+        PrunedOrphanPrs  = 0
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($IisLogsPath) -and (Test-Path -LiteralPath $IisLogsPath)) {
+        $oldLogs = @(Get-ChildItem -LiteralPath $IisLogsPath -Filter '*.log' -File -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTimeUtc -lt $logCutoffUtc })
+        foreach ($logFile in $oldLogs) {
+            if ($PSCmdlet.ShouldProcess($logFile.FullName, "Delete IIS log older than $LogRetentionDays days")) {
+                Remove-Item -LiteralPath $logFile.FullName -Force -ErrorAction SilentlyContinue
+                $summary.PrunedLogs++
+            }
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($TempPath) -and (Test-Path -LiteralPath $TempPath)) {
+        $staleTemps = @(Get-ChildItem -LiteralPath $TempPath -ErrorAction SilentlyContinue |
+            Where-Object {
+                ($_.Name -like 'rock-*' -or $_.Name -like '*.msi' -or $_.Name -like '*.zip') -or
+                ($_.LastWriteTimeUtc -lt $logCutoffUtc)
+            })
+        foreach ($tmpItem in $staleTemps) {
+            if ($PSCmdlet.ShouldProcess($tmpItem.FullName, "Delete stale temp item")) {
+                Remove-Item -LiteralPath $tmpItem.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                $summary.PrunedTemp++
+            }
+        }
+    }
+
+    if (-not $SkipPrEnvironments -and -not [string]::IsNullOrWhiteSpace($EnvironmentRoot) -and (Test-Path -LiteralPath $EnvironmentRoot)) {
+        foreach ($envDir in @(Get-ChildItem -LiteralPath $EnvironmentRoot -Directory -ErrorAction SilentlyContinue)) {
+            # Clean stale extract/removing directories and leftover artifact.zip under each environment.
+            foreach ($junk in @(Get-ChildItem -LiteralPath $envDir.FullName -Directory -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -eq 'extract' -or $_.Name -like 'site.removing-*' })) {
+                if ($PSCmdlet.ShouldProcess($junk.FullName, "Remove stale extract/removing directory")) {
+                    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                        & cmd.exe /c "rmdir /s /q `"$($junk.FullName)`"" 2>$null | Out-Null
+                    }
+                    else {
+                        Remove-Item -LiteralPath $junk.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                    }
+                    $summary.PrunedStagingTmp++
+                }
+            }
+            $zipPath = Join-Path $envDir.FullName 'artifact.zip'
+            if (Test-Path -LiteralPath $zipPath -PathType Leaf) {
+                $zipInfo = Get-Item -LiteralPath $zipPath -ErrorAction SilentlyContinue
+                if ($null -ne $zipInfo -and $zipInfo.LastWriteTimeUtc -lt $orphanCutoffUtc) {
+                    if ($PSCmdlet.ShouldProcess($zipPath, "Remove stale artifact.zip")) {
+                        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+                        $summary.PrunedStagingTmp++
+                    }
+                }
+            }
+
+            # Strictly match pr-<digits> so staging and SharedStorage can NEVER be matched.
+            if ($envDir.Name -match '^pr-(\d+)$') {
+                $manifestPath = Join-Path $envDir.FullName 'env.json'
+                if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf) -and $envDir.LastWriteTimeUtc -lt $orphanCutoffUtc) {
+                    if ($PSCmdlet.ShouldProcess($envDir.FullName, "Remove orphaned PR directory without env.json")) {
+                        if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                            & cmd.exe /c "rmdir /s /q `"$($envDir.FullName)`"" 2>$null | Out-Null
+                        }
+                        else {
+                            Remove-Item -LiteralPath $envDir.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                        }
+                        $summary.PrunedOrphanPrs++
+                    }
+                }
+            }
+        }
+    }
+
+    return $summary
+}
+
+$gcSummary = Invoke-HostDiskGarbageCollection `
+    -EnvironmentRoot $EnvironmentRoot `
+    -IisLogsPath $IisLogsPath `
+    -TempPath $TempPath `
+    -LogRetentionDays $LogRetentionDays `
+    -SkipPrEnvironments:$SkipPrEnvironments `
+    -NowUtc $NowUtc
+Write-Host ("Host disk GC complete: logs=$($gcSummary.PrunedLogs) temp=$($gcSummary.PrunedTemp) staleDirs=$($gcSummary.PrunedStagingTmp) orphanPrs=$($gcSummary.PrunedOrphanPrs).")
+
+if ($SkipPrEnvironments) {
+    Write-Host "SkipPrEnvironments set; skipping PR manifest lifecycle sweep."
+    return
 }
 
 if (!(Test-Path $EnvironmentRoot)) {
