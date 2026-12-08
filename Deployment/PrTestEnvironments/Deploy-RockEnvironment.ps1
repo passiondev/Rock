@@ -3198,6 +3198,20 @@ function Test-EnvironmentHealth {
         else { $lastError = $probe.Error }
         Write-DeployStep "Health check attempt ${attempt}: $lastError"
 
+        if ($probe.StatusCode -ge 500 -and $attempt -eq 1 -and [System.IO.Path]::DirectorySeparatorChar -eq '\') {
+            try {
+                $recentEvents = @(Get-WinEvent -LogName Application -MaxEvents 40 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.TimeCreated -gt (Get-Date).AddMinutes(-5) -and $_.ProviderName -match 'ASP\.NET|\.NET Runtime|IIS' } |
+                    Select-Object -First 2)
+                foreach ($evt in $recentEvents) {
+                    $firstLines = (($evt.Message -split "`r?`n" | Select-Object -First 6) -join ' | ')
+                    $firstLines = [regex]::Replace($firstLines, '(?i)(password\s*=\s*)([^;"''\r\n]+)', '${1}<redacted>')
+                    Write-DeployStep "HTTP 500 event ($($evt.ProviderName) id=$($evt.Id)): $firstLines"
+                }
+            }
+            catch { }
+        }
+
         if (![string]::IsNullOrWhiteSpace($AppPoolName) -and
             ((Get-Date) - $lastRecycle).TotalSeconds -ge $RecycleAfterSeconds -and
             (Get-Date).AddSeconds(60) -lt $deadline) {
@@ -3383,23 +3397,45 @@ function Sync-SharedStateJunctions {
         $nativeRel = ConvertTo-NativePath -Path $relativeDir
         $sharedTarget = Join-Path $SharedRoot $nativeRel
         $releaseDir = Join-Path $ReleasePath $nativeRel
+
+        # Clean up any one-time polluted App_Data seed from base site before linking.
+        if ($relativeDir -ieq 'App_Data') {
+            $cleanMarker = Join-Path $sharedTarget '.atomic-clean-v1'
+            if ((Test-Path -LiteralPath $sharedTarget) -and -not (Test-Path -LiteralPath $cleanMarker)) {
+                Remove-DirectoryFast -Path $sharedTarget
+                Write-DeployStep "Reset $sharedTarget for clean per-environment App_Data initialization."
+            }
+        }
+
         $wasAbsent = -not (Test-Path -LiteralPath $sharedTarget)
         Ensure-Directory -Path $sharedTarget
 
-        # One-time seed from the existing live site (or base site on DedicatedSite)
-        # only when the shared directory has never been initialized.
-        $existingFiles = @(Get-ChildItem -LiteralPath $sharedTarget -Force -ErrorAction SilentlyContinue)
+        # Only 'Content' may backfill from the base site ($SharedAssetSourcePath).
+        # App_Data, Logs, and Uploads are strictly per-environment and must never
+        # pull stale locks/caches from C:\inetpub\wwwroot.
+        $seedRoots = @()
+        if (-not [string]::IsNullOrWhiteSpace($CurrentSitePath)) { $seedRoots += $CurrentSitePath }
+        if ($relativeDir -ieq 'Content' -and -not [string]::IsNullOrWhiteSpace($SharedAssetSourcePath)) {
+            $seedRoots += $SharedAssetSourcePath
+        }
+
+        $existingFiles = @(Get-ChildItem -LiteralPath $sharedTarget -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -ne '.atomic-clean-v1' })
         if ($wasAbsent -or $existingFiles.Count -eq 0) {
-            foreach ($seedRoot in @($CurrentSitePath, $SharedAssetSourcePath)) {
-                if ([string]::IsNullOrWhiteSpace($seedRoot)) { continue }
+            foreach ($seedRoot in $seedRoots) {
                 $seedSource = Join-Path $seedRoot $nativeRel
                 if (-not (Test-Path -LiteralPath $seedSource)) { continue }
                 try {
                     if ((Resolve-Path -LiteralPath $seedSource).Path -eq (Resolve-Path -LiteralPath $sharedTarget).Path) { continue }
                 }
                 catch { }
+                $extraExclusions = if ($relativeDir -ieq 'App_Data') {
+                    @('/XD', 'Cache', 'LuceneSearchIndex', 'LuceneContentCollectionIndex', '/XF', 'write.lock')
+                } else {
+                    @()
+                }
                 if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
-                    & robocopy $seedSource $sharedTarget /E /XC /XN /XO /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                    & robocopy $seedSource $sharedTarget /E /XC /XN /XO @extraExclusions /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
                     $rc = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
                     if ($rc -gt 7) {
                         Write-DeployStep "Shared state seed for $relativeDir from $seedSource returned robocopy exit code $rc; continuing."
@@ -3409,6 +3445,13 @@ function Sync-SharedStateJunctions {
                     Copy-Item -Path (Join-Path $seedSource '*') -Destination $sharedTarget -Recurse -Force -ErrorAction SilentlyContinue
                 }
                 Write-DeployStep "Seeded shared state directory $relativeDir into $sharedTarget from $seedSource."
+            }
+        }
+
+        if ($relativeDir -ieq 'App_Data') {
+            $cleanMarker = Join-Path $sharedTarget '.atomic-clean-v1'
+            if (-not (Test-Path -LiteralPath $cleanMarker)) {
+                try { [System.IO.File]::WriteAllText($cleanMarker, (Get-Date).ToUniversalTime().ToString('o')) } catch { }
             }
         }
 
@@ -3623,6 +3666,21 @@ function Invoke-AtomicReleasePrepare {
     }
 
     Ensure-Directory -Path $releasePath
+    # Grant app pool modify rights on the empty release folder BEFORE extracting
+    # so every extracted file and subdirectory inherits Modify rights at zero cost.
+    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+        $appPoolIdentity = "IIS AppPool\$AppPoolName"
+        & icacls $releasePath /grant "${appPoolIdentity}:(OI)(CI)(M)" /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not grant $appPoolIdentity modify rights on $releasePath (icacls exit code $LASTEXITCODE)."
+        }
+        & icacls $SharedRoot /grant "${appPoolIdentity}:(OI)(CI)(M)" /T /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not grant $appPoolIdentity modify rights on $SharedRoot (icacls exit code $LASTEXITCODE)."
+        }
+        Write-DeployStep "Granted $appPoolIdentity modify rights on $releasePath and $SharedRoot (pre-extract)."
+    }
+
     Write-DeployStep "Preparing Tier 1 atomic release at $releasePath while live site stays online."
     Expand-ArtifactArchive -Path $SourceArchivePath -DestinationPath $releasePath
     Remove-PluginBuildArtifacts -Path $releasePath
@@ -3723,16 +3781,16 @@ function Invoke-AtomicReleasePrepare {
 
     Write-RuntimeConfiguration -Path $releasePath -Connection $ConnectionString -ExistingWebConfig $existingWebConfig
 
-    # Grant IIS app pool modify rights while live site stays online.
+    # Re-apply shared root ACL on any newly seeded directories (e.g. App_Data, Logs)
+    # so w3wp.exe always has Modify rights through NTFS junctions.
     if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
         $appPoolIdentity = "IIS AppPool\$AppPoolName"
-        foreach ($aclTarget in @($releasePath, $SharedRoot)) {
-            & icacls $aclTarget /grant "${appPoolIdentity}:(OI)(CI)(M)" /Q | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                throw "Could not grant $appPoolIdentity modify rights on $aclTarget (icacls exit code $LASTEXITCODE)."
+        foreach ($sub in @('App_Data', 'Logs', 'Uploads')) {
+            $subTarget = Join-Path $SharedRoot $sub
+            if (Test-Path -LiteralPath $subTarget) {
+                & icacls $subTarget /grant "${appPoolIdentity}:(OI)(CI)(M)" /T /Q | Out-Null
             }
         }
-        Write-DeployStep "Granted $appPoolIdentity modify rights on $releasePath and $SharedRoot (pre-cutover)."
     }
 
     return @{
