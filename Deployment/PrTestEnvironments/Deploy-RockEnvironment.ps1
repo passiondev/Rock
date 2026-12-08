@@ -173,7 +173,28 @@ param(
     # which is what every run got before this existed.
     [Parameter(Mandatory = $false)]
     [string]
-    $StepLogPath
+    $StepLogPath,
+
+    # Cutover strategy:
+    #   Standard       existing InPlace / DedicatedSite replace behavior
+    #   AtomicRelease  Tier 1 release-directory slots + NTFS Junctions + <2s rollback
+    #   BlueGreen      Tier 2 pre-warmed ARR loopback slots + job/Lucene isolation + migration gate
+    [Parameter(Mandatory = $false)]
+    [ValidateSet('Standard', 'AtomicRelease', 'BlueGreen')]
+    [string]
+    $DeployStrategy = 'Standard',
+
+    # Forces Tier 2 BlueGreen to fall back to Tier 1 single-writer AtomicRelease
+    # (for rehearsing or forcing schema-safe cutovers).
+    [Parameter(Mandatory = $false)]
+    [switch]
+    $ForceTier1Fallback,
+
+    # Number of timestamped release directories to retain under the releases root
+    # for instant physicalPath rollback.
+    [Parameter(Mandatory = $false)]
+    [int]
+    $KeepReleases = 5
 )
 
 Set-StrictMode -Version Latest
@@ -1236,27 +1257,51 @@ function Set-WarmSiteSettings {
         return
     }
 
+    $readIisValue = {
+        param([string]$IisPath, [string]$PropertyName)
+        try {
+            $raw = Get-ItemProperty -Path $IisPath -Name $PropertyName -ErrorAction SilentlyContinue
+            if ($null -eq $raw) { return $null }
+            $valProp = $raw.PSObject.Properties['Value']
+            if ($null -ne $valProp) { return $valProp.Value }
+            return $raw
+        }
+        catch {
+            return $null
+        }
+    }
+
+    $poolPath = "IIS:\AppPools\$AppPoolName"
+
     # idleTimeout defaults to 20 minutes: no requests for twenty minutes and IIS
     # ends the worker process, so the next person through the door pays a full Rock
     # start. On a staff intranet that is every morning and most lunchtimes.
-    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+    if ((& $readIisValue $poolPath 'processModel.idleTimeout') -ne ([TimeSpan]::Zero)) {
+        Set-ItemProperty $poolPath -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+    }
 
     # With no idle shutdown, something still has to start the pool after a reboot
     # or a recycle. AlwaysRunning has WAS start it immediately instead of leaving
     # the cost for whoever browses to the site first.
-    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name startMode -Value "AlwaysRunning"
+    if ([string](& $readIisValue $poolPath 'startMode') -ne 'AlwaysRunning') {
+        Set-ItemProperty $poolPath -Name startMode -Value "AlwaysRunning"
+    }
 
     # startupTimeLimit defaults to 90 seconds and a cold Rock start was measured at
     # 95-107s. Left at the default, IIS can end the very startup AlwaysRunning just
     # asked for, and it reports that as a process that failed to start rather than
     # as a timeout.
-    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.startupTimeLimit -Value ([TimeSpan]::FromMinutes(5))
+    if ((& $readIisValue $poolPath 'processModel.startupTimeLimit') -ne ([TimeSpan]::FromMinutes(5))) {
+        Set-ItemProperty $poolPath -Name processModel.startupTimeLimit -Value ([TimeSpan]::FromMinutes(5))
+    }
 
     # The stock recycle is a rolling 29-hour timer counted from the last start, so
     # the daily restart walks around the clock and eventually lands in the middle of
     # a Sunday service. Zero turns the rolling timer off; the schedule below puts a
     # fixed time in its place.
-    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    if ((& $readIisValue $poolPath 'recycling.periodicRestart.time') -ne ([TimeSpan]::Zero)) {
+        Set-ItemProperty $poolPath -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    }
 
     # 04:00 and not 03:00, because Rock warns that a restart inside the hour
     # daylight saving repeats can run a scheduled job twice.
@@ -1264,8 +1309,22 @@ function Set-WarmSiteSettings {
     # Cleared first because this is a collection and not a value. New-ItemProperty
     # appends, so without the clear every deploy would add another 04:00 entry --
     # harmless to IIS, and baffling to whoever opens Advanced Settings next.
-    Clear-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.periodicRestart.schedule
-    New-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.periodicRestart.schedule -Value @{ value = "04:00:00" } | Out-Null
+    $scheduleMatches = $false
+    try {
+        $sched = Get-ItemProperty -Path $poolPath -Name recycling.periodicRestart.schedule -ErrorAction SilentlyContinue
+        if ($null -ne $sched -and $null -ne $sched.PSObject.Properties['Collection']) {
+            $items = @($sched.Collection)
+            if ($items.Count -eq 1 -and ([string]$items[0].value -eq '04:00:00' -or $items[0].value -eq ([TimeSpan]::FromHours(4)))) {
+                $scheduleMatches = $true
+            }
+        }
+    }
+    catch { }
+
+    if (-not $scheduleMatches) {
+        Clear-ItemProperty $poolPath -Name recycling.periodicRestart.schedule
+        New-ItemProperty $poolPath -Name recycling.periodicRestart.schedule -Value @{ value = "04:00:00" } | Out-Null
+    }
 
     if ([string]::IsNullOrWhiteSpace($SiteName)) {
         return
@@ -1280,7 +1339,10 @@ function Set-WarmSiteSettings {
     # feature, which is installed on both Rock boxes today. A rebuilt VM that came
     # up without it should serve a slow first request, not fail the deploy.
     try {
-        Set-ItemProperty "IIS:\Sites\$SiteName" -Name applicationDefaults.preloadEnabled -Value $true
+        $siteIisPath = "IIS:\Sites\$SiteName"
+        if ((& $readIisValue $siteIisPath 'applicationDefaults.preloadEnabled') -ne $true) {
+            Set-ItemProperty $siteIisPath -Name applicationDefaults.preloadEnabled -Value $true
+        }
     }
     catch {
         Write-Warning "Could not enable preload on $SiteName, so the site will start cold on the first request after a recycle: $($_.Exception.Message)"
@@ -3063,8 +3125,11 @@ function Test-EnvironmentHealth {
 
         # Optional so the function still works for a caller that has no app pool to
         # recycle; when supplied it is what makes a poisoned app domain recoverable.
+        # Raised from 240s to 480s: Rock 19 cold starts were measured at 199-213s,
+        # dangerously close to triggering a mid-startup pool kill.
         [Parameter(Mandatory = $false)][string]$AppPoolName = '',
-        [Parameter(Mandatory = $false)][int]$RecycleAfterSeconds = 240
+        [Parameter(Mandatory = $false)][int]$RecycleAfterSeconds = 480,
+        [Parameter(Mandatory = $false)][string]$ProbeUrlOverride = ''
     )
 
     # Rock runs EF and plugin migrations on first request, so the first hit after
@@ -3111,7 +3176,12 @@ function Test-EnvironmentHealth {
     # the workflow checks the public URL from the GitHub runner, which can see it.
     $probeUrl = $Url
     $probeHostHeader = ''
-    if (![string]::IsNullOrWhiteSpace($HostHeader)) {
+    if (![string]::IsNullOrWhiteSpace($ProbeUrlOverride)) {
+        $probeUrl = $ProbeUrlOverride
+        $probeHostHeader = $HostHeader
+        Write-DeployStep "Health check probing $probeUrl with Host: $probeHostHeader."
+    }
+    elseif (![string]::IsNullOrWhiteSpace($HostHeader)) {
         $probeUrl = 'https://127.0.0.1/'
         $probeHostHeader = $HostHeader
         Write-DeployStep "Health check probing $probeUrl with Host: $probeHostHeader (public URL $Url is verified from the runner, not from this box)."
@@ -3140,11 +3210,595 @@ function Test-EnvironmentHealth {
             $lastRecycle = Get-Date
         }
 
-        Start-Sleep -Seconds 10
+        Start-Sleep -Seconds 2
     }
 
     Write-Warning "Health check did not pass within $TimeoutSeconds seconds over $attempt attempts. Last error: $lastError"
     return $false
+}
+
+function Resolve-AtomicReleaseLayout {
+    <#
+    .SYNOPSIS
+        Computes the release-slot, shared-state, and state-file paths for Tier 1/2 deploys.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('DedicatedSite', 'InPlace')][string]$Mode,
+        [Parameter(Mandatory = $true)][string]$EnvironmentName,
+        [Parameter(Mandatory = $true)][string]$EnvironmentPath,
+        [Parameter(Mandatory = $true)][string]$SitePath,
+        [Parameter(Mandatory = $false)][string]$BackupRoot = "C:\RockBackups"
+    )
+
+    if ($Mode -eq 'InPlace') {
+        $siteParent = Split-Path -Parent $SitePath
+        if ([string]::IsNullOrWhiteSpace($siteParent)) {
+            $siteParent = $SitePath
+        }
+        return @{
+            ReleasesRoot = Join-Path $siteParent 'releases'
+            SharedRoot   = Join-Path $siteParent 'shared'
+            StatePath    = Join-Path (Join-Path $BackupRoot $EnvironmentName) 'releases-state.json'
+        }
+    }
+
+    return @{
+        ReleasesRoot = Join-Path $EnvironmentPath 'releases'
+        SharedRoot   = Join-Path $EnvironmentPath 'shared'
+        StatePath    = Join-Path $EnvironmentPath 'releases-state.json'
+    }
+}
+
+function Test-IsReparseDirectory {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        return (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+    }
+    catch {
+        return $false
+    }
+}
+
+function Remove-SingleJunctionSafe {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if (-not (Test-IsReparseDirectory -Path $Path)) { return }
+
+    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+        & cmd.exe /c "rmdir `"$Path`"" 2>$null | Out-Null
+        if (-not (Test-Path -LiteralPath $Path)) { return }
+    }
+    [System.IO.Directory]::Delete($Path, $false)
+}
+
+function New-DirectoryJunction {
+    <#
+    .SYNOPSIS
+        Creates an NTFS directory junction on Windows (or symlink on non-Windows for Pester).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$LinkPath,
+        [Parameter(Mandatory = $true)][string]$TargetPath
+    )
+
+    Ensure-Directory -Path $TargetPath
+    Ensure-Directory -Path (Split-Path -Parent $LinkPath)
+
+    if (Test-Path -LiteralPath $LinkPath) {
+        if (Test-IsReparseDirectory -Path $LinkPath) {
+            Remove-SingleJunctionSafe -Path $LinkPath
+        }
+        else {
+            Remove-DirectoryFast -Path $LinkPath
+        }
+    }
+
+    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+        & cmd.exe /c "mklink /J `"$LinkPath`" `"$TargetPath`"" 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $LinkPath)) {
+            throw "Failed to create NTFS junction '$LinkPath' -> '$TargetPath' (exit code $LASTEXITCODE)."
+        }
+    }
+    else {
+        New-Item -ItemType SymbolicLink -Path $LinkPath -Target $TargetPath -Force | Out-Null
+    }
+}
+
+function Remove-DirectoryJunctions {
+    <#
+    .SYNOPSIS
+        Unlinks every directory junction inside a release tree without deleting shared target data.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$RootPath)
+
+    if (-not (Test-Path -LiteralPath $RootPath)) { return }
+
+    # Check top-level preserved dirs and nested App_Data children (depth <= 2)
+    # without recursing through any reparse point.
+    $candidates = @()
+    foreach ($child in @(Get-ChildItem -LiteralPath $RootPath -Directory -Force -ErrorAction SilentlyContinue)) {
+        if (Test-IsReparseDirectory -Path $child.FullName) {
+            $candidates += $child.FullName
+            continue
+        }
+        foreach ($grandChild in @(Get-ChildItem -LiteralPath $child.FullName -Directory -Force -ErrorAction SilentlyContinue)) {
+            if (Test-IsReparseDirectory -Path $grandChild.FullName) {
+                $candidates += $grandChild.FullName
+            }
+        }
+    }
+
+    foreach ($junctionPath in $candidates) {
+        Remove-SingleJunctionSafe -Path $junctionPath
+    }
+}
+
+function Remove-ReleaseDirectorySafe {
+    <#
+    .SYNOPSIS
+        Safely deletes an old release directory after unlinking all NTFS junctions first.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $false)][switch]$Async
+    )
+
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    Remove-DirectoryJunctions -RootPath $Path
+    if ($Async) {
+        Remove-DirectoryFast -Path $Path -Async
+    }
+    else {
+        Remove-DirectoryFast -Path $Path
+    }
+}
+
+function Sync-SharedStateJunctions {
+    <#
+    .SYNOPSIS
+        Seeds persistent shared directories once and links them into a release slot via NTFS junctions.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ReleasePath,
+        [Parameter(Mandatory = $true)][string]$SharedRoot,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$CurrentSitePath = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$SharedAssetSourcePath,
+        [Parameter(Mandatory = $false)][string[]]$DirectoryNames = @('Content', 'Uploads', 'Logs', 'App_Data')
+    )
+
+    Ensure-Directory -Path $SharedRoot
+
+    foreach ($relativeDir in $DirectoryNames) {
+        if ([string]::IsNullOrWhiteSpace($relativeDir)) { continue }
+        $nativeRel = ConvertTo-NativePath -Path $relativeDir
+        $sharedTarget = Join-Path $SharedRoot $nativeRel
+        $releaseDir = Join-Path $ReleasePath $nativeRel
+        $wasAbsent = -not (Test-Path -LiteralPath $sharedTarget)
+        Ensure-Directory -Path $sharedTarget
+
+        # One-time seed from the existing live site (or base site on DedicatedSite)
+        # only when the shared directory has never been initialized.
+        $existingFiles = @(Get-ChildItem -LiteralPath $sharedTarget -Force -ErrorAction SilentlyContinue)
+        if ($wasAbsent -or $existingFiles.Count -eq 0) {
+            foreach ($seedRoot in @($CurrentSitePath, $SharedAssetSourcePath)) {
+                if ([string]::IsNullOrWhiteSpace($seedRoot)) { continue }
+                $seedSource = Join-Path $seedRoot $nativeRel
+                if (-not (Test-Path -LiteralPath $seedSource)) { continue }
+                try {
+                    if ((Resolve-Path -LiteralPath $seedSource).Path -eq (Resolve-Path -LiteralPath $sharedTarget).Path) { continue }
+                }
+                catch { }
+                if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                    & robocopy $seedSource $sharedTarget /E /XC /XN /XO /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                    $rc = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+                    if ($rc -gt 7) {
+                        Write-DeployStep "Shared state seed for $relativeDir from $seedSource returned robocopy exit code $rc; continuing."
+                    }
+                }
+                else {
+                    Copy-Item -Path (Join-Path $seedSource '*') -Destination $sharedTarget -Recurse -Force -ErrorAction SilentlyContinue
+                }
+                Write-DeployStep "Seeded shared state directory $relativeDir into $sharedTarget from $seedSource."
+            }
+        }
+
+        # Backfill any artifact-shipped default files missing from shared storage
+        # before replacing the release directory with a junction.
+        if ((Test-Path -LiteralPath $releaseDir) -and -not (Test-IsReparseDirectory -Path $releaseDir)) {
+            $artifactEntries = @(Get-ChildItem -LiteralPath $releaseDir -Force -ErrorAction SilentlyContinue)
+            if ($artifactEntries.Count -gt 0) {
+                if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                    & robocopy $releaseDir $sharedTarget /E /XC /XN /XO /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                }
+                else {
+                    foreach ($entry in $artifactEntries) {
+                        $destEntry = Join-Path $sharedTarget $entry.Name
+                        if (-not (Test-Path -LiteralPath $destEntry)) {
+                            Copy-Item -LiteralPath $entry.FullName -Destination $destEntry -Recurse -Force -ErrorAction SilentlyContinue
+                        }
+                    }
+                }
+            }
+        }
+
+        New-DirectoryJunction -LinkPath $releaseDir -TargetPath $sharedTarget
+        Write-DeployStep "Linked $relativeDir junction: $releaseDir -> $sharedTarget."
+    }
+}
+
+function Read-ReleaseState {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string]$StatePath)
+
+    if (-not (Test-Path -LiteralPath $StatePath -PathType Leaf)) {
+        return $null
+    }
+    try {
+        return (Get-Content -Raw -LiteralPath $StatePath | ConvertFrom-Json)
+    }
+    catch {
+        Write-DeployStep "Could not parse existing release state at ${StatePath}: $($_.Exception.Message)"
+        return $null
+    }
+}
+
+function Write-ReleaseState {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$StatePath,
+        [Parameter(Mandatory = $true)][string]$EnvironmentName,
+        [Parameter(Mandatory = $true)][string]$Mode,
+        [Parameter(Mandatory = $true)][string]$Strategy,
+        [Parameter(Mandatory = $true)][string]$SiteName,
+        [Parameter(Mandatory = $true)][string]$AppPoolName,
+        [Parameter(Mandatory = $true)][string]$ActiveReleasePath,
+        [Parameter(Mandatory = $true)][string]$ActiveSha,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$PreviousReleasePath = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$PreviousSha = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ActiveSlot = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$PreviousSlot = '',
+        [Parameter(Mandatory = $false)][int]$ActivePort = 0,
+        [Parameter(Mandatory = $false)][int]$PreviousPort = 0,
+        [Parameter(Mandatory = $false)][int]$MaxHistory = 10
+    )
+
+    Ensure-Directory -Path (Split-Path -Parent $StatePath)
+    $existing = Read-ReleaseState -StatePath $StatePath
+    $history = @()
+    if ($null -ne $existing -and ($existing.PSObject.Properties.Name -contains 'releases') -and $null -ne $existing.releases) {
+        $history = @($existing.releases | Where-Object { $_.path -ne $ActiveReleasePath })
+    }
+
+    $entry = [ordered]@{
+        path          = $ActiveReleasePath
+        sha           = $ActiveSha
+        slot          = $ActiveSlot
+        port          = $ActivePort
+        deployedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
+    }
+    $updatedHistory = @($entry) + @($history | Select-Object -First ([Math]::Max(1, $MaxHistory - 1)))
+
+    $state = [ordered]@{
+        environmentName     = $EnvironmentName
+        mode                = $Mode
+        strategy            = $Strategy
+        siteName            = $SiteName
+        appPoolName         = $AppPoolName
+        activeReleasePath   = $ActiveReleasePath
+        activeSha           = $ActiveSha
+        previousReleasePath = $PreviousReleasePath
+        previousSha         = $PreviousSha
+        activeSlot          = $ActiveSlot
+        previousSlot        = $PreviousSlot
+        activePort          = $ActivePort
+        previousPort        = $PreviousPort
+        updatedAtUtc        = (Get-Date).ToUniversalTime().ToString('o')
+        releases            = $updatedHistory
+    }
+
+    $tmpPath = "$StatePath.tmp"
+    $state | ConvertTo-Json -Depth 6 | Out-File -FilePath $tmpPath -Encoding UTF8 -Force
+    Move-Item -LiteralPath $tmpPath -Destination $StatePath -Force
+}
+
+function Remove-OldReleases {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ReleasesRoot,
+        [Parameter(Mandatory = $false)][int]$KeepCount = 5,
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$ProtectedPaths = @()
+    )
+
+    if (-not (Test-Path -LiteralPath $ReleasesRoot)) { return @() }
+    $protectedNormalized = @{}
+    foreach ($p in $ProtectedPaths) {
+        if (-not [string]::IsNullOrWhiteSpace($p)) {
+            $protectedNormalized[$p.TrimEnd('\', '/').ToLowerInvariant()] = $true
+        }
+    }
+
+    $dirs = @(Get-ChildItem -LiteralPath $ReleasesRoot -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending)
+    $removed = @()
+    $kept = 0
+    foreach ($dir in $dirs) {
+        $norm = $dir.FullName.TrimEnd('\', '/').ToLowerInvariant()
+        if ($protectedNormalized.ContainsKey($norm)) {
+            $kept++
+            continue
+        }
+        if ($kept -lt $KeepCount) {
+            $kept++
+            continue
+        }
+        try {
+            Remove-ReleaseDirectorySafe -Path $dir.FullName -Async
+            $removed += $dir.FullName
+            Write-DeployStep "Pruned old release directory $($dir.Name) (junctions unlinked first)."
+        }
+        catch {
+            Write-DeployStep "Could not prune old release $($dir.FullName): $($_.Exception.Message)"
+        }
+    }
+    return $removed
+}
+
+function Get-IisSitePhysicalPath {
+    param(
+        [Parameter(Mandatory = $true)][string]$SiteName,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$FallbackPath = ''
+    )
+
+    if (Get-Command -Name 'Get-Website' -ErrorAction SilentlyContinue) {
+        try {
+            $site = Get-Website -Name $SiteName -ErrorAction SilentlyContinue
+            if ($null -ne $site -and -not [string]::IsNullOrWhiteSpace($site.physicalPath)) {
+                return [Environment]::ExpandEnvironmentVariables([string]$site.physicalPath)
+            }
+        }
+        catch { }
+    }
+    return $FallbackPath
+}
+
+function Write-IisHotSwapCapabilityReport {
+    if ([System.IO.Path]::DirectorySeparatorChar -ne '\') { return }
+    try {
+        $rewriteDll = Join-Path $env:SystemRoot 'System32\inetsrv\rewrite.dll'
+        $arrDll = Join-Path $env:SystemRoot 'System32\inetsrv\requestRouter.dll'
+        $arrPf = Join-Path $env:ProgramFiles 'IIS\Application Request Routing\requestRouter.dll'
+        $hasRewrite = Test-Path -LiteralPath $rewriteDll
+        $hasArr = (Test-Path -LiteralPath $arrDll) -or (Test-Path -LiteralPath $arrPf)
+        Write-DeployStep "IIS hot-swap modules: UrlRewrite=$hasRewrite ARR=$hasArr"
+    }
+    catch {
+        Write-DeployStep "IIS hot-swap module check skipped: $($_.Exception.Message)"
+    }
+}
+
+function Invoke-AtomicReleasePrepare {
+    <#
+    .SYNOPSIS
+        Stages a complete release directory (overlays, ACLs, web.config, NTFS junctions)
+        BEFORE stopping IIS so the site stays live throughout preparation.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true)][string]$Mode,
+        [Parameter(Mandatory = $true)][string]$EnvironmentName,
+        [Parameter(Mandatory = $true)][string]$Sha,
+        [Parameter(Mandatory = $true)][string]$SourceArchivePath,
+        [Parameter(Mandatory = $true)][string]$ReleasesRoot,
+        [Parameter(Mandatory = $true)][string]$SharedRoot,
+        [Parameter(Mandatory = $true)][string]$CurrentSitePath,
+        [Parameter(Mandatory = $true)][string]$AppPoolName,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ConnectionString,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$SharedAssetSourcePath,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$SharedAssetDirectories,
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$PreservedDirectories = @('Content', 'Uploads', 'Logs', 'App_Data'),
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$PreservedFiles = @('web.ConnectionStrings.config'),
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$ServerOwnedDirectories = @(),
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$ServerOwnedThemeFiles = @()
+    )
+
+    Ensure-Directory -Path $ReleasesRoot
+    Ensure-Directory -Path $SharedRoot
+
+    $shortSha = if ($Sha.Length -ge 8) { $Sha.Substring(0, 8) } else { $Sha }
+    $releaseName = ((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')) + "-$shortSha"
+    $releasePath = Join-Path $ReleasesRoot $releaseName
+    if (Test-Path -LiteralPath $releasePath) {
+        $releasePath = "$releasePath-$([guid]::NewGuid().ToString('n').Substring(0, 4))"
+    }
+
+    Ensure-Directory -Path $releasePath
+    Write-DeployStep "Preparing Tier 1 atomic release at $releasePath while live site stays online."
+    Expand-ArtifactArchive -Path $SourceArchivePath -DestinationPath $releasePath
+    Remove-PluginBuildArtifacts -Path $releasePath
+    Write-DeployStep "Artifact extracted directly to $releasePath."
+
+    # Read live site web.config & preserved files without stopping IIS.
+    $existingWebConfig = ''
+    $existingWebConfigPath = Join-Path $CurrentSitePath 'web.config'
+    if (-not [string]::IsNullOrWhiteSpace($CurrentSitePath) -and (Test-Path -LiteralPath $existingWebConfigPath)) {
+        $existingWebConfig = Get-Content -Raw -LiteralPath $existingWebConfigPath
+    }
+
+    foreach ($file in $PreservedFiles) {
+        $srcFile = Join-Path $CurrentSitePath $file
+        $dstFile = Join-Path $releasePath $file
+        if (-not [string]::IsNullOrWhiteSpace($CurrentSitePath) -and (Test-Path -LiteralPath $srcFile) -and -not (Test-Path -LiteralPath $dstFile)) {
+            Ensure-Directory -Path (Split-Path -Parent $dstFile)
+            Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+            Write-DeployStep "Carried $file into $releasePath while live site stayed online."
+        }
+    }
+
+    $sharedAssetSource = ''
+    if ($Mode -eq 'DedicatedSite') {
+        $sharedAssetSource = Resolve-SharedAssetSource -ConfiguredPath $SharedAssetSourcePath
+        # Exclude directories managed via NTFS Junctions so we do not copy them twice.
+        $junctionSet = @{}
+        foreach ($pd in $PreservedDirectories) { $junctionSet[$pd.ToLowerInvariant()] = $true }
+        $nonJunctionDirs = @(
+            $SharedAssetDirectories.Split(',') |
+                ForEach-Object { $_.Trim() } |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and -not $junctionSet.ContainsKey($_.ToLowerInvariant()) }
+        ) -join ','
+
+        if (-not [string]::IsNullOrWhiteSpace($nonJunctionDirs)) {
+            Sync-SharedSiteAssets `
+                -SourceRoot $sharedAssetSource `
+                -DestinationRoot $releasePath `
+                -DirectoryList $nonJunctionDirs
+        }
+
+        $serverOwnedPaths = @($ServerOwnedDirectories) + @(Get-ServerOwnedThemeFilePaths `
+            -SiteRoot $sharedAssetSource `
+            -FileNames $ServerOwnedThemeFiles)
+
+        Sync-ServerOwnedAssets `
+            -SourceRoot $sharedAssetSource `
+            -DestinationRoot $releasePath `
+            -RelativePaths $serverOwnedPaths
+
+        Remove-PluginBuildArtifacts -Path $releasePath
+    }
+    else {
+        # InPlace AtomicRelease: carry server-owned directories, theme overrides,
+        # Plugins, and non-core plugin assemblies from the live site before cutover.
+        if (-not [string]::IsNullOrWhiteSpace($CurrentSitePath) -and (Test-Path -LiteralPath $CurrentSitePath)) {
+            Sync-SharedSiteAssets `
+                -SourceRoot $CurrentSitePath `
+                -DestinationRoot $releasePath `
+                -DirectoryList 'Plugins'
+
+            $liveBin = Join-Path $CurrentSitePath 'bin'
+            $relBin = Join-Path $releasePath 'bin'
+            if ((Test-Path -LiteralPath $liveBin) -and (Test-Path -LiteralPath $relBin)) {
+                $pluginDlls = @(Get-ChildItem -LiteralPath $liveBin -Filter '*.dll' -File -ErrorAction SilentlyContinue |
+                    Where-Object {
+                        ($_.Name -notmatch '(?i)^Rock\.' -or $_.Name -match '(?i)^rocks\.') -and
+                        -not (Test-Path -LiteralPath (Join-Path $relBin $_.Name))
+                    })
+                foreach ($dll in $pluginDlls) {
+                    Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $relBin $dll.Name) -Force
+                }
+                Write-DeployStep "Carried $($pluginDlls.Count) server-installed non-core assembly/assemblies into $relBin."
+            }
+
+            $serverOwnedPaths = @($ServerOwnedDirectories) + @(Get-ServerOwnedThemeFilePaths `
+                -SiteRoot $CurrentSitePath `
+                -FileNames $ServerOwnedThemeFiles)
+
+            Sync-ServerOwnedAssets `
+                -SourceRoot $CurrentSitePath `
+                -DestinationRoot $releasePath `
+                -RelativePaths $serverOwnedPaths
+
+            Remove-PluginBuildArtifacts -Path $releasePath
+        }
+    }
+
+    Write-PluginAssemblyReport -SiteRoot $releasePath | Out-Null
+
+    # Link persistent Content, Uploads, Logs, App_Data via NTFS Junctions before cutover.
+    Sync-SharedStateJunctions `
+        -ReleasePath $releasePath `
+        -SharedRoot $SharedRoot `
+        -CurrentSitePath $CurrentSitePath `
+        -SharedAssetSourcePath $sharedAssetSource `
+        -DirectoryNames $PreservedDirectories
+
+    Write-RuntimeConfiguration -Path $releasePath -Connection $ConnectionString -ExistingWebConfig $existingWebConfig
+
+    # Grant IIS app pool modify rights while live site stays online.
+    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+        $appPoolIdentity = "IIS AppPool\$AppPoolName"
+        foreach ($aclTarget in @($releasePath, $SharedRoot)) {
+            & icacls $aclTarget /grant "${appPoolIdentity}:(OI)(CI)(M)" /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "Could not grant $appPoolIdentity modify rights on $aclTarget (icacls exit code $LASTEXITCODE)."
+            }
+        }
+        Write-DeployStep "Granted $appPoolIdentity modify rights on $releasePath and $SharedRoot (pre-cutover)."
+    }
+
+    return @{
+        ReleasePath       = $releasePath
+        SharedRoot        = $SharedRoot
+        CurrentSitePath   = $CurrentSitePath
+        ExistingWebConfig = $existingWebConfig
+    }
+}
+
+function Invoke-AtomicReleaseCutover {
+    <#
+    .SYNOPSIS
+        Stops the app pool, atomically flips IIS physicalPath to the prepared release,
+        and records releases-state.json for instant <2s rollback.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true)][string]$EnvironmentName,
+        [Parameter(Mandatory = $true)][string]$Mode,
+        [Parameter(Mandatory = $true)][string]$Sha,
+        [Parameter(Mandatory = $true)][string]$SiteName,
+        [Parameter(Mandatory = $true)][string]$AppPoolName,
+        [Parameter(Mandatory = $true)][string]$ReleasePath,
+        [Parameter(Mandatory = $true)][string]$PreviousSitePath,
+        [Parameter(Mandatory = $true)][string]$StatePath,
+        [Parameter(Mandatory = $true)][string]$ManifestPath
+    )
+
+    $existingState = Read-ReleaseState -StatePath $StatePath
+    $previousSha = if ($null -ne $existingState -and ($existingState.PSObject.Properties.Name -contains 'activeSha')) {
+        [string]$existingState.activeSha
+    } else { '' }
+
+    $preDeployMigrationFingerprint = Get-MigrationFingerprint -SiteRoot $ReleasePath
+
+    $flipSw = [System.Diagnostics.Stopwatch]::StartNew()
+    if (Test-Path "IIS:\Sites\$SiteName") {
+        Set-ItemProperty "IIS:\Sites\$SiteName" -Name physicalPath -Value $ReleasePath
+    }
+    else {
+        throw "IIS site '$SiteName' does not exist; run a Standard deploy once to bootstrap IIS bindings before using AtomicRelease."
+    }
+    $flipSw.Stop()
+    Write-DeployStep "Flipped IIS site '$SiteName' physicalPath to $ReleasePath in $([math]::Round($flipSw.Elapsed.TotalMilliseconds, 1)) ms."
+
+    Ensure-Directory -Path (Split-Path -Parent $ManifestPath)
+    Write-ReleaseState `
+        -StatePath $StatePath `
+        -EnvironmentName $EnvironmentName `
+        -Mode $Mode `
+        -Strategy 'AtomicRelease' `
+        -SiteName $SiteName `
+        -AppPoolName $AppPoolName `
+        -ActiveReleasePath $ReleasePath `
+        -ActiveSha $Sha `
+        -PreviousReleasePath $PreviousSitePath `
+        -PreviousSha $previousSha
+
+    return @{
+        BackupPath                    = $PreviousSitePath
+        ReleasePath                   = $ReleasePath
+        StatePath                     = $StatePath
+        PreDeployMigrationFingerprint = $preDeployMigrationFingerprint
+    }
 }
 
 $MutexName = "Global\RockEnvironment-$EnvironmentName"
@@ -3171,37 +3825,19 @@ try {
     Write-DeployStep "=== Rock environment deploy ==="
     Write-DeployStep "  environment : $EnvironmentName"
     Write-DeployStep "  mode        : $Mode"
+    Write-DeployStep "  strategy    : $DeployStrategy"
     Write-DeployStep "  sha         : $Sha"
     Write-DeployStep "  artifact    : $ArtifactGcsPath"
     Write-DeployStep "  host        : $HostName"
     Write-DeployStep "  site path   : $SitePath"
     Write-DeployStep "  iis site    : $SiteName (app pool $AppPoolName)"
-    # InPlace only. DedicatedSite takes no backup at all -- Invoke-DedicatedSiteReplace
-    # hands back an empty BackupPath precisely so the rollback line can be skipped --
-    # so a root printed there would name a directory the run never writes to.
-    #
-    # Here rather than only in the dry run's plan, because the run that needs it is
-    # the apply run: this is where production's sole rollback copy lands, and where
-    # the manifest lands with it. The queue can now move it, which is the reason a
-    # header that recites the site path and not this one had stopped being complete.
-    # A cutover that goes wrong is read back from this timeline, and the restore
-    # command in the runbook is the one line a reader has to be able to fill in.
     if ($Mode -eq 'InPlace') {
         Write-DeployStep "  backups     : $(Join-Path $BackupRoot $EnvironmentName)"
     }
     Write-DeployStep "Deploy started."
     Write-DeployScriptProvenance
+    Write-IisHotSwapCapabilityReport
 
-    # One plan, made here and above the dry-run fork, so the plan a dry run
-    # prints and the plan an apply run carries out come from the same call
-    # rather than from two that have to be kept in step by hand. The operator
-    # approves the first and production gets the second.
-    #
-    # Making it this early moves the theme discovery from after the backup to
-    # before the download. Neither the download, the pool stop, nor the
-    # backup writes to the live site's Themes directory, so nothing the deploy
-    # does in between can change the answer -- and if the discovery ever
-    # throws, it now throws before the site is taken offline rather than after.
     if ($Mode -eq 'InPlace') {
         $overlayPlan = Get-InPlaceOverlayPlan `
             -SitePath $SitePath `
@@ -3215,10 +3851,6 @@ try {
     }
 
     if ($Mode -eq 'InPlace' -and -not $Apply) {
-        # The plan is printed by a function so that Pester can run it; see
-        # Write-InPlaceOverlayPlan. The return stays here, because a function
-        # can only return from itself, and this return is what keeps a dry run
-        # away from everything below it.
         Write-InPlaceOverlayPlan `
             -Plan $overlayPlan `
             -AppPoolName $AppPoolName `
@@ -3230,84 +3862,127 @@ try {
         return
     }
 
-    Add-DeployDefenderExclusions -Paths @($EnvironmentRoot, $BackupRoot, $SitePath)
+    $effectiveStrategy = $DeployStrategy
+    if ($effectiveStrategy -eq 'AtomicRelease' -and -not (Test-Path "IIS:\Sites\$SiteName")) {
+        Write-DeployStep "IIS site '$SiteName' does not exist yet; falling back to Standard mode for initial site bootstrap."
+        $effectiveStrategy = 'Standard'
+    }
+
+    $atomicLayout = $null
+    if ($effectiveStrategy -eq 'AtomicRelease') {
+        $atomicLayout = Resolve-AtomicReleaseLayout `
+            -Mode $Mode `
+            -EnvironmentName $EnvironmentName `
+            -EnvironmentPath $EnvironmentPath `
+            -SitePath $SitePath `
+            -BackupRoot $BackupRoot
+        Add-DeployDefenderExclusions -Paths @($EnvironmentRoot, $BackupRoot, $SitePath, $atomicLayout.ReleasesRoot, $atomicLayout.SharedRoot)
+    }
+    else {
+        Add-DeployDefenderExclusions -Paths @($EnvironmentRoot, $BackupRoot, $SitePath)
+    }
 
     if (Test-Path $ArtifactPath) { Remove-Item $ArtifactPath -Force }
     Write-DeployStep "Downloading the artifact from $ArtifactGcsPath."
     Copy-GcsObjectToFile -GcsUri $ArtifactGcsPath -DestinationPath $ArtifactPath
 
-    # The size is the cheapest check that the right thing arrived. A Rock artifact
-    # is hundreds of megabytes; a truncated download or an object that turned out
-    # to be an error document is obvious here and nowhere else until the site 500s.
     $artifactMegabytes = [math]::Round((Get-Item $ArtifactPath).Length / 1MB, 1)
     Write-DeployStep "Artifact downloaded ($artifactMegabytes MB)."
     Assert-ArtifactHash -Path $ArtifactPath -ExpectedSha256 $ArtifactSha256
 
-    Remove-DirectoryFast -Path $ExtractPath
-    Ensure-Directory -Path $ExtractPath
-    Expand-ArtifactArchive -Path $ArtifactPath -DestinationPath $ExtractPath
-    Remove-PluginBuildArtifacts -Path $ExtractPath
-    Write-DeployStep "Artifact extracted to $ExtractPath."
-
-    # From here until the app pool starts again, the site is down. Both ends of
-    # that window are stamped so the outage can be measured after the fact rather
-    # than estimated from when somebody noticed.
-    Write-DeployStep "Stopping app pool $AppPoolName. The site is offline from here."
-    Stop-EnvironmentAppPool -Name $AppPoolName
-
-    # Read before either branch runs, because both destroy it: the dedicated
-    # site by deleting the directory, the in-place copy by writing the
-    # artifact's file over the top. The site's own web.config carries values
-    # nothing else on this box has a copy of -- see
-    # Merge-ServerOwnedWebConfigSettings. It was read twice, in ten identical
-    # lines, once inside each branch.
-    $existingWebConfig = ''
-    $existingWebConfigPath = Join-Path $SitePath 'web.config'
-    if (Test-Path $existingWebConfigPath) {
-        $existingWebConfig = Get-Content -Raw -Path $existingWebConfigPath
-    }
-
-    # One name per branch, and the only thing left to decide here is which one.
-    # Both hand back the same record, so nothing below has to know which branch
-    # ran in order to know whether a variable exists -- a question this file
-    # asked three times and got wrong once.
-    $deployed = if ($Mode -eq 'DedicatedSite') {
-        Invoke-DedicatedSiteReplace `
-            -SitePath $SitePath `
-            -ExtractPath $ExtractPath `
-            -SiteName $SiteName `
+    $preparedAtomic = $null
+    $activeSitePathForChecks = $SitePath
+    if ($effectiveStrategy -eq 'AtomicRelease') {
+        $currentPhysicalPath = Get-IisSitePhysicalPath -SiteName $SiteName -FallbackPath $SitePath
+        $preparedAtomic = Invoke-AtomicReleasePrepare `
+            -Mode $Mode `
+            -EnvironmentName $EnvironmentName `
+            -Sha $Sha `
+            -SourceArchivePath $ArtifactPath `
+            -ReleasesRoot $atomicLayout.ReleasesRoot `
+            -SharedRoot $atomicLayout.SharedRoot `
+            -CurrentSitePath $currentPhysicalPath `
             -AppPoolName $AppPoolName `
-            -HostName $HostName `
-            -CertificateThumbprint $CertificateThumbprint `
             -ConnectionString $ConnectionString `
-            -ExistingWebConfig $existingWebConfig `
-            -PreservedFiles $PreservedFiles `
             -SharedAssetSourcePath $SharedAssetSourcePath `
             -SharedAssetDirectories $SharedAssetDirectories `
+            -PreservedDirectories $PreservedDirectories `
+            -PreservedFiles $PreservedFiles `
             -ServerOwnedDirectories $ServerOwnedDirectories `
             -ServerOwnedThemeFiles $ServerOwnedThemeFiles
+
+        Write-DeployStep "Stopping app pool $AppPoolName. The site is offline from here."
+        Stop-EnvironmentAppPool -Name $AppPoolName
+
+        $deployed = Invoke-AtomicReleaseCutover `
+            -EnvironmentName $EnvironmentName `
+            -Mode $Mode `
+            -Sha $Sha `
+            -SiteName $SiteName `
+            -AppPoolName $AppPoolName `
+            -ReleasePath $preparedAtomic.ReleasePath `
+            -PreviousSitePath $currentPhysicalPath `
+            -StatePath $atomicLayout.StatePath `
+            -ManifestPath $ManifestPath
+
+        $activeSitePathForChecks = $preparedAtomic.ReleasePath
+        $manifestTarget = @{
+            SiteName     = $DeploymentTarget.SiteName
+            AppPoolName  = $DeploymentTarget.AppPoolName
+            SitePath     = $preparedAtomic.ReleasePath
+            ManifestPath = $DeploymentTarget.ManifestPath
+        }
+        Write-DeploymentManifest -Target $manifestTarget -EnvironmentName $EnvironmentName -Mode $Mode `
+            -Sha $Sha -ArtifactGcsPath $ArtifactGcsPath -HostName $HostName -EnvironmentPath $EnvironmentPath
     }
     else {
-        # The plan made above the dry-run fork, so what this copies around is
-        # what a dry run of the same inputs reported.
-        Invoke-InPlaceOverlay `
-            -Plan $overlayPlan `
-            -Sha $Sha `
-            -ManifestPath $ManifestPath `
-            -ConnectionString $ConnectionString `
-            -ExistingWebConfig $existingWebConfig
+        Remove-DirectoryFast -Path $ExtractPath
+        Ensure-Directory -Path $ExtractPath
+        Expand-ArtifactArchive -Path $ArtifactPath -DestinationPath $ExtractPath
+        Remove-PluginBuildArtifacts -Path $ExtractPath
+        Write-DeployStep "Artifact extracted to $ExtractPath."
+
+        # From here until the app pool starts again, the site is down. Both ends of
+        # that window are stamped so the outage can be measured after the fact rather
+        # than estimated from when somebody noticed.
+        Write-DeployStep "Stopping app pool $AppPoolName. The site is offline from here."
+        Stop-EnvironmentAppPool -Name $AppPoolName
+
+        $existingWebConfig = ''
+        $existingWebConfigPath = Join-Path $SitePath 'web.config'
+        if (Test-Path $existingWebConfigPath) {
+            $existingWebConfig = Get-Content -Raw -Path $existingWebConfigPath
+        }
+
+        $deployed = if ($Mode -eq 'DedicatedSite') {
+            Invoke-DedicatedSiteReplace `
+                -SitePath $SitePath `
+                -ExtractPath $ExtractPath `
+                -SiteName $SiteName `
+                -AppPoolName $AppPoolName `
+                -HostName $HostName `
+                -CertificateThumbprint $CertificateThumbprint `
+                -ConnectionString $ConnectionString `
+                -ExistingWebConfig $existingWebConfig `
+                -PreservedFiles $PreservedFiles `
+                -SharedAssetSourcePath $SharedAssetSourcePath `
+                -SharedAssetDirectories $SharedAssetDirectories `
+                -ServerOwnedDirectories $ServerOwnedDirectories `
+                -ServerOwnedThemeFiles $ServerOwnedThemeFiles
+        }
+        else {
+            Invoke-InPlaceOverlay `
+                -Plan $overlayPlan `
+                -Sha $Sha `
+                -ManifestPath $ManifestPath `
+                -ConnectionString $ConnectionString `
+                -ExistingWebConfig $existingWebConfig
+        }
+
+        Write-DeploymentManifest -Target $DeploymentTarget -EnvironmentName $EnvironmentName -Mode $Mode `
+            -Sha $Sha -ArtifactGcsPath $ArtifactGcsPath -HostName $HostName -EnvironmentPath $EnvironmentPath
     }
 
-    Write-DeploymentManifest -Target $DeploymentTarget -EnvironmentName $EnvironmentName -Mode $Mode `
-        -Sha $Sha -ArtifactGcsPath $ArtifactGcsPath -HostName $HostName -EnvironmentPath $EnvironmentPath
-
-    # Both modes, and after the copy rather than before it: an InPlace deploy
-    # robocopies over a site it did not create, so this is the only point in a
-    # production run where the pool is the deploy's to configure.
-    #
-    # Logged because the production runbook's rule is that a step with no evidence
-    # behind it has not been done, and these settings leave no other trace an
-    # operator can read from off the box.
     Write-DeployStep "Holding $AppPoolName resident: no idle timeout, AlwaysRunning, 5 minute startup limit, recycle at 04:00. Preloading site $SiteName."
     Set-WarmSiteSettings -AppPoolName $AppPoolName -SiteName $SiteName
 
@@ -3318,29 +3993,16 @@ try {
     Write-DeployStep "Deployed $EnvironmentName ($Sha) to https://$HostName"
 
     if (-not (Test-EnvironmentHealth -Url "https://$HostName/" -TimeoutSeconds $HealthCheckTimeoutSeconds -HostHeader $HostName -AppPoolName $AppPoolName)) {
-        # Gather the evidence while it is still fresh, and never let a problem
-        # gathering it replace the failure it was meant to explain.
         $diagnosticsUri = $null
-        try { $diagnosticsUri = Save-UnhealthyDiagnostics -SiteRoot $SitePath -Url "https://$HostName/" }
+        try { $diagnosticsUri = Save-UnhealthyDiagnostics -SiteRoot $activeSitePathForChecks -Url "https://$HostName/" }
         catch { Write-Warning "Could not collect diagnostics: $($_.Exception.Message)" }
 
-        # In the thrown message and not only in the log above. The exception is
-        # what the workflow surfaces and what the operator reads first; a report
-        # nobody is told about is a report nobody opens.
         $diagnosticsHint = if ($diagnosticsUri) { " Diagnostics: gsutil cat $diagnosticsUri" } else { ' Diagnostics were not collected.' }
 
-        # Asked of the record the branch handed back, not of $Mode. Only a branch
-        # that copied the site aside can offer "roll back from here", and only
-        # that branch takes the reading that says whether restoring those files
-        # is enough on its own. Both facts arrive together or neither does.
         if (![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
             $migrationHint = ''
-            $postDeployMigrationFingerprint = Get-MigrationFingerprint -SiteRoot $SitePath
+            $postDeployMigrationFingerprint = Get-MigrationFingerprint -SiteRoot $activeSitePathForChecks
             if ($postDeployMigrationFingerprint -ne $deployed.PreDeployMigrationFingerprint) {
-                # The files are only half the state. Rock migrates on first
-                # request, so by the time a health check fails the schema may
-                # already be the new version, and putting the old binaries back
-                # on their own leaves them talking to a schema they do not know.
                 $migrationHint = " Database migrations ran during this deploy (MigrationLog.csv changed), so restoring files alone is NOT a rollback -- restore the pre-deploy database backup as well, or the old assemblies will run against the new schema."
             }
             throw "Deploy completed but the site did not become healthy. Roll back from $($deployed.BackupPath) if needed.$migrationHint$diagnosticsHint"
@@ -3348,31 +4010,24 @@ try {
         throw "Deploy completed but https://$HostName/ did not become healthy within $HealthCheckTimeoutSeconds seconds.$diagnosticsHint"
     }
 
-    # After the health check and not instead of it. Health is "the app domain
-    # started and routes"; this is "Rock renders a page". A deploy can pass the
-    # first and fail the second, and the difference is invisible from a status
-    # code -- see Invoke-DeploySmokeCheck.
-    #
-    # It does not fail the deploy. The site is up by the definition this pipeline
-    # has always used, an operator is reading this log, and the useful thing to
-    # hand them is the evidence, not a red run they have to re-do. So collect the
-    # diagnostics the same way a health failure would and say where they are.
     if (-not (Invoke-DeploySmokeCheck -HostName $HostName)) {
         Write-DeployStep "The site is healthy but the smoke check did not pass. Collecting diagnostics; this deploy is not being failed."
         try {
-            $smokeDiagnosticsUri = Save-UnhealthyDiagnostics -SiteRoot $SitePath -Url "https://$HostName/"
+            $smokeDiagnosticsUri = Save-UnhealthyDiagnostics -SiteRoot $activeSitePathForChecks -Url "https://$HostName/"
             if ($smokeDiagnosticsUri) { Write-DeployStep "Smoke-check diagnostics: gsutil cat $smokeDiagnosticsUri" }
         }
         catch { Write-Warning "Could not collect smoke-check diagnostics: $($_.Exception.Message)" }
     }
 
-    # Repeated at the end on purpose. It was printed once, before the copy, and by
-    # now it is thousands of characters up a log somebody is reading because
-    # something went wrong. Only one of the two branches has anywhere to roll back
-    # to -- a dedicated site is replaced wholesale -- and it says so by handing
-    # back a backup path, which is a question that can be asked without knowing
-    # which branch ran.
-    if (![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
+    if ($effectiveStrategy -eq 'AtomicRelease' -and $null -ne $atomicLayout -and $null -ne $preparedAtomic) {
+        $protectedPaths = @($preparedAtomic.ReleasePath, $deployed.BackupPath)
+        Remove-OldReleases -ReleasesRoot $atomicLayout.ReleasesRoot -KeepCount $KeepReleases -ProtectedPaths $protectedPaths | Out-Null
+    }
+
+    if ($effectiveStrategy -eq 'AtomicRelease' -and ![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
+        Write-DeployStep "Done. Instant rollback to $($deployed.BackupPath) via rollback-environment (or: Set-ItemProperty 'IIS:\Sites\$SiteName' -Name physicalPath -Value '$($deployed.BackupPath)')."
+    }
+    elseif (![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
         Write-DeployStep "Done. Roll back with: robocopy $($deployed.BackupPath) $SitePath /E"
     }
     else {

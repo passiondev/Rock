@@ -474,7 +474,7 @@ Describe 'Resolve-CommandArguments' {
                 if ($plan.Arguments.ContainsKey('StepLogPath')) { $verb }
             }
 
-            @($carrying) | Should -Be @('deploy-environment')
+            @($carrying) | Should -Be @('deploy-environment', 'rollback-environment')
         }
     }
 

@@ -955,7 +955,7 @@ Describe 'Where the dedicated-site-only commands are called' {
             $script:DeployScript, [ref]$tokens, [ref]$errors)
 
         $script:DedicatedSiteOnly = @('Sync-SharedSiteAssets', 'Sync-ServerOwnedAssets', 'icacls')
-        $script:AllowedCallers = @('Invoke-DedicatedSiteReplace')
+        $script:AllowedCallers = @('Invoke-DedicatedSiteReplace', 'Invoke-AtomicReleasePrepare')
 
         # Find every command first and filter afterwards, instead of filtering in
         # the predicate. FindAll runs the predicate as a .NET delegate, and a

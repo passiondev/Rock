@@ -70,6 +70,7 @@ AUTHENTICATING_WORKFLOWS = [
     "db-find-legacy-text-columns.yml",
     "db-set-theme-customization.yml",
     "env-deploy-command.yml",
+    "env-rollback-command.yml",
     "pr-test-artifact.yml",
     "pr-test-bootstrap-command-queue.yml",
     "pr-test-deploy.yml",

@@ -94,6 +94,16 @@ name: Rock Environment Deploy Command
         required: false
         default: 420
         type: number
+      deploy_strategy:
+        description: Cutover strategy (Standard, AtomicRelease, or BlueGreen).
+        required: false
+        default: Standard
+        type: string
+      force_tier1_fallback:
+        description: Force Tier 2 BlueGreen to fall back to Tier 1 AtomicRelease single-writer swap.
+        required: false
+        default: false
+        type: boolean
 
 defaults:
   run:
@@ -129,6 +139,8 @@ jobs:
       TARGET_SITE_PATH: ${{ inputs.target_site_path }}
       TARGET_SITE_NAME: ${{ inputs.target_site_name }}
       APPLY: ${{ inputs.apply }}
+      DEPLOY_STRATEGY: ${{ inputs.deploy_strategy }}
+      FORCE_TIER1_FALLBACK: ${{ inputs.force_tier1_fallback }}
       GCS_BUCKET: ${{ vars.PR_TEST_GCS_BUCKET || format('rock-pr-env-{0}-{1}', github.repository_id, secrets.GCP_PROJECT_ID) }}
       ARTIFACT_GCS_PATH: gs://${{ vars.PR_TEST_GCS_BUCKET || format('rock-pr-env-{0}-{1}', github.repository_id, secrets.GCP_PROJECT_ID) }}/${{ inputs.artifact_gcs_object_path }}
       ARTIFACT_SHA256: ${{ inputs.artifact_sha256 }}
@@ -239,7 +251,9 @@ jobs:
               "mode": ${{ toJSON(env.DEPLOY_MODE) }},
               "targetSitePath": ${{ toJSON(env.DEPLOY_MODE == 'InPlace' && env.TARGET_SITE_PATH || '') }},
               "targetSiteName": ${{ toJSON(env.DEPLOY_MODE == 'InPlace' && env.TARGET_SITE_NAME || '') }},
-              "apply": ${{ env.APPLY == 'true' }}
+              "apply": ${{ env.APPLY == 'true' }},
+              "deployStrategy": ${{ toJSON(env.DEPLOY_STRATEGY) }},
+              "forceTier1Fallback": ${{ env.FORCE_TIER1_FALLBACK == 'true' }}
             }
           secret-value: ${{ env.CONNECTION_STRING }}
           label: Deploy of ${{ env.ENVIRONMENT_NAME }}

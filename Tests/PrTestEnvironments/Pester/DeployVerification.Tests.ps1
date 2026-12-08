@@ -780,7 +780,7 @@ Describe 'Test-EnvironmentHealth' {
         @($result).Count | Should -Be 1
         $result | Should -BeOfType [bool]
         $result | Should -BeFalse
-        @($script:Probes).Count | Should -Be 3 -Because 'a 30-second window polled every 10 seconds is three attempts'
+        @($script:Probes).Count | Should -Be 15 -Because 'a 30-second window polled every 2 seconds is fifteen attempts'
         @($warnings).Count | Should -Be 1
         "$warnings" | Should -Match 'did not pass within 30 seconds'
         "$warnings" | Should -Match 'HTTP 500'
