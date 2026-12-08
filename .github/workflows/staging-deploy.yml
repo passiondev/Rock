@@ -76,13 +76,13 @@ name: Deploy Staging
         default: false
         type: boolean
       deploy_strategy:
-        description: Cutover strategy for staging (AtomicRelease, BlueGreen, or Standard).
+        description: Cutover strategy for staging (BlueGreen, AtomicRelease, or Standard).
         required: false
-        default: AtomicRelease
+        default: BlueGreen
         type: choice
         options:
-          - AtomicRelease
           - BlueGreen
+          - AtomicRelease
           - Standard
       force_tier1_fallback:
         description: Force Tier 2 BlueGreen to fall back to Tier 1 single-writer swap.
@@ -283,6 +283,6 @@ jobs:
       # check. Unset resolves to the empty string and falls back to the shared
       # sandbox catalog -- see the header.
       db_name: ${{ vars.STAGING_DB_NAME }}
-      deploy_strategy: ${{ github.event.inputs.deploy_strategy || 'AtomicRelease' }}
+      deploy_strategy: ${{ github.event.inputs.deploy_strategy || 'BlueGreen' }}
       force_tier1_fallback: ${{ github.event.inputs.force_tier1_fallback == 'true' }}
     secrets: inherit

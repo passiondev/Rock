@@ -197,7 +197,12 @@ function Invoke-RollbackProbe {
         $request.ReadWriteTimeout = $TimeoutSeconds * 1000
         $request.AllowAutoRedirect = $false
         $request.UserAgent = 'RockRollbackProbe'
-        if (-not [string]::IsNullOrWhiteSpace($HostHeader)) { $request.Host = $HostHeader }
+        if (![string]::IsNullOrWhiteSpace($HostHeader)) {
+            $request.Host = $HostHeader
+            $request.Headers['X-Forwarded-Proto'] = 'https'
+            $request.Headers['X-Forwarded-Host'] = $HostHeader
+            $request.Headers['X-Forwarded-Port'] = '443'
+        }
 
         $response = $request.GetResponse()
         try {
@@ -249,19 +254,20 @@ function Write-RollbackProxyWebConfig {
           <match url="(.*)" />
           <serverVariables>
             <set name="HTTP_X_FORWARDED_PROTO" value="https" />
+            <set name="HTTP_X_FORWARDED_HOST" value="{HTTP_HOST}" />
+            <set name="HTTP_X_FORWARDED_PORT" value="443" />
             <set name="HTTP_X_ROCK_PROXY" value="arr-bluegreen" />
           </serverVariables>
           <action type="Rewrite" url="http://127.0.0.1:$UpstreamPort/{R:1}" logRewrittenUrl="false" />
         </rule>
       </rules>
-      <outboundRules>
-        <clear />
-        <rule name="SetRockSlotHeader">
-          <match serverVariable="RESPONSE_X-Rock-Slot" pattern=".*" />
-          <action type="Rewrite" value="$SlotName" />
-        </rule>
-      </outboundRules>
     </rewrite>
+    <httpProtocol>
+      <customHeaders>
+        <remove name="X-Rock-Slot" />
+        <add name="X-Rock-Slot" value="$SlotName" />
+      </customHeaders>
+    </httpProtocol>
     <httpErrors existingResponse="PassThrough" />
   </system.webServer>
 </configuration>

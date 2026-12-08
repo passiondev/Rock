@@ -2179,7 +2179,8 @@ function Invoke-SiteProbe {
     param(
         [Parameter(Mandatory = $true)][string]$Url,
         [Parameter(Mandatory = $false)][string]$HostHeader = '',
-        [Parameter(Mandatory = $false)][int]$TimeoutSeconds = 60
+        [Parameter(Mandatory = $false)][int]$TimeoutSeconds = 60,
+        [Parameter(Mandatory = $false)][hashtable]$ExtraHeaders = @{}
     )
 
     # HttpWebRequest rather than Invoke-WebRequest for one reason: it can set the
@@ -2208,6 +2209,11 @@ function Invoke-SiteProbe {
         $request.AllowAutoRedirect = $false
         $request.UserAgent = 'RockDeployHealthCheck'
         if (![string]::IsNullOrWhiteSpace($HostHeader)) { $request.Host = $HostHeader }
+        if ($null -ne $ExtraHeaders) {
+            foreach ($hdrName in $ExtraHeaders.Keys) {
+                $request.Headers[$hdrName] = [string]$ExtraHeaders[$hdrName]
+            }
+        }
 
         $response = $request.GetResponse()
         try {
@@ -2435,7 +2441,8 @@ function Invoke-SiteContentProbe {
         [Parameter(Mandatory = $true)][string]$Url,
         [Parameter(Mandatory = $false)][string]$HostHeader = '',
         [Parameter(Mandatory = $false)][int]$TimeoutSeconds = 60,
-        [Parameter(Mandatory = $false)][int]$MaxBodyBytes = 262144
+        [Parameter(Mandatory = $false)][int]$MaxBodyBytes = 262144,
+        [Parameter(Mandatory = $false)][hashtable]$ExtraHeaders = @{}
     )
 
     $outcome = @{ StatusCode = 0; Body = ''; Server = ''; Error = '' }
@@ -2452,6 +2459,11 @@ function Invoke-SiteContentProbe {
         $request.AllowAutoRedirect = $false
         $request.UserAgent = 'RockDeploySmokeCheck'
         if (![string]::IsNullOrWhiteSpace($HostHeader)) { $request.Host = $HostHeader }
+        if ($null -ne $ExtraHeaders) {
+            foreach ($hdrName in $ExtraHeaders.Keys) {
+                $request.Headers[$hdrName] = [string]$ExtraHeaders[$hdrName]
+            }
+        }
         $response = $request.GetResponse()
     }
     catch [System.Net.WebException] {
@@ -3512,6 +3524,7 @@ function Write-ReleaseState {
         [Parameter(Mandatory = $false)][AllowEmptyString()][string]$PreviousSlot = '',
         [Parameter(Mandatory = $false)][int]$ActivePort = 0,
         [Parameter(Mandatory = $false)][int]$PreviousPort = 0,
+        [Parameter(Mandatory = $false)][bool]$RunJobsEnabled = $false,
         [Parameter(Mandatory = $false)][int]$MaxHistory = 10
     )
 
@@ -3545,6 +3558,7 @@ function Write-ReleaseState {
         previousSlot        = $PreviousSlot
         activePort          = $ActivePort
         previousPort        = $PreviousPort
+        runJobsEnabled      = $RunJobsEnabled
         updatedAtUtc        = (Get-Date).ToUniversalTime().ToString('o')
         releases            = $updatedHistory
     }
@@ -3679,9 +3693,28 @@ function Invoke-PreDeployDiskCleanup {
         }
     }
 
+    # Reclaim legacy pre-atomic EnvironmentPath\site once the active site lives under ReleasesRoot.
+    $legacySiteDir = Join-Path $EnvironmentPath 'site'
+    if (-not [string]::IsNullOrWhiteSpace($ReleasesRoot) -and
+        -not [string]::IsNullOrWhiteSpace($ActiveSitePath) -and
+        (Test-Path -LiteralPath $legacySiteDir)) {
+        $normActive = $ActiveSitePath.TrimEnd('\', '/').ToLowerInvariant()
+        $normReleases = $ReleasesRoot.TrimEnd('\', '/').ToLowerInvariant()
+        $normLegacy = $legacySiteDir.TrimEnd('\', '/').ToLowerInvariant()
+        if ($normActive.StartsWith($normReleases + '\') -and $normActive -ne $normLegacy) {
+            try {
+                Remove-ReleaseDirectorySafe -Path $legacySiteDir
+                Write-DeployStep "Reclaimed unused legacy site directory $legacySiteDir."
+            }
+            catch {
+                Write-DeployStep "Could not reclaim legacy site directory ${legacySiteDir}: $($_.Exception.Message)"
+            }
+        }
+    }
+
     # Prune excess non-active release folders before unpacking a new ~1GB release.
     if (-not [string]::IsNullOrWhiteSpace($ReleasesRoot) -and (Test-Path -LiteralPath $ReleasesRoot)) {
-        $effectiveKeep = if ($beforeGb -ge 0 -and $beforeGb -lt 10.0) { 2 } else { $KeepCount }
+        $effectiveKeep = if ($beforeGb -ge 0 -and $beforeGb -lt 8.0) { 1 } elseif ($beforeGb -ge 0 -and $beforeGb -lt 12.0) { 2 } else { $KeepCount }
         $protected = @()
         if (-not [string]::IsNullOrWhiteSpace($ActiveSitePath)) { $protected += $ActiveSitePath }
         $dirs = @(Get-ChildItem -LiteralPath $ReleasesRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
@@ -3757,7 +3790,10 @@ function Invoke-AtomicReleasePrepare {
         [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$PreservedDirectories = @('Content', 'Uploads', 'Logs', 'App_Data'),
         [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$PreservedFiles = @('web.ConnectionStrings.config'),
         [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$ServerOwnedDirectories = @(),
-        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$ServerOwnedThemeFiles = @()
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$ServerOwnedThemeFiles = @(),
+        [Parameter(Mandatory = $false)][ValidateSet('SharedAppData', 'BlueGreenIsolated')][string]$SlotIsolationMode = 'SharedAppData',
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$GrantAppPoolNames = @(),
+        [Parameter(Mandatory = $false)][bool]$DisableJobsInWebConfig = $false
     )
 
     Ensure-Directory -Path $ReleasesRoot
@@ -3773,20 +3809,23 @@ function Invoke-AtomicReleasePrepare {
     Ensure-Directory -Path $releasePath
     # Grant app pool modify rights on the empty release folder BEFORE extracting
     # so every extracted file and subdirectory inherits Modify rights at zero cost.
+    $poolsToGrant = @($AppPoolName) + @($GrantAppPoolNames) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
     if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
-        $appPoolIdentity = "IIS AppPool\$AppPoolName"
-        & icacls $releasePath /grant "${appPoolIdentity}:(OI)(CI)(M)" /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            throw "Could not grant $appPoolIdentity modify rights on $releasePath (icacls exit code $LASTEXITCODE)."
+        foreach ($pool in $poolsToGrant) {
+            $appPoolIdentity = "IIS AppPool\$pool"
+            & icacls $releasePath /grant "${appPoolIdentity}:(OI)(CI)(M)" /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "Could not grant $appPoolIdentity modify rights on $releasePath (icacls exit code $LASTEXITCODE)."
+            }
+            & icacls $SharedRoot /grant "${appPoolIdentity}:(OI)(CI)(M)" /T /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "Could not grant $appPoolIdentity modify rights on $SharedRoot (icacls exit code $LASTEXITCODE)."
+            }
         }
-        & icacls $SharedRoot /grant "${appPoolIdentity}:(OI)(CI)(M)" /T /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            throw "Could not grant $appPoolIdentity modify rights on $SharedRoot (icacls exit code $LASTEXITCODE)."
-        }
-        Write-DeployStep "Granted $appPoolIdentity modify rights on $releasePath and $SharedRoot (pre-extract)."
+        Write-DeployStep "Granted modify rights for ($($poolsToGrant -join ', ')) on $releasePath and $SharedRoot (pre-extract)."
     }
 
-    Write-DeployStep "Preparing Tier 1 atomic release at $releasePath while live site stays online."
+    Write-DeployStep "Preparing release ($SlotIsolationMode) at $releasePath while live site stays online."
     Expand-ArtifactArchive -Path $SourceArchivePath -DestinationPath $releasePath
     Remove-PluginBuildArtifacts -Path $releasePath
     Write-DeployStep "Artifact extracted directly to $releasePath."
@@ -3798,6 +3837,7 @@ function Invoke-AtomicReleasePrepare {
     if (-not [string]::IsNullOrWhiteSpace($CurrentSitePath) -and (Test-Path -LiteralPath $existingWebConfigPath)) {
         $existingWebConfig = Get-Content -Raw -LiteralPath $existingWebConfigPath
     }
+    $originalRunJobs = Get-WebConfigAppSetting -WebConfig $existingWebConfig -Key 'RunJobsInIISContext'
 
     foreach ($file in $PreservedFiles) {
         $srcFile = Join-Path $CurrentSitePath $file
@@ -3812,7 +3852,6 @@ function Invoke-AtomicReleasePrepare {
     $sharedAssetSource = ''
     if ($Mode -eq 'DedicatedSite') {
         $sharedAssetSource = Resolve-SharedAssetSource -ConfiguredPath $SharedAssetSourcePath
-        # Exclude directories managed via NTFS Junctions so we do not copy them twice.
         $junctionSet = @{}
         foreach ($pd in $PreservedDirectories) { $junctionSet[$pd.ToLowerInvariant()] = $true }
         $nonJunctionDirs = @(
@@ -3840,8 +3879,6 @@ function Invoke-AtomicReleasePrepare {
         Remove-PluginBuildArtifacts -Path $releasePath
     }
     else {
-        # InPlace AtomicRelease: carry server-owned directories, theme overrides,
-        # Plugins, and non-core plugin assemblies from the live site before cutover.
         if (-not [string]::IsNullOrWhiteSpace($CurrentSitePath) -and (Test-Path -LiteralPath $CurrentSitePath)) {
             Sync-SharedSiteAssets `
                 -SourceRoot $CurrentSitePath `
@@ -3877,24 +3914,42 @@ function Invoke-AtomicReleasePrepare {
 
     Write-PluginAssemblyReport -SiteRoot $releasePath | Out-Null
 
-    # Link persistent Content, Uploads, Logs, App_Data via NTFS Junctions before cutover.
-    Sync-SharedStateJunctions `
-        -ReleasePath $releasePath `
-        -SharedRoot $SharedRoot `
-        -CurrentSitePath $CurrentSitePath `
-        -SharedAssetSourcePath $sharedAssetSource `
-        -DirectoryNames $PreservedDirectories
+    if ($SlotIsolationMode -eq 'BlueGreenIsolated') {
+        Sync-BlueGreenSlotState `
+            -ReleasePath $releasePath `
+            -SharedRoot $SharedRoot `
+            -ActiveSlotPath $CurrentSitePath `
+            -SharedAssetSourcePath $sharedAssetSource
+    }
+    else {
+        Sync-SharedStateJunctions `
+            -ReleasePath $releasePath `
+            -SharedRoot $SharedRoot `
+            -CurrentSitePath $CurrentSitePath `
+            -SharedAssetSourcePath $sharedAssetSource `
+            -DirectoryNames $PreservedDirectories
+    }
 
     Write-RuntimeConfiguration -Path $releasePath -Connection $ConnectionString -ExistingWebConfig $existingWebConfig
 
-    # Re-apply shared root ACL on any newly seeded directories (e.g. App_Data, Logs)
-    # so w3wp.exe always has Modify rights through NTFS junctions.
+    if ($DisableJobsInWebConfig) {
+        $relWebConfigPath = Join-Path $releasePath 'web.config'
+        if (Test-Path -LiteralPath $relWebConfigPath) {
+            $cfgText = Get-Content -Raw -LiteralPath $relWebConfigPath
+            $cfgText = Set-WebConfigAppSetting -WebConfig $cfgText -Key 'RunJobsInIISContext' -Value 'False'
+            $cfgText | Out-File -FilePath $relWebConfigPath -Encoding UTF8 -Force
+            Write-DeployStep "Stamped RunJobsInIISContext=False on Blue/Green web slot web.config (zero double-firing RockJobs invariant)."
+        }
+    }
+
     if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
-        $appPoolIdentity = "IIS AppPool\$AppPoolName"
-        foreach ($sub in @('App_Data', 'Logs', 'Uploads')) {
-            $subTarget = Join-Path $SharedRoot $sub
-            if (Test-Path -LiteralPath $subTarget) {
-                & icacls $subTarget /grant "${appPoolIdentity}:(OI)(CI)(M)" /T /Q | Out-Null
+        foreach ($pool in $poolsToGrant) {
+            $appPoolIdentity = "IIS AppPool\$pool"
+            foreach ($sub in @('App_Data', 'Logs', 'Uploads')) {
+                $subTarget = Join-Path $SharedRoot $sub
+                if (Test-Path -LiteralPath $subTarget) {
+                    & icacls $subTarget /grant "${appPoolIdentity}:(OI)(CI)(M)" /T /Q | Out-Null
+                }
             }
         }
     }
@@ -3904,6 +3959,7 @@ function Invoke-AtomicReleasePrepare {
         SharedRoot        = $SharedRoot
         CurrentSitePath   = $CurrentSitePath
         ExistingWebConfig = $existingWebConfig
+        OriginalRunJobs   = $originalRunJobs
     }
 }
 
@@ -3963,6 +4019,771 @@ function Invoke-AtomicReleaseCutover {
         StatePath                     = $StatePath
         PreDeployMigrationFingerprint = $preDeployMigrationFingerprint
     }
+}
+
+function Get-WebConfigAppSetting {
+    <#
+    .SYNOPSIS
+        Reads the value attribute of an <appSettings><add key="..." value="..." /> entry.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$WebConfig,
+        [Parameter(Mandatory = $true)][string]$Key
+    )
+
+    if ([string]::IsNullOrWhiteSpace($WebConfig)) { return '' }
+    $pattern = '<add\s+key="' + [regex]::Escape($Key) + '"\s+value="([^"]*)"[^>]*/?>'
+    $m = [regex]::Match($WebConfig, $pattern)
+    if ($m.Success) { return $m.Groups[1].Value }
+    $altPattern = '<add\s+value="([^"]*)"\s+key="' + [regex]::Escape($Key) + '"[^>]*/?>'
+    $m2 = [regex]::Match($WebConfig, $altPattern)
+    if ($m2.Success) { return $m2.Groups[1].Value }
+    return ''
+}
+
+function Set-WebConfigAppSetting {
+    <#
+    .SYNOPSIS
+        Deterministically sets an <appSettings> key in web.config (e.g. RunJobsInIISContext=False).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$WebConfig,
+        [Parameter(Mandatory = $true)][string]$Key,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value
+    )
+
+    if ([string]::IsNullOrWhiteSpace($WebConfig)) { return $WebConfig }
+    $replacementElement = "<add key=`"$Key`" value=`"$Value`" />"
+    $elementPattern = '<add\s+[^>]*\bkey="' + [regex]::Escape($Key) + '"[^>]*>'
+
+    if ([regex]::IsMatch($WebConfig, $elementPattern)) {
+        return ([regex]$elementPattern).Replace($WebConfig, { param($m) $replacementElement }, 1)
+    }
+    if ([regex]::IsMatch($WebConfig, '<appSettings[^>]*>')) {
+        return ([regex]'<appSettings[^>]*>').Replace($WebConfig, { param($m) ($m.Value + "`r`n    " + $replacementElement) }, 1)
+    }
+    return $WebConfig
+}
+
+function Sync-BlueGreenSlotState {
+    <#
+    .SYNOPSIS
+        Enforces Rock RMS Blue/Green state invariants:
+          - Shared persistent NTFS Junctions: Content, Uploads, App_Data\Files, App_Data\Avatar, App_Data\Geolocation
+          - Strictly isolated per-slot local directories (NEVER shared junctions):
+            App_Data\LuceneSearchIndex, App_Data\LuceneContentCollectionIndex, App_Data\Cache,
+            App_Data\ChromeEngine, App_Data\Logs, Logs
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ReleasePath,
+        [Parameter(Mandatory = $true)][string]$SharedRoot,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ActiveSlotPath = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$SharedAssetSourcePath
+    )
+
+    Ensure-Directory -Path $SharedRoot
+    $releaseAppData = Join-Path $ReleasePath 'App_Data'
+    if (Test-IsReparseDirectory -Path $releaseAppData) {
+        Remove-SingleJunctionSafe -Path $releaseAppData
+    }
+    Ensure-Directory -Path $releaseAppData
+
+    # 1. Shared persistent directories via NTFS Junctions (safe for concurrent Blue & Green).
+    $sharedDirs = @('Content', 'Uploads', 'App_Data/Files', 'App_Data/Avatar', 'App_Data/Geolocation')
+    Sync-SharedStateJunctions `
+        -ReleasePath $ReleasePath `
+        -SharedRoot $SharedRoot `
+        -CurrentSitePath $ActiveSlotPath `
+        -SharedAssetSourcePath $SharedAssetSourcePath `
+        -DirectoryNames $sharedDirs
+
+    # 2. Strictly per-slot isolated directories (NEVER junctioned across concurrent pools).
+    $isolatedDirs = @(
+        'App_Data/LuceneSearchIndex',
+        'App_Data/LuceneContentCollectionIndex',
+        'App_Data/Cache',
+        'App_Data/ChromeEngine',
+        'App_Data/Logs',
+        'Logs'
+    )
+    foreach ($relIso in $isolatedDirs) {
+        $nativeIso = ConvertTo-NativePath -Path $relIso
+        $isoPath = Join-Path $ReleasePath $nativeIso
+        if (Test-IsReparseDirectory -Path $isoPath) {
+            Remove-SingleJunctionSafe -Path $isoPath
+        }
+        Ensure-Directory -Path $isoPath
+
+        # Optionally pre-seed Lucene indexes from active slot excluding write.lock so
+        # the standby slot starts with a warm index and ZERO LockObtainFailedException.
+        if (($relIso -like 'App_Data/Lucene*') -and -not [string]::IsNullOrWhiteSpace($ActiveSlotPath)) {
+            $srcLucene = Join-Path $ActiveSlotPath $nativeIso
+            if ((Test-Path -LiteralPath $srcLucene) -and [System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                & robocopy $srcLucene $isoPath /E /XF write.lock /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            }
+        }
+    }
+    Write-DeployStep "Configured per-slot isolated App_Data (Lucene*, Cache, ChromeEngine, Logs) at $releaseAppData."
+}
+
+function Get-RockAssemblyMinorVersion {
+    param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$SiteRoot)
+
+    if ([string]::IsNullOrWhiteSpace($SiteRoot)) { return '' }
+    $dllPath = Join-Path (Join-Path $SiteRoot 'bin') 'Rock.dll'
+    if (-not (Test-Path -LiteralPath $dllPath -PathType Leaf)) { return '' }
+    try {
+        $ver = [string](Get-Item -LiteralPath $dllPath).VersionInfo.FileVersion
+        if ($ver -match '^(\d+\.\d+)') { return $Matches[1] }
+    }
+    catch { }
+    return ''
+}
+
+function Compare-MigrationSets {
+    <#
+    .SYNOPSIS
+        Pure decision gate determining whether a release has pending EF/plugin migrations
+        or requires single-writer Tier 1 fallback instead of concurrent Blue/Green warmup.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$TargetEfIds = @(),
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$AppliedEfIds = @(),
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$TargetPluginKeys = @(),
+        [Parameter(Mandatory = $false)][AllowEmptyCollection()][string[]]$AppliedPluginKeys = @(),
+        [Parameter(Mandatory = $false)][bool]$HasRunMigrationMarker = $false,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ActiveMinor = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$TargetMinor = '',
+        [Parameter(Mandatory = $false)][bool]$ForceFallback = $false
+    )
+
+    if ($ForceFallback) {
+        return @{
+            HasPendingMigrations    = $true
+            Reason                  = 'ForceTier1Fallback flag was requested.'
+            PendingEfMigrations     = @()
+            PendingPluginMigrations = @()
+            ActiveMinor             = $ActiveMinor
+            TargetMinor             = $TargetMinor
+        }
+    }
+
+    if ($HasRunMigrationMarker) {
+        return @{
+            HasPendingMigrations    = $true
+            Reason                  = 'App_Data\Run.Migration marker file is present.'
+            PendingEfMigrations     = @()
+            PendingPluginMigrations = @()
+            ActiveMinor             = $ActiveMinor
+            TargetMinor             = $TargetMinor
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($ActiveMinor) -and
+        -not [string]::IsNullOrWhiteSpace($TargetMinor) -and
+        $ActiveMinor -ne $TargetMinor) {
+        return @{
+            HasPendingMigrations    = $true
+            Reason                  = "Rock minor version changed ($ActiveMinor -> $TargetMinor)."
+            PendingEfMigrations     = @()
+            PendingPluginMigrations = @()
+            ActiveMinor             = $ActiveMinor
+            TargetMinor             = $TargetMinor
+        }
+    }
+
+    $appliedEfSet = @{}
+    foreach ($id in $AppliedEfIds) {
+        if (-not [string]::IsNullOrWhiteSpace($id)) { $appliedEfSet[$id.Trim().ToLowerInvariant()] = $true }
+    }
+    $pendingEf = @()
+    foreach ($id in $TargetEfIds) {
+        if ([string]::IsNullOrWhiteSpace($id)) { continue }
+        if (-not $appliedEfSet.ContainsKey($id.Trim().ToLowerInvariant())) {
+            $pendingEf += $id.Trim()
+        }
+    }
+
+    $appliedPluginSet = @{}
+    foreach ($key in $AppliedPluginKeys) {
+        if (-not [string]::IsNullOrWhiteSpace($key)) { $appliedPluginSet[$key.Trim().ToLowerInvariant()] = $true }
+    }
+    $pendingPlugin = @()
+    foreach ($key in $TargetPluginKeys) {
+        if ([string]::IsNullOrWhiteSpace($key)) { continue }
+        if (-not $appliedPluginSet.ContainsKey($key.Trim().ToLowerInvariant())) {
+            $pendingPlugin += $key.Trim()
+        }
+    }
+
+    if ($pendingEf.Count -gt 0 -or $pendingPlugin.Count -gt 0) {
+        $parts = @()
+        if ($pendingEf.Count -gt 0) { $parts += "$($pendingEf.Count) pending EF migration(s) ($($pendingEf[0]))" }
+        if ($pendingPlugin.Count -gt 0) { $parts += "$($pendingPlugin.Count) pending plugin migration(s) ($($pendingPlugin[0]))" }
+        return @{
+            HasPendingMigrations    = $true
+            Reason                  = ($parts -join '; ')
+            PendingEfMigrations     = @($pendingEf)
+            PendingPluginMigrations = @($pendingPlugin)
+            ActiveMinor             = $ActiveMinor
+            TargetMinor             = $TargetMinor
+        }
+    }
+
+    return @{
+        HasPendingMigrations    = $false
+        Reason                  = "Schema is up to date ($($TargetEfIds.Count) EF, $($TargetPluginKeys.Count) plugin migrations checked)."
+        PendingEfMigrations     = @()
+        PendingPluginMigrations = @()
+        ActiveMinor             = $ActiveMinor
+        TargetMinor             = $TargetMinor
+    }
+}
+
+function Get-AssemblyMigrationMetadata {
+    <#
+    .SYNOPSIS
+        Inspects Rock.Migrations.dll and plugin assemblies in an isolated child powershell.exe
+        process so the deploy script never locks assemblies inside the release folder.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory = $true)][string]$BinDirectory)
+
+    $inspector = @'
+param([string]$BinDir)
+$ErrorActionPreference = 'Stop'
+$resolveHandler = [System.ResolveEventHandler]{
+    param($sender, $eventArgs)
+    try {
+        $asmName = (New-Object System.Reflection.AssemblyName($eventArgs.Name)).Name
+        $candidate = Join-Path $BinDir ($asmName + '.dll')
+        if (Test-Path -LiteralPath $candidate) { return [System.Reflection.Assembly]::LoadFrom($candidate) }
+    } catch { }
+    return $null
+}
+[System.AppDomain]::CurrentDomain.add_AssemblyResolve($resolveHandler)
+
+$efIds = New-Object System.Collections.Generic.List[string]
+$migrationsDll = Join-Path $BinDir 'Rock.Migrations.dll'
+if (Test-Path -LiteralPath $migrationsDll) {
+    $migAsm = [System.Reflection.Assembly]::LoadFrom($migrationsDll)
+    foreach ($resName in $migAsm.GetManifestResourceNames()) {
+        if ($resName -match '(\d{15}_[^.]+)\.resources$') {
+            if (-not $efIds.Contains($Matches[1])) { $efIds.Add($Matches[1]) }
+        }
+    }
+    if ($efIds.Count -eq 0) {
+        $types = try { $migAsm.GetTypes() } catch [System.Reflection.ReflectionTypeLoadException] { $_.Exception.Types | Where-Object { $_ -ne $null } }
+        foreach ($t in $types) {
+            if ($t.IsAbstract -or -not $t.IsClass) { continue }
+            $metaIface = $t.GetInterface('System.Data.Entity.Migrations.Infrastructure.IMigrationMetadata')
+            if ($null -ne $metaIface) {
+                try {
+                    $inst = [System.Activator]::CreateInstance($t)
+                    $id = $metaIface.GetProperty('Id').GetValue($inst, $null)
+                    if (-not [string]::IsNullOrWhiteSpace([string]$id)) { $efIds.Add([string]$id) }
+                } catch { }
+            }
+        }
+    }
+}
+
+$pluginKeys = New-Object System.Collections.Generic.List[string]
+$rockDll = Join-Path $BinDir 'Rock.dll'
+if (Test-Path -LiteralPath $rockDll) {
+    $rockAsm = [System.Reflection.Assembly]::LoadFrom($rockDll)
+    $rockVersion = $null
+    try {
+        $verInfoDll = Join-Path $BinDir 'Rock.VersionInfo.dll'
+        if (Test-Path -LiteralPath $verInfoDll) {
+            $verInfoAsm = [System.Reflection.Assembly]::LoadFrom($verInfoDll)
+            $verType = $verInfoAsm.GetType('Rock.VersionInfo.VersionInfo')
+            if ($null -ne $verType) {
+                $verStr = [string]$verType.GetMethod('GetRockProductVersionNumber').Invoke($null, @())
+                if (-not [string]::IsNullOrWhiteSpace($verStr)) { $rockVersion = [version]$verStr }
+            }
+        }
+    } catch { }
+    if ($null -eq $rockVersion) {
+        try { $rockVersion = [version]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($rockDll).ProductVersion.Split('-')[0]) } catch { }
+    }
+    $pluginBaseType = $rockAsm.GetType('Rock.Plugin.Migration')
+    $migAttrType = $rockAsm.GetType('Rock.Plugin.MigrationNumberAttribute')
+    if ($null -ne $pluginBaseType -and $null -ne $migAttrType) {
+        $candidateDlls = @(Get-ChildItem -LiteralPath $BinDir -Filter '*.dll' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -eq 'Rock.dll' -or ($_.Name -notmatch '(?i)^(System|Microsoft|Newtonsoft|EntityFramework|Antlr|AutoMapper|DotLiquid|FluentValidation|ImageResizer|Lucene|MimeKit|MailKit|NodaTime|OpenTelemetry|Quartz|RestSharp|Serilog|StackExchange|WebGrease|Rock\.Migrations|Rock\.Blocks|Rock\.Rest|Rock\.Oidc|Rock\.Lava|Rock\.Common|Rock\.Enums)\b') })
+        foreach ($dll in $candidateDlls) {
+            try {
+                $asm = if ($dll.Name -eq 'Rock.dll') { $rockAsm } else { [System.Reflection.Assembly]::LoadFrom($dll.FullName) }
+                $asmShort = $asm.GetName().Name
+                $types = try { $asm.GetTypes() } catch [System.Reflection.ReflectionTypeLoadException] { $_.Exception.Types | Where-Object { $_ -ne $null } }
+                foreach ($t in $types) {
+                    if ($t.IsAbstract -or -not $t.IsClass) { continue }
+                    if (-not $pluginBaseType.IsAssignableFrom($t)) { continue }
+                    $attrs = $t.GetCustomAttributes($migAttrType, $false)
+                    foreach ($a in $attrs) {
+                        if ($null -ne $rockVersion -and -not [string]::IsNullOrWhiteSpace([string]$a.MinimumRockVersion)) {
+                            try {
+                                $minVer = [version]$a.MinimumRockVersion
+                                if ($minVer.CompareTo($rockVersion) -gt 0) { continue }
+                            } catch { }
+                        }
+                        $num = [int]$a.Number
+                        $key = "{0}:{1}" -f $asmShort, $num
+                        if (-not $pluginKeys.Contains($key)) { $pluginKeys.Add($key) }
+                    }
+                }
+            } catch { }
+        }
+    }
+}
+
+[ordered]@{ efIds = @($efIds); pluginKeys = @($pluginKeys) } | ConvertTo-Json -Compress -Depth 4
+'@
+    $tempScript = Join-Path $env:TEMP ("rock-mig-inspect-" + [guid]::NewGuid().ToString('n').Substring(0, 8) + '.ps1')
+    try {
+        [System.IO.File]::WriteAllText($tempScript, $inspector, [System.Text.UTF8Encoding]::new($false))
+        $exe = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'powershell.exe' } else { 'pwsh' }
+        $rawOut = & $exe -NoProfile -ExecutionPolicy Bypass -File $tempScript -BinDir $BinDirectory 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw "Migration assembly inspector exited with code ${LASTEXITCODE}: $($rawOut -join ' ')"
+        }
+        $jsonLine = @($rawOut | ForEach-Object { [string]$_ } | Where-Object { $_.TrimStart().StartsWith('{') }) | Select-Object -Last 1
+        if ([string]::IsNullOrWhiteSpace($jsonLine)) {
+            throw "Migration assembly inspector returned no JSON."
+        }
+        $parsed = $jsonLine | ConvertFrom-Json
+        return @{
+            EfIds      = @($parsed.efIds)
+            PluginKeys = @($parsed.pluginKeys)
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $tempScript -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-RockContextConnectionStringFromSite {
+    param([Parameter(Mandatory = $true)][string]$SiteRoot)
+    $path = Join-Path $SiteRoot 'web.ConnectionStrings.config'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return '' }
+    try {
+        [xml]$doc = Get-Content -Raw -LiteralPath $path
+        $node = $doc.SelectSingleNode("//add[@name='RockContext']")
+        if ($null -ne $node) { return [string]$node.GetAttribute('connectionString') }
+    }
+    catch { }
+    return ''
+}
+
+function Test-PendingRockMigrations {
+    <#
+    .SYNOPSIS
+        Automated SQL/EF + Plugin migration pre-flight gate. Fail-closed: any pending
+        migration, Run.Migration marker, minor bump, or inspection error safely falls back
+        to Tier 1 single-writer cutover.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true)][string]$ReleasePath,
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ActiveSitePath = '',
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$ConnectionString = '',
+        [Parameter(Mandatory = $false)][bool]$ForceFallback = $false
+    )
+
+    $activeMinor = Get-RockAssemblyMinorVersion -SiteRoot $ActiveSitePath
+    $targetMinor = Get-RockAssemblyMinorVersion -SiteRoot $ReleasePath
+    $hasMarker = (Test-Path -LiteralPath (Join-Path $ReleasePath 'App_Data\Run.Migration')) -or
+                 (-not [string]::IsNullOrWhiteSpace($ActiveSitePath) -and (Test-Path -LiteralPath (Join-Path $ActiveSitePath 'App_Data\Run.Migration')))
+
+    if ($ForceFallback -or $hasMarker -or (-not [string]::IsNullOrWhiteSpace($activeMinor) -and -not [string]::IsNullOrWhiteSpace($targetMinor) -and $activeMinor -ne $targetMinor)) {
+        return (Compare-MigrationSets `
+            -HasRunMigrationMarker $hasMarker `
+            -ActiveMinor $activeMinor `
+            -TargetMinor $targetMinor `
+            -ForceFallback $ForceFallback)
+    }
+
+    $effectiveConn = if (-not [string]::IsNullOrWhiteSpace($ConnectionString)) {
+        $ConnectionString
+    } else {
+        Get-RockContextConnectionStringFromSite -SiteRoot $ReleasePath
+    }
+
+    if ([string]::IsNullOrWhiteSpace($effectiveConn)) {
+        return @{
+            HasPendingMigrations    = $true
+            Reason                  = 'Migration gate failed closed: could not read RockContext connection string.'
+            PendingEfMigrations     = @()
+            PendingPluginMigrations = @()
+            ActiveMinor             = $activeMinor
+            TargetMinor             = $targetMinor
+        }
+    }
+
+    try {
+        $asmMeta = Get-AssemblyMigrationMetadata -BinDirectory (Join-Path $ReleasePath 'bin')
+        if ($asmMeta.EfIds.Count -eq 0) {
+            return @{
+                HasPendingMigrations    = $true
+                Reason                  = 'Migration gate failed closed: found 0 EF migrations in Rock.Migrations.dll.'
+                PendingEfMigrations     = @()
+                PendingPluginMigrations = @()
+                ActiveMinor             = $activeMinor
+                TargetMinor             = $targetMinor
+            }
+        }
+
+        $appliedEf = New-Object System.Collections.Generic.List[string]
+        $appliedPlugins = New-Object System.Collections.Generic.List[string]
+        $conn = New-Object System.Data.SqlClient.SqlConnection($effectiveConn)
+        $conn.Open()
+        try {
+            $cmdEf = $conn.CreateCommand()
+            $cmdEf.CommandTimeout = 15
+            $cmdEf.CommandText = "SELECT MigrationId FROM dbo.__MigrationHistory"
+            $rdrEf = $cmdEf.ExecuteReader()
+            try {
+                while ($rdrEf.Read()) {
+                    $appliedEf.Add([string]$rdrEf.GetValue(0))
+                }
+            }
+            finally { $rdrEf.Close() }
+
+            $cmdPlug = $conn.CreateCommand()
+            $cmdPlug.CommandTimeout = 15
+            $cmdPlug.CommandText = "SELECT PluginAssemblyName, MigrationNumber FROM dbo.PluginMigration"
+            $rdrPlug = $cmdPlug.ExecuteReader()
+            try {
+                while ($rdrPlug.Read()) {
+                    $appliedPlugins.Add(("{0}:{1}" -f [string]$rdrPlug.GetValue(0), [int]$rdrPlug.GetValue(1)))
+                }
+            }
+            finally { $rdrPlug.Close() }
+        }
+        finally {
+            $conn.Close()
+            $conn.Dispose()
+        }
+
+        return (Compare-MigrationSets `
+            -TargetEfIds $asmMeta.EfIds `
+            -AppliedEfIds @($appliedEf) `
+            -TargetPluginKeys $asmMeta.PluginKeys `
+            -AppliedPluginKeys @($appliedPlugins) `
+            -HasRunMigrationMarker $false `
+            -ActiveMinor $activeMinor `
+            -TargetMinor $targetMinor `
+            -ForceFallback $false)
+    }
+    catch {
+        return @{
+            HasPendingMigrations    = $true
+            Reason                  = "Migration gate failed closed: $($_.Exception.Message)"
+            PendingEfMigrations     = @()
+            PendingPluginMigrations = @()
+            ActiveMinor             = $activeMinor
+            TargetMinor             = $targetMinor
+        }
+    }
+}
+
+function Resolve-NextBlueGreenSlot {
+    <#
+    .SYNOPSIS
+        Returns the inactive Blue/Green slot name and loopback port (18080/18081).
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$CurrentActiveSlot = '',
+        [Parameter(Mandatory = $false)][int]$BluePort = 18080,
+        [Parameter(Mandatory = $false)][int]$GreenPort = 18081
+    )
+
+    if ($CurrentActiveSlot -ieq 'blue') {
+        return @{
+            NextSlot     = 'green'
+            NextPort     = $GreenPort
+            PreviousSlot = 'blue'
+            PreviousPort = $BluePort
+        }
+    }
+
+    return @{
+        NextSlot     = 'blue'
+        NextPort     = $BluePort
+        PreviousSlot = if ($CurrentActiveSlot -ieq 'green') { 'green' } else { '' }
+        PreviousPort = if ($CurrentActiveSlot -ieq 'green') { $GreenPort } else { 0 }
+    }
+}
+
+function Get-BlueGreenProxyWebConfig {
+    <#
+    .SYNOPSIS
+        Generates the thin IIS ARR reverse-proxy web.config forwarding to the active loopback slot.
+        Deliberately avoids <outboundRules> to prevent IIS 500.52 conflicts with gzip responses,
+        and sets X-Forwarded-Proto/Host/Port so Rock's UrlProxySafe() preserves HTTPS public URLs.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory = $true)][int]$UpstreamPort,
+        [Parameter(Mandatory = $true)][string]$SlotName
+    )
+
+    return @"
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <system.webServer>
+    <rewrite>
+      <rules>
+        <clear />
+        <rule name="RockBlueGreenUpstream" stopProcessing="true">
+          <match url="(.*)" />
+          <serverVariables>
+            <set name="HTTP_X_FORWARDED_PROTO" value="https" />
+            <set name="HTTP_X_FORWARDED_HOST" value="{HTTP_HOST}" />
+            <set name="HTTP_X_FORWARDED_PORT" value="443" />
+            <set name="HTTP_X_ROCK_PROXY" value="arr-bluegreen" />
+          </serverVariables>
+          <action type="Rewrite" url="http://127.0.0.1:$UpstreamPort/{R:1}" logRewrittenUrl="false" />
+        </rule>
+      </rules>
+    </rewrite>
+    <httpProtocol>
+      <customHeaders>
+        <remove name="X-Rock-Slot" />
+        <add name="X-Rock-Slot" value="$SlotName" />
+      </customHeaders>
+    </httpProtocol>
+    <security>
+      <requestFiltering>
+        <requestLimits maxAllowedContentLength="2147483648" maxQueryString="65536" />
+      </requestFiltering>
+    </security>
+    <httpErrors existingResponse="PassThrough" />
+  </system.webServer>
+</configuration>
+"@
+}
+
+function Write-BlueGreenProxyWebConfig {
+    param(
+        [Parameter(Mandatory = $true)][string]$ProxyRoot,
+        [Parameter(Mandatory = $true)][int]$UpstreamPort,
+        [Parameter(Mandatory = $true)][string]$SlotName
+    )
+
+    Ensure-Directory -Path $ProxyRoot
+    $webConfigPath = Join-Path $ProxyRoot 'web.config'
+    $xml = Get-BlueGreenProxyWebConfig -UpstreamPort $UpstreamPort -SlotName $SlotName
+    $tmp = "$webConfigPath.tmp"
+    [System.IO.File]::WriteAllText($tmp, $xml, [System.Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath $tmp -Destination $webConfigPath -Force
+}
+
+function Test-IisArrModulesInstalled {
+    if ([System.IO.Path]::DirectorySeparatorChar -ne '\') { return $false }
+    $rewriteDll = Join-Path $env:SystemRoot 'System32\inetsrv\rewrite.dll'
+    $arrDll = Join-Path $env:SystemRoot 'System32\inetsrv\requestRouter.dll'
+    $arrPf = Join-Path $env:ProgramFiles 'IIS\Application Request Routing\requestRouter.dll'
+    return ((Test-Path -LiteralPath $rewriteDll) -and ((Test-Path -LiteralPath $arrDll) -or (Test-Path -LiteralPath $arrPf)))
+}
+
+function Enable-IisArrProxyConfiguration {
+    if ([System.IO.Path]::DirectorySeparatorChar -ne '\') { return }
+    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'enabled' -Value $true -ErrorAction Stop
+    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value $true -ErrorAction Stop
+    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false -ErrorAction Stop
+    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'timeout' -Value '00:05:00' -ErrorAction SilentlyContinue
+    foreach ($sv in @('HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_PORT', 'HTTP_X_ROCK_PROXY', 'HTTP_X_FORWARDED_FOR')) {
+        $existingSv = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.Collection } | Where-Object { $_.name -eq $sv }
+        if (-not $existingSv) {
+            Add-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -Value @{ name = $sv } -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Ensure-IisLoopbackSlotSite {
+    param(
+        [Parameter(Mandatory = $true)][string]$SlotSiteName,
+        [Parameter(Mandatory = $true)][string]$SlotPoolName,
+        [Parameter(Mandatory = $true)][string]$PhysicalPath,
+        [Parameter(Mandatory = $true)][int]$Port
+    )
+
+    if (-not (Test-Path "IIS:\AppPools\$SlotPoolName")) {
+        New-WebAppPool -Name $SlotPoolName | Out-Null
+    }
+    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name managedRuntimeVersion -Value "v4.0"
+    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name processModel.identityType -Value "ApplicationPoolIdentity"
+    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name startMode -Value "AlwaysRunning"
+    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name processModel.startupTimeLimit -Value ([TimeSpan]::FromMinutes(5))
+    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    $scheduleMatches = $false
+    try {
+        $sched = Get-ItemProperty -Path "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule -ErrorAction SilentlyContinue
+        if ($null -ne $sched -and $null -ne $sched.PSObject.Properties['Collection']) {
+            $items = @($sched.Collection)
+            if ($items.Count -eq 1 -and ([string]$items[0].value -eq '04:00:00' -or $items[0].value -eq ([TimeSpan]::FromHours(4)))) {
+                $scheduleMatches = $true
+            }
+        }
+    }
+    catch { }
+    if (-not $scheduleMatches) {
+        Clear-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule
+        New-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule -Value @{ value = "04:00:00" } | Out-Null
+    }
+
+    if (-not (Test-Path "IIS:\Sites\$SlotSiteName")) {
+        New-Website -Name $SlotSiteName -PhysicalPath $PhysicalPath -ApplicationPool $SlotPoolName -IPAddress '127.0.0.1' -Port $Port | Out-Null
+    }
+    else {
+        Set-ItemProperty "IIS:\Sites\$SlotSiteName" -Name physicalPath -Value $PhysicalPath
+        Set-ItemProperty "IIS:\Sites\$SlotSiteName" -Name applicationPool -Value $SlotPoolName
+        $binding = Get-WebBinding -Name $SlotSiteName -Protocol http -ErrorAction SilentlyContinue |
+            Where-Object { $_.bindingInformation -eq "127.0.0.1:${Port}:" }
+        if (-not $binding) {
+            New-WebBinding -Name $SlotSiteName -Protocol http -IPAddress '127.0.0.1' -Port $Port | Out-Null
+        }
+    }
+    try { Set-ItemProperty "IIS:\Sites\$SlotSiteName" -Name applicationDefaults.preloadEnabled -Value $true } catch { }
+}
+
+function Ensure-IisProxyAppPool {
+    param([Parameter(Mandatory = $true)][string]$ProxyPoolName)
+
+    if (-not (Test-Path "IIS:\AppPools\$ProxyPoolName")) {
+        New-WebAppPool -Name $ProxyPoolName | Out-Null
+    }
+    # No Managed Code: thin ARR proxy reloads web.config in <10ms with zero CLR overhead.
+    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name managedRuntimeVersion -Value ""
+    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name processModel.identityType -Value "ApplicationPoolIdentity"
+    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name startMode -Value "AlwaysRunning"
+    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+}
+
+function Sync-JobsSlotDirectory {
+    <#
+    .SYNOPSIS
+        Builds a lightweight wrapper directory for the dedicated single-instance rock-<env>-jobs
+        IIS site with RunJobsInIISContext=True without touching the live Blue/Green web slot's web.config.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$JobsSitePath,
+        [Parameter(Mandatory = $true)][string]$ReleasePath,
+        [Parameter(Mandatory = $true)][string]$SharedRoot,
+        [Parameter(Mandatory = $true)][string]$JobsPoolName
+    )
+
+    if (Test-Path -LiteralPath $JobsSitePath) {
+        Remove-DirectoryJunctions -RootPath $JobsSitePath
+    }
+    Ensure-Directory -Path $JobsSitePath
+    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+        $jobsIdentity = "IIS AppPool\$JobsPoolName"
+        & icacls $JobsSitePath /grant "${jobsIdentity}:(OI)(CI)(M)" /Q | Out-Null
+    }
+
+    # Copy top-level root files (Global.asax, web.ConnectionStrings.config, etc.)
+    foreach ($file in @(Get-ChildItem -LiteralPath $ReleasePath -File -ErrorAction SilentlyContinue)) {
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $JobsSitePath $file.Name) -Force
+    }
+
+    # Junction every non-App_Data/Logs subdirectory from the release folder (0 disk overhead).
+    foreach ($dir in @(Get-ChildItem -LiteralPath $ReleasePath -Directory -ErrorAction SilentlyContinue)) {
+        if ($dir.Name -ieq 'App_Data' -or $dir.Name -ieq 'Logs') { continue }
+        New-DirectoryJunction -LinkPath (Join-Path $JobsSitePath $dir.Name) -TargetPath $dir.FullName
+    }
+
+    # Dedicated isolated App_Data + Logs for jobs site (shared Files/Avatar/Geolocation junctions).
+    Sync-BlueGreenSlotState -ReleasePath $JobsSitePath -SharedRoot $SharedRoot -ActiveSlotPath '' -SharedAssetSourcePath ''
+
+    # Enable RunJobsInIISContext=True exclusively in the dedicated jobs wrapper web.config.
+    $jobsWebConfigPath = Join-Path $JobsSitePath 'web.config'
+    if (Test-Path -LiteralPath $jobsWebConfigPath) {
+        $cfg = Get-Content -Raw -LiteralPath $jobsWebConfigPath
+        $cfg = Set-WebConfigAppSetting -WebConfig $cfg -Key 'RunJobsInIISContext' -Value 'True'
+        $cfg | Out-File -FilePath $jobsWebConfigPath -Encoding UTF8 -Force
+    }
+}
+
+function Invoke-BlueGreenSlotWarmup {
+    <#
+    .SYNOPSIS
+        Pre-warms the inactive Blue/Green slot (Application_Start + /KeepAlive.aspx + /Login
+        WebForms JIT + hot latency verification) BEFORE flipping a single byte of user traffic.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory = $true)][int]$Port,
+        [Parameter(Mandatory = $true)][string]$HostName,
+        [Parameter(Mandatory = $true)][string]$SlotPoolName,
+        [Parameter(Mandatory = $true)][int]$TimeoutSeconds
+    )
+
+    $proxyHeaders = @{
+        'X-Forwarded-Proto' = 'https'
+        'X-Forwarded-Host'  = $HostName
+        'X-Forwarded-Port'  = '443'
+    }
+    $baseUrl = "http://127.0.0.1:$Port"
+    Write-DeployStep "Pre-warming standby slot at $baseUrl (Host: $HostName) while live traffic stays on active slot."
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $attempt = 0
+    $booted = $false
+    while ((Get-Date) -lt $deadline) {
+        $attempt++
+        $p = Invoke-SiteProbe -Url "$baseUrl/" -HostHeader $HostName -TimeoutSeconds 60 -ExtraHeaders $proxyHeaders
+        if ($p.Ok) {
+            Write-DeployStep "Standby slot $baseUrl/ answered HTTP $($p.StatusCode) on attempt $attempt (Application_Start complete)."
+            $booted = $true
+            break
+        }
+        $errTxt = if ($p.StatusCode -gt 0) { "HTTP $($p.StatusCode)" } else { $p.Error }
+        Write-DeployStep "Standby warmup attempt ${attempt}: $errTxt"
+        Start-Sleep -Seconds 2
+    }
+    if (-not $booted) { return $false }
+
+    # Warm /KeepAlive.aspx
+    $ka = Invoke-SiteProbe -Url "$baseUrl/KeepAlive.aspx" -HostHeader $HostName -TimeoutSeconds 60 -ExtraHeaders $proxyHeaders
+    Write-DeployStep "Standby warmup /KeepAlive.aspx -> HTTP $($ka.StatusCode)."
+
+    # Warm /Login (forces WebForms /Login.aspx compilation + __VIEWSTATE verification BEFORE cutover!)
+    $loginSw = [System.Diagnostics.Stopwatch]::StartNew()
+    $login = Invoke-SiteContentProbe -Url "$baseUrl/Login" -HostHeader $HostName -TimeoutSeconds 120 -ExtraHeaders $proxyHeaders
+    $loginSw.Stop()
+    if ($login.StatusCode -ne 200 -or ($login.Body -notmatch '__VIEWSTATE')) {
+        Write-DeployStep "Standby warmup /Login failed: HTTP $($login.StatusCode) len=$($login.Body.Length) err=$($login.Error). Live traffic will NOT be flipped."
+        return $false
+    }
+    Write-DeployStep "Standby warmup /Login compiled & passed: HTTP 200 ($($login.Body.Length) chars, __VIEWSTATE present) in $([math]::Round($loginSw.Elapsed.TotalSeconds, 1))s."
+
+    # Second /Login hit confirms hot cache & fast response latency before flip.
+    $hotSw = [System.Diagnostics.Stopwatch]::StartNew()
+    $loginHot = Invoke-SiteContentProbe -Url "$baseUrl/Login" -HostHeader $HostName -TimeoutSeconds 60 -ExtraHeaders $proxyHeaders
+    $hotSw.Stop()
+    Write-DeployStep "Standby hot-check /Login -> HTTP $($loginHot.StatusCode) in $([math]::Round($hotSw.Elapsed.TotalMilliseconds, 0)) ms."
+
+    return ($loginHot.StatusCode -eq 200 -and ($loginHot.Body -match '__VIEWSTATE'))
 }
 
 $MutexName = "Global\RockEnvironment-$EnvironmentName"
@@ -4027,26 +4848,39 @@ try {
     }
 
     $effectiveStrategy = $DeployStrategy
-    if ($effectiveStrategy -eq 'AtomicRelease' -and -not (Test-Path "IIS:\Sites\$SiteName")) {
+    if (($effectiveStrategy -eq 'AtomicRelease' -or $effectiveStrategy -eq 'BlueGreen') -and -not (Test-Path "IIS:\Sites\$SiteName")) {
         Write-DeployStep "IIS site '$SiteName' does not exist yet; falling back to Standard mode for initial site bootstrap."
         $effectiveStrategy = 'Standard'
     }
+    if ($effectiveStrategy -eq 'BlueGreen' -and -not (Test-IisArrModulesInstalled)) {
+        Write-DeployStep "IIS URL Rewrite / ARR 3.0 not detected; falling back from BlueGreen to Tier 1 AtomicRelease."
+        $effectiveStrategy = 'AtomicRelease'
+    }
 
     $atomicLayout = $null
-    if ($effectiveStrategy -eq 'AtomicRelease') {
+    $existingReleaseState = $null
+    $liveRockSitePath = Get-IisSitePhysicalPath -SiteName $SiteName -FallbackPath $SitePath
+    if ($effectiveStrategy -eq 'AtomicRelease' -or $effectiveStrategy -eq 'BlueGreen') {
         $atomicLayout = Resolve-AtomicReleaseLayout `
             -Mode $Mode `
             -EnvironmentName $EnvironmentName `
             -EnvironmentPath $EnvironmentPath `
             -SitePath $SitePath `
             -BackupRoot $BackupRoot
-        Add-DeployDefenderExclusions -Paths @($EnvironmentRoot, $BackupRoot, $SitePath, $atomicLayout.ReleasesRoot, $atomicLayout.SharedRoot)
-        $livePathBeforeCleanup = Get-IisSitePhysicalPath -SiteName $SiteName -FallbackPath $SitePath
+        $existingReleaseState = Read-ReleaseState -StatePath $atomicLayout.StatePath
+        if ($null -ne $existingReleaseState -and
+            ($existingReleaseState.PSObject.Properties.Name -contains 'activeReleasePath') -and
+            -not [string]::IsNullOrWhiteSpace([string]$existingReleaseState.activeReleasePath) -and
+            (Test-Path -LiteralPath ([string]$existingReleaseState.activeReleasePath))) {
+            $liveRockSitePath = [string]$existingReleaseState.activeReleasePath
+        }
+        $proxyRootDir = if ($Mode -eq 'InPlace') { Join-Path (Split-Path -Parent $SitePath) 'proxy' } else { Join-Path $EnvironmentPath 'proxy' }
+        Add-DeployDefenderExclusions -Paths @($EnvironmentRoot, $BackupRoot, $SitePath, $atomicLayout.ReleasesRoot, $atomicLayout.SharedRoot, $proxyRootDir)
         Invoke-PreDeployDiskCleanup `
             -EnvironmentPath $EnvironmentPath `
             -ReleasesRoot $atomicLayout.ReleasesRoot `
             -SharedRoot $atomicLayout.SharedRoot `
-            -ActiveSitePath $livePathBeforeCleanup `
+            -ActiveSitePath $liveRockSitePath `
             -AppPoolName $AppPoolName `
             -KeepCount $KeepReleases
     }
@@ -4064,7 +4898,274 @@ try {
 
     $preparedAtomic = $null
     $activeSitePathForChecks = $SitePath
-    if ($effectiveStrategy -eq 'AtomicRelease') {
+    $configuredAppPoolName = $AppPoolName
+    $warmSiteName = $SiteName
+    $blueGreenHotSwapped = $false
+    $oldPoolToDrain = ''
+    $startJobsAfterHealth = $false
+    $deferredJobsContext = $null
+
+    if ($effectiveStrategy -eq 'BlueGreen') {
+        $currentSlotName = if ($null -ne $existingReleaseState -and ($existingReleaseState.PSObject.Properties.Name -contains 'activeSlot')) {
+            [string]$existingReleaseState.activeSlot
+        } else { '' }
+        $alreadyBehindProxy = ($null -ne $existingReleaseState -and
+            ($existingReleaseState.PSObject.Properties.Name -contains 'strategy') -and
+            [string]$existingReleaseState.strategy -eq 'BlueGreen')
+
+        $slotPlan = Resolve-NextBlueGreenSlot -CurrentActiveSlot $currentSlotName
+        $nextSlotName = $slotPlan.NextSlot
+        $nextSlotPort = [int]$slotPlan.NextPort
+        $nextSlotSiteName = "rock-$EnvironmentName-$nextSlotName"
+        $nextSlotPoolName = $nextSlotSiteName
+        $jobsSiteName = "rock-$EnvironmentName-jobs"
+        $jobsPoolName = $jobsSiteName
+        $proxyPoolName = "rock-$EnvironmentName-proxy"
+        $proxyRoot = if ($Mode -eq 'InPlace') { Join-Path (Split-Path -Parent $SitePath) 'proxy' } else { Join-Path $EnvironmentPath 'proxy' }
+        $jobsSiteRoot = if ($Mode -eq 'InPlace') { Join-Path (Split-Path -Parent $SitePath) 'jobs-site' } else { Join-Path $EnvironmentPath 'jobs-site' }
+
+        # Ensure slot & jobs app pools exist (stopped) before pre-extract icacls grants so
+        # IIS AppPool\<name> SIDs resolve cleanly without ever booting against $liveRockSitePath.
+        if (-not (Test-Path "IIS:\AppPools\$nextSlotPoolName")) {
+            New-WebAppPool -Name $nextSlotPoolName | Out-Null
+            Stop-EnvironmentAppPool -Name $nextSlotPoolName
+        }
+        if (-not (Test-Path "IIS:\AppPools\$jobsPoolName")) {
+            New-WebAppPool -Name $jobsPoolName | Out-Null
+            Stop-EnvironmentAppPool -Name $jobsPoolName
+        }
+
+        $preparedAtomic = Invoke-AtomicReleasePrepare `
+            -Mode $Mode `
+            -EnvironmentName $EnvironmentName `
+            -Sha $Sha `
+            -SourceArchivePath $ArtifactPath `
+            -ReleasesRoot $atomicLayout.ReleasesRoot `
+            -SharedRoot $atomicLayout.SharedRoot `
+            -CurrentSitePath $liveRockSitePath `
+            -AppPoolName $AppPoolName `
+            -ConnectionString $ConnectionString `
+            -SharedAssetSourcePath $SharedAssetSourcePath `
+            -SharedAssetDirectories $SharedAssetDirectories `
+            -PreservedDirectories $PreservedDirectories `
+            -PreservedFiles $PreservedFiles `
+            -ServerOwnedDirectories $ServerOwnedDirectories `
+            -ServerOwnedThemeFiles $ServerOwnedThemeFiles `
+            -SlotIsolationMode 'BlueGreenIsolated' `
+            -GrantAppPoolNames @($nextSlotPoolName, $jobsPoolName) `
+            -DisableJobsInWebConfig $true
+
+        $shouldRunJobs = ($preparedAtomic.OriginalRunJobs -ieq 'True')
+        if ($null -ne $existingReleaseState -and ($existingReleaseState.PSObject.Properties.Name -contains 'runJobsEnabled') -and [bool]$existingReleaseState.runJobsEnabled) {
+            $shouldRunJobs = $true
+        }
+
+        # Gate 1: Automated SQL/EF + Plugin Migration Gate (fail-closed -> Tier 1 single-writer fallback).
+        Write-DeployStep "Running automated SQL/EF & plugin migration gate before starting standby slot '$nextSlotName'."
+        $migGate = Test-PendingRockMigrations `
+            -ReleasePath $preparedAtomic.ReleasePath `
+            -ActiveSitePath $liveRockSitePath `
+            -ConnectionString $ConnectionString `
+            -ForceFallback ([bool]$ForceTier1Fallback)
+
+        Write-DeployStep "Migration gate verdict: HasPendingMigrations=$($migGate.HasPendingMigrations) ($($migGate.Reason))"
+
+        $previousSha = if ($null -ne $existingReleaseState -and ($existingReleaseState.PSObject.Properties.Name -contains 'activeSha')) {
+            [string]$existingReleaseState.activeSha
+        } else { '' }
+        $preDeployMigrationFingerprint = Get-MigrationFingerprint -SiteRoot $liveRockSitePath
+
+        if ($migGate.HasPendingMigrations) {
+            Write-DeployStep "Pending migrations or fallback gate triggered -- falling back to safe single-writer Tier 1 cutover."
+            Enable-IisArrProxyConfiguration
+
+            # Stop ALL active pools so strictly ONE w3wp.exe runs SQL/EF migrations.
+            foreach ($pToStop in @($AppPoolName, "rock-$EnvironmentName-blue", "rock-$EnvironmentName-green", $jobsPoolName)) {
+                if (Test-Path "IIS:\AppPools\$pToStop") { Stop-EnvironmentAppPool -Name $pToStop }
+            }
+
+            if ($alreadyBehindProxy) {
+                Ensure-IisLoopbackSlotSite -SlotSiteName $nextSlotSiteName -SlotPoolName $nextSlotPoolName -PhysicalPath $preparedAtomic.ReleasePath -Port $nextSlotPort
+                Ensure-IisProxyAppPool -ProxyPoolName $proxyPoolName
+                Write-BlueGreenProxyWebConfig -ProxyRoot $proxyRoot -UpstreamPort $nextSlotPort -SlotName $nextSlotName
+                Set-ItemProperty "IIS:\Sites\$SiteName" -Name physicalPath -Value $proxyRoot
+                Set-ItemProperty "IIS:\Sites\$SiteName" -Name applicationPool -Value $proxyPoolName
+                Start-WebAppPool -Name $proxyPoolName -ErrorAction Continue
+                Start-WebAppPool -Name $nextSlotPoolName -ErrorAction Continue
+                Start-Website -Name $nextSlotSiteName -ErrorAction Continue
+                Start-Website -Name $SiteName -ErrorAction Continue
+
+                Write-ReleaseState `
+                    -StatePath $atomicLayout.StatePath `
+                    -EnvironmentName $EnvironmentName `
+                    -Mode $Mode `
+                    -Strategy 'BlueGreen' `
+                    -SiteName $SiteName `
+                    -AppPoolName $configuredAppPoolName `
+                    -ActiveReleasePath $preparedAtomic.ReleasePath `
+                    -ActiveSha $Sha `
+                    -PreviousReleasePath $liveRockSitePath `
+                    -PreviousSha $previousSha `
+                    -ActiveSlot $nextSlotName `
+                    -PreviousSlot $slotPlan.PreviousSlot `
+                    -ActivePort $nextSlotPort `
+                    -PreviousPort $slotPlan.PreviousPort `
+                    -RunJobsEnabled $shouldRunJobs
+
+                if ($shouldRunJobs) {
+                    $startJobsAfterHealth = $true
+                    $deferredJobsContext = @{
+                        JobsSitePath = $jobsSiteRoot
+                        JobsSiteName = $jobsSiteName
+                        JobsPoolName = $jobsPoolName
+                        ReleasePath  = $preparedAtomic.ReleasePath
+                        SharedRoot   = $atomicLayout.SharedRoot
+                    }
+                }
+
+                $AppPoolName = $nextSlotPoolName
+                $warmSiteName = $nextSlotSiteName
+                $activeSitePathForChecks = $preparedAtomic.ReleasePath
+                $deployed = @{
+                    BackupPath                    = $liveRockSitePath
+                    ReleasePath                   = $preparedAtomic.ReleasePath
+                    StatePath                     = $atomicLayout.StatePath
+                    PreDeployMigrationFingerprint = $preDeployMigrationFingerprint
+                }
+            }
+            else {
+                # Not behind proxy yet: perform Tier 1 physicalPath swap on $SiteName directly.
+                if ($shouldRunJobs) {
+                    $fallbackWebConfig = Join-Path $preparedAtomic.ReleasePath 'web.config'
+                    if (Test-Path -LiteralPath $fallbackWebConfig) {
+                        $cfgRaw = Get-Content -Raw -LiteralPath $fallbackWebConfig
+                        $cfgRaw = Set-WebConfigAppSetting -WebConfig $cfgRaw -Key 'RunJobsInIISContext' -Value 'True'
+                        $cfgRaw | Out-File -FilePath $fallbackWebConfig -Encoding UTF8 -Force
+                        Write-DeployStep "Restored RunJobsInIISContext=True on single-writer Tier 1 fallback site."
+                    }
+                }
+                $deployed = Invoke-AtomicReleaseCutover `
+                    -EnvironmentName $EnvironmentName `
+                    -Mode $Mode `
+                    -Sha $Sha `
+                    -SiteName $SiteName `
+                    -AppPoolName $configuredAppPoolName `
+                    -ReleasePath $preparedAtomic.ReleasePath `
+                    -PreviousSitePath $liveRockSitePath `
+                    -StatePath $atomicLayout.StatePath `
+                    -ManifestPath $ManifestPath
+                $activeSitePathForChecks = $preparedAtomic.ReleasePath
+            }
+
+            $manifestTarget = @{
+                SiteName     = $DeploymentTarget.SiteName
+                AppPoolName  = $DeploymentTarget.AppPoolName
+                SitePath     = $preparedAtomic.ReleasePath
+                ManifestPath = $DeploymentTarget.ManifestPath
+            }
+            Write-DeploymentManifest -Target $manifestTarget -EnvironmentName $EnvironmentName -Mode $Mode `
+                -Sha $Sha -ArtifactGcsPath $ArtifactGcsPath -HostName $HostName -EnvironmentPath $EnvironmentPath
+        }
+        else {
+            # PATH A: Zero-Downtime Tier 2 IIS ARR Blue/Green Hot-Swap!
+            Enable-IisArrProxyConfiguration
+            Stop-EnvironmentAppPool -Name $nextSlotPoolName
+            Ensure-IisLoopbackSlotSite -SlotSiteName $nextSlotSiteName -SlotPoolName $nextSlotPoolName -PhysicalPath $preparedAtomic.ReleasePath -Port $nextSlotPort
+            Start-WebAppPool -Name $nextSlotPoolName -ErrorAction Continue
+            Start-Website -Name $nextSlotSiteName -ErrorAction Continue
+
+            $warmedOk = Invoke-BlueGreenSlotWarmup `
+                -Port $nextSlotPort `
+                -HostName $HostName `
+                -SlotPoolName $nextSlotPoolName `
+                -TimeoutSeconds $HealthCheckTimeoutSeconds
+
+            if (-not $warmedOk) {
+                Stop-EnvironmentAppPool -Name $nextSlotPoolName
+                $diagnosticsUri = $null
+                try { $diagnosticsUri = Save-UnhealthyDiagnostics -SiteRoot $preparedAtomic.ReleasePath -Url "http://127.0.0.1:$nextSlotPort/" }
+                catch { Write-Warning "Could not collect standby diagnostics: $($_.Exception.Message)" }
+                $diagnosticsHint = if ($diagnosticsUri) { " Diagnostics: gsutil cat $diagnosticsUri" } else { '' }
+                throw "Standby Blue/Green slot '$nextSlotName' (127.0.0.1:$nextSlotPort) failed warmup; live traffic was NOT flipped (0s downtime).$diagnosticsHint"
+            }
+
+            # Gate 2: Stop dedicated jobs slot before cutover so two pools NEVER run RockJobs concurrently.
+            if (Test-Path "IIS:\AppPools\$jobsPoolName") {
+                Stop-EnvironmentAppPool -Name $jobsPoolName
+            }
+
+            Ensure-IisProxyAppPool -ProxyPoolName $proxyPoolName
+            $flipSw = [System.Diagnostics.Stopwatch]::StartNew()
+            Write-BlueGreenProxyWebConfig -ProxyRoot $proxyRoot -UpstreamPort $nextSlotPort -SlotName $nextSlotName
+            if (-not $alreadyBehindProxy) {
+                Set-ItemProperty "IIS:\Sites\$SiteName" -Name physicalPath -Value $proxyRoot
+                Set-ItemProperty "IIS:\Sites\$SiteName" -Name applicationPool -Value $proxyPoolName
+                Start-WebAppPool -Name $proxyPoolName -ErrorAction Continue
+                Start-Website -Name $SiteName -ErrorAction Continue
+                $oldPoolToDrain = $AppPoolName
+            }
+            else {
+                if ((Get-WebAppPoolState -Name $proxyPoolName).Value -ne 'Started') {
+                    Start-WebAppPool -Name $proxyPoolName -ErrorAction Continue
+                }
+                if (-not [string]::IsNullOrWhiteSpace($slotPlan.PreviousSlot)) {
+                    $oldPoolToDrain = "rock-$EnvironmentName-$($slotPlan.PreviousSlot)"
+                }
+            }
+            $flipSw.Stop()
+            Write-DeployStep "HOT-SWAPPED live traffic on '$SiteName' to pre-warmed slot '$nextSlotName' (127.0.0.1:$nextSlotPort) in $([math]::Round($flipSw.Elapsed.TotalMilliseconds, 1)) ms."
+
+            Write-ReleaseState `
+                -StatePath $atomicLayout.StatePath `
+                -EnvironmentName $EnvironmentName `
+                -Mode $Mode `
+                -Strategy 'BlueGreen' `
+                -SiteName $SiteName `
+                -AppPoolName $configuredAppPoolName `
+                -ActiveReleasePath $preparedAtomic.ReleasePath `
+                -ActiveSha $Sha `
+                -PreviousReleasePath $liveRockSitePath `
+                -PreviousSha $previousSha `
+                -ActiveSlot $nextSlotName `
+                -PreviousSlot $slotPlan.PreviousSlot `
+                -ActivePort $nextSlotPort `
+                -PreviousPort $slotPlan.PreviousPort `
+                -RunJobsEnabled $shouldRunJobs
+
+            $manifestTarget = @{
+                SiteName     = $DeploymentTarget.SiteName
+                AppPoolName  = $proxyPoolName
+                SitePath     = $preparedAtomic.ReleasePath
+                ManifestPath = $DeploymentTarget.ManifestPath
+            }
+            Write-DeploymentManifest -Target $manifestTarget -EnvironmentName $EnvironmentName -Mode $Mode `
+                -Sha $Sha -ArtifactGcsPath $ArtifactGcsPath -HostName $HostName -EnvironmentPath $EnvironmentPath
+
+            # Start dedicated single-instance jobs slot ONLY if this environment runs RockJobs.
+            if ($shouldRunJobs) {
+                Sync-JobsSlotDirectory -JobsSitePath $jobsSiteRoot -ReleasePath $preparedAtomic.ReleasePath -SharedRoot $atomicLayout.SharedRoot -JobsPoolName $jobsPoolName
+                Ensure-IisLoopbackSlotSite -SlotSiteName $jobsSiteName -SlotPoolName $jobsPoolName -PhysicalPath $jobsSiteRoot -Port 18099
+                Start-WebAppPool -Name $jobsPoolName -ErrorAction Continue
+                Start-Website -Name $jobsSiteName -ErrorAction Continue
+                Write-DeployStep "Started isolated single-instance jobs slot '$jobsSiteName' (127.0.0.1:18099, RunJobsInIISContext=True)."
+            }
+            else {
+                Write-DeployStep "RunJobsInIISContext is False for $EnvironmentName; keeping '$jobsSiteName' stopped."
+            }
+
+            $AppPoolName = $nextSlotPoolName
+            $warmSiteName = $nextSlotSiteName
+            $activeSitePathForChecks = $preparedAtomic.ReleasePath
+            $blueGreenHotSwapped = $true
+            $deployed = @{
+                BackupPath                    = $liveRockSitePath
+                ReleasePath                   = $preparedAtomic.ReleasePath
+                StatePath                     = $atomicLayout.StatePath
+                PreDeployMigrationFingerprint = $preDeployMigrationFingerprint
+            }
+        }
+    }
+    elseif ($effectiveStrategy -eq 'AtomicRelease') {
         $currentPhysicalPath = Get-IisSitePhysicalPath -SiteName $SiteName -FallbackPath $SitePath
         $preparedAtomic = Invoke-AtomicReleasePrepare `
             -Mode $Mode `
@@ -4155,12 +5256,14 @@ try {
             -Sha $Sha -ArtifactGcsPath $ArtifactGcsPath -HostName $HostName -EnvironmentPath $EnvironmentPath
     }
 
-    Write-DeployStep "Holding $AppPoolName resident: no idle timeout, AlwaysRunning, 5 minute startup limit, recycle at 04:00. Preloading site $SiteName."
-    Set-WarmSiteSettings -AppPoolName $AppPoolName -SiteName $SiteName
+    Write-DeployStep "Holding $AppPoolName resident: no idle timeout, AlwaysRunning, 5 minute startup limit, recycle at 04:00. Preloading site $warmSiteName."
+    Set-WarmSiteSettings -AppPoolName $AppPoolName -SiteName $warmSiteName
 
-    Write-DeployStep "Starting app pool $AppPoolName and site $SiteName."
-    if (Test-Path "IIS:\AppPools\$AppPoolName") { Start-WebAppPool -Name $AppPoolName -ErrorAction Continue }
-    if (Test-Path "IIS:\Sites\$SiteName") { Start-Website -Name $SiteName -ErrorAction Continue }
+    if (-not $blueGreenHotSwapped) {
+        Write-DeployStep "Starting app pool $AppPoolName and site $warmSiteName."
+        if (Test-Path "IIS:\AppPools\$AppPoolName") { Start-WebAppPool -Name $AppPoolName -ErrorAction Continue }
+        if (Test-Path "IIS:\Sites\$warmSiteName") { Start-Website -Name $warmSiteName -ErrorAction Continue }
+    }
 
     Write-DeployStep "Deployed $EnvironmentName ($Sha) to https://$HostName"
 
@@ -4191,12 +5294,30 @@ try {
         catch { Write-Warning "Could not collect smoke-check diagnostics: $($_.Exception.Message)" }
     }
 
-    if ($effectiveStrategy -eq 'AtomicRelease' -and $null -ne $atomicLayout -and $null -ne $preparedAtomic) {
+    if ($startJobsAfterHealth -and $null -ne $deferredJobsContext) {
+        Sync-JobsSlotDirectory -JobsSitePath $deferredJobsContext.JobsSitePath -ReleasePath $deferredJobsContext.ReleasePath -SharedRoot $deferredJobsContext.SharedRoot -JobsPoolName $deferredJobsContext.JobsPoolName
+        Ensure-IisLoopbackSlotSite -SlotSiteName $deferredJobsContext.JobsSiteName -SlotPoolName $deferredJobsContext.JobsPoolName -PhysicalPath $deferredJobsContext.JobsSitePath -Port 18099
+        Start-WebAppPool -Name $deferredJobsContext.JobsPoolName -ErrorAction Continue
+        Start-Website -Name $deferredJobsContext.JobsSiteName -ErrorAction Continue
+        Write-DeployStep "Started isolated single-instance jobs slot '$($deferredJobsContext.JobsSiteName)' after single-writer migrations completed."
+    }
+
+    if ($blueGreenHotSwapped -and -not [string]::IsNullOrWhiteSpace($oldPoolToDrain) -and $oldPoolToDrain -ne $AppPoolName) {
+        Write-DeployStep "Draining in-flight connections on previous pool '$oldPoolToDrain' for 15s before stopping it."
+        Start-Sleep -Seconds 15
+        Stop-EnvironmentAppPool -Name $oldPoolToDrain
+        Write-DeployStep "Stopped drained previous pool '$oldPoolToDrain'."
+    }
+
+    if (($effectiveStrategy -eq 'AtomicRelease' -or $effectiveStrategy -eq 'BlueGreen') -and $null -ne $atomicLayout -and $null -ne $preparedAtomic) {
         $protectedPaths = @($preparedAtomic.ReleasePath, $deployed.BackupPath)
         Remove-OldReleases -ReleasesRoot $atomicLayout.ReleasesRoot -KeepCount $KeepReleases -ProtectedPaths $protectedPaths | Out-Null
     }
 
-    if ($effectiveStrategy -eq 'AtomicRelease' -and ![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
+    if ($blueGreenHotSwapped) {
+        Write-DeployStep "Done. Zero-downtime Blue/Green hot-swap active; instant rollback to $($deployed.BackupPath) via rollback-environment."
+    }
+    elseif ($effectiveStrategy -eq 'AtomicRelease' -and ![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
         Write-DeployStep "Done. Instant rollback to $($deployed.BackupPath) via rollback-environment (or: Set-ItemProperty 'IIS:\Sites\$SiteName' -Name physicalPath -Value '$($deployed.BackupPath)')."
     }
     elseif (![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
