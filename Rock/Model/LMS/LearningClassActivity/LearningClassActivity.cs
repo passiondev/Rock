@@ -62,6 +62,7 @@ namespace Rock.Model
         /// <summary>
         /// Gets or sets the name of the activity.
         /// </summary>
+        [NotMapped]
         [LavaVisible]
         public string Name => LearningActivity?.Name;
 
