@@ -4258,8 +4258,9 @@ function Get-AssemblyMigrationMetadata {
     param([Parameter(Mandatory = $true)][string]$BinDirectory)
 
     $inspector = @'
-param([string]$BinDir)
+param([string]$BinDir, [string]$OutFile)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $resolveHandler = [System.ResolveEventHandler]{
     param($sender, $eventArgs)
     try {
@@ -4271,16 +4272,17 @@ $resolveHandler = [System.ResolveEventHandler]{
 }
 [System.AppDomain]::CurrentDomain.add_AssemblyResolve($resolveHandler)
 
-$efIds = New-Object System.Collections.Generic.List[string]
+$lines = New-Object System.Collections.Generic.List[string]
+$efSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 $migrationsDll = Join-Path $BinDir 'Rock.Migrations.dll'
 if (Test-Path -LiteralPath $migrationsDll) {
     $migAsm = [System.Reflection.Assembly]::LoadFrom($migrationsDll)
     foreach ($resName in $migAsm.GetManifestResourceNames()) {
         if ($resName -match '(\d{15}_[^.]+)\.resources$') {
-            if (-not $efIds.Contains($Matches[1])) { $efIds.Add($Matches[1]) }
+            if ($efSeen.Add($Matches[1])) { $lines.Add('EF|' + $Matches[1]) }
         }
     }
-    if ($efIds.Count -eq 0) {
+    if ($efSeen.Count -eq 0) {
         $types = try { $migAsm.GetTypes() } catch [System.Reflection.ReflectionTypeLoadException] { $_.Exception.Types | Where-Object { $_ -ne $null } }
         foreach ($t in $types) {
             if ($t.IsAbstract -or -not $t.IsClass) { continue }
@@ -4289,14 +4291,14 @@ if (Test-Path -LiteralPath $migrationsDll) {
                 try {
                     $inst = [System.Activator]::CreateInstance($t)
                     $id = $metaIface.GetProperty('Id').GetValue($inst, $null)
-                    if (-not [string]::IsNullOrWhiteSpace([string]$id)) { $efIds.Add([string]$id) }
+                    if (-not [string]::IsNullOrWhiteSpace([string]$id) -and $efSeen.Add([string]$id)) { $lines.Add('EF|' + [string]$id) }
                 } catch { }
             }
         }
     }
 }
 
-$pluginKeys = New-Object System.Collections.Generic.List[string]
+$pluginSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 $rockDll = Join-Path $BinDir 'Rock.dll'
 if (Test-Path -LiteralPath $rockDll) {
     $rockAsm = [System.Reflection.Assembly]::LoadFrom($rockDll)
@@ -4338,7 +4340,7 @@ if (Test-Path -LiteralPath $rockDll) {
                         }
                         $num = [int]$a.Number
                         $key = "{0}:{1}" -f $asmShort, $num
-                        if (-not $pluginKeys.Contains($key)) { $pluginKeys.Add($key) }
+                        if ($pluginSeen.Add($key)) { $lines.Add('PLUGIN|' + $key) }
                     }
                 }
             } catch { }
@@ -4346,28 +4348,50 @@ if (Test-Path -LiteralPath $rockDll) {
     }
 }
 
-[ordered]@{ efIds = @($efIds); pluginKeys = @($pluginKeys) } | ConvertTo-Json -Compress -Depth 4
+[System.IO.File]::WriteAllLines($OutFile, $lines, [System.Text.UTF8Encoding]::new($false))
 '@
-    $tempScript = Join-Path $env:TEMP ("rock-mig-inspect-" + [guid]::NewGuid().ToString('n').Substring(0, 8) + '.ps1')
+    $token = [guid]::NewGuid().ToString('n').Substring(0, 8)
+    $tempScript = Join-Path $env:TEMP ("rock-mig-inspect-$token.ps1")
+    $tempOut = Join-Path $env:TEMP ("rock-mig-inspect-$token.txt")
     try {
         [System.IO.File]::WriteAllText($tempScript, $inspector, [System.Text.UTF8Encoding]::new($false))
         $exe = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'powershell.exe' } else { 'pwsh' }
-        $rawOut = & $exe -NoProfile -ExecutionPolicy Bypass -File $tempScript -BinDir $BinDirectory 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            throw "Migration assembly inspector exited with code ${LASTEXITCODE}: $($rawOut -join ' ')"
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $exe
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tempScript`" -BinDir `"$BinDirectory`" -OutFile `"$tempOut`""
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $stdOutTask = $proc.StandardOutput.ReadToEndAsync()
+        $stdErrTask = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit(120000)) {
+            try { $proc.Kill() } catch { }
+            throw "Migration assembly inspector timed out after 120s."
         }
-        $jsonLine = @($rawOut | ForEach-Object { [string]$_ } | Where-Object { $_.TrimStart().StartsWith('{') }) | Select-Object -Last 1
-        if ([string]::IsNullOrWhiteSpace($jsonLine)) {
-            throw "Migration assembly inspector returned no JSON."
+        $stdOut = $stdOutTask.GetAwaiter().GetResult()
+        $stdErr = $stdErrTask.GetAwaiter().GetResult()
+        if ($proc.ExitCode -ne 0) {
+            throw "Migration assembly inspector exited with code $($proc.ExitCode): $stdErr $stdOut"
         }
-        $parsed = $jsonLine | ConvertFrom-Json
+        if (-not (Test-Path -LiteralPath $tempOut -PathType Leaf)) {
+            throw "Migration assembly inspector produced no output file. stderr=$stdErr"
+        }
+        $efList = New-Object System.Collections.Generic.List[string]
+        $pluginList = New-Object System.Collections.Generic.List[string]
+        foreach ($line in [System.IO.File]::ReadAllLines($tempOut)) {
+            if ($line.StartsWith('EF|')) { $efList.Add($line.Substring(3)) }
+            elseif ($line.StartsWith('PLUGIN|')) { $pluginList.Add($line.Substring(7)) }
+        }
         return @{
-            EfIds      = @($parsed.efIds)
-            PluginKeys = @($parsed.pluginKeys)
+            EfIds      = @($efList)
+            PluginKeys = @($pluginList)
         }
     }
     finally {
         Remove-Item -LiteralPath $tempScript -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $tempOut -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -4486,9 +4510,15 @@ function Test-PendingRockMigrations {
             -ForceFallback $false)
     }
     catch {
+        $errDetail = if ($null -ne $_.Exception -and -not [string]::IsNullOrWhiteSpace($_.Exception.Message)) {
+            $_.Exception.Message
+        }
+        else {
+            "$_ ($($_.ScriptStackTrace -replace '\r?\n', ' | '))"
+        }
         return @{
             HasPendingMigrations    = $true
-            Reason                  = "Migration gate failed closed: $($_.Exception.Message)"
+            Reason                  = "Migration gate failed closed: $errDetail"
             PendingEfMigrations     = @()
             PendingPluginMigrations = @()
             ActiveMinor             = $activeMinor
@@ -5317,7 +5347,7 @@ try {
     if ($blueGreenHotSwapped) {
         Write-DeployStep "Done. Zero-downtime Blue/Green hot-swap active; instant rollback to $($deployed.BackupPath) via rollback-environment."
     }
-    elseif ($effectiveStrategy -eq 'AtomicRelease' -and ![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
+    elseif (($effectiveStrategy -eq 'AtomicRelease' -or $effectiveStrategy -eq 'BlueGreen') -and ![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
         Write-DeployStep "Done. Instant rollback to $($deployed.BackupPath) via rollback-environment (or: Set-ItemProperty 'IIS:\Sites\$SiteName' -Name physicalPath -Value '$($deployed.BackupPath)')."
     }
     elseif (![string]::IsNullOrWhiteSpace($deployed.BackupPath)) {
