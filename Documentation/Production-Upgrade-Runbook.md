@@ -474,7 +474,7 @@ Each step says what proves it worked. A step with no evidence behind it has not 
    timed out, attempt 3 passed -- 2m26s and 2m34s after the app pool started, on a site with no
    migrations left to run. Two timeouts before a pass is the pattern, not a warning sign.
    Production is larger and will be running migrations, so expect more attempts and a longer
-   wait. The probe has a 900 second window and recycles the app pool after 240 seconds of
+   wait. The probe has a 900 second window and recycles the app pool after 480 seconds of
    failures, because a faulted app domain caches its own startup exception and can never
    recover by retrying alone. Only the window expiring is a failure.
 

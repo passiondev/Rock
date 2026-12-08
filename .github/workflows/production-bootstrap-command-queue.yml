@@ -264,6 +264,53 @@ jobs:
             Copy-GcsObjectToFile -ObjectName "$prefix`$script" -DestinationPath "C:\RockDeploy\`$script"
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\RockDeploy\Install-PrEnvironmentCommandQueueTask.ps1 -BucketName '$bucketName' -DeployRoot 'C:\RockDeploy' -QueueName '$queueName' -BootstrapPrefix '$prefix'
+          # Best-effort 7-Zip install so Expand-ArtifactArchive extracts 5,169-file
+          # RockWeb zips in ~4s instead of ~92s via Expand-Archive.
+          if (!(Test-Path 'C:\Program Files\7-Zip\7z.exe')) {
+            try {
+              `$ProgressPreference = 'SilentlyContinue'
+              [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+              `$sevenZipMsi = Join-Path `$env:TEMP '7z2409-x64.msi'
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ip7z/7zip/releases/download/24.09/7z2409-x64.msi' -OutFile `$sevenZipMsi
+              Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', `$sevenZipMsi, '/qn', '/norestart') -Wait | Out-Null
+              Remove-Item -LiteralPath `$sevenZipMsi -Force -ErrorAction SilentlyContinue
+            }
+            catch {
+              Write-Host "Optional 7-Zip install skipped (`$(`$_.Exception.Message))."
+            }
+          }
+          # Best-effort IIS URL Rewrite 2.1 + ARR 3.0 install for Tier 2 Blue/Green hot-swap.
+          try {
+            `$ProgressPreference = 'SilentlyContinue'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            if (!(Test-Path 'C:\Windows\System32\inetsrv\rewrite.dll')) {
+              `$rewriteMsi = Join-Path `$env:TEMP 'rewrite_amd64_en-US.msi'
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://download.microsoft.com/download/1/2/8/128E2E22-C1B9-44A4-BE2A-5859ED1D4592/rewrite_amd64_en-US.msi' -OutFile `$rewriteMsi
+              Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', `$rewriteMsi, '/qn', '/norestart') -Wait | Out-Null
+              Remove-Item -LiteralPath `$rewriteMsi -Force -ErrorAction SilentlyContinue
+            }
+            if (!(Test-Path 'C:\Windows\System32\inetsrv\requestRouter.dll') -and !(Test-Path 'C:\Program Files\IIS\Application Request Routing\requestRouter.dll')) {
+              `$arrMsi = Join-Path `$env:TEMP 'requestRouter_amd64.msi'
+              Invoke-WebRequest -UseBasicParsing -Uri 'https://download.microsoft.com/download/E/9/8/E9849D6A-020E-47E4-9FD0-A023E99B54EB/requestRouter_amd64.msi' -OutFile `$arrMsi
+              Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', `$arrMsi, '/qn', '/norestart') -Wait | Out-Null
+              Remove-Item -LiteralPath `$arrMsi -Force -ErrorAction SilentlyContinue
+            }
+            Import-Module WebAdministration -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'enabled' -Value `$true -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value `$true -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value `$false -ErrorAction SilentlyContinue
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'timeout' -Value '00:05:00' -ErrorAction SilentlyContinue
+            foreach (`$sv in @('HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_PORT', 'HTTP_X_ROCK_PROXY', 'HTTP_X_FORWARDED_FOR')) {
+              `$existingSv = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -ErrorAction SilentlyContinue |
+                ForEach-Object { `$_.Collection } | Where-Object { `$_.name -eq `$sv }
+              if (-not `$existingSv) {
+                Add-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -Value @{ name = `$sv } -ErrorAction SilentlyContinue
+              }
+            }
+          }
+          catch {
+            Write-Host "Optional IIS URL Rewrite/ARR install skipped (`$(`$_.Exception.Message))."
+          }
           # Not running the agent inline, for the reason written out in the staging
           # bootstrap: a second agent is what once re-ran a working deploy and
           # reported it as a lock timeout. The agent now claims each command, so a

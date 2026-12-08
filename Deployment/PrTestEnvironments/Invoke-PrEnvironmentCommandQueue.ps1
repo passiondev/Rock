@@ -997,9 +997,13 @@ function Get-CommandContract {
                 # full disk on the morning of a cutover is what the escape hatch is
                 # for, and that operator is writing the queued document by hand.
                 backupRoot        = 'BackupRoot'
+                deployStrategy    = 'DeployStrategy'
             }
             # InPlace deploys are a dry run unless the command explicitly opts in.
-            Flag           = [ordered]@{ apply = 'Apply' }
+            Flag           = [ordered]@{
+                apply              = 'Apply'
+                forceTier1Fallback = 'ForceTier1Fallback'
+            }
             # Only this command writes a timeline. It is the one that takes the site
             # offline, and the only one whose log going quiet costs an operator the
             # window they need.
@@ -1017,8 +1021,27 @@ function Get-CommandContract {
                 'CertificateThumbprint',
                 'SharedAssetSourcePath',
                 'SharedAssetDirectories',
-                'HealthCheckTimeoutSeconds'
+                'HealthCheckTimeoutSeconds',
+                'KeepReleases'
             )
+        }
+
+        # Instant release-slot rollback (Tier 1 physicalPath flip or Tier 2 ARR flip).
+        'rollback-environment' = @{
+            Script         = 'Rollback-RockEnvironment.ps1'
+            TimeoutSeconds = 900
+            Required       = [ordered]@{
+                environmentName = 'EnvironmentName'
+                hostName        = 'HostName'
+            }
+            Optional       = [ordered]@{
+                mode            = 'Mode'
+                targetRelease   = 'TargetRelease'
+                environmentRoot = 'EnvironmentRoot'
+                backupRoot      = 'BackupRoot'
+            }
+            Runtime        = [ordered]@{ StepLogPath = 'StepLogPath' }
+            Unreachable    = @('HealthCheckTimeoutSeconds')
         }
 
         # Both take EnvironmentRoot and neither offers it. A stop or a destroy
@@ -1431,6 +1454,10 @@ function Invoke-CommandJob {
 
         Set-StrictMode -Version Latest
         $ErrorActionPreference = "Stop"
+        # Suppress Write-Progress CLIXML records inside background jobs. Draining
+        # thousands of ProgressRecord objects from Invoke-WebRequest / Expand-Archive
+        # via Receive-Job *>&1 caused a 521-second post-Done hang on connect-srv-prod.
+        $ProgressPreference = "SilentlyContinue"
 
         & (Join-Path $DeployRoot $ScriptName) @Arguments
 
@@ -1440,6 +1467,14 @@ function Invoke-CommandJob {
     $job = Start-Job -ScriptBlock $jobScript -ArgumentList $DeployRoot, $ScriptName, $Arguments
     try {
         $finished = Wait-Job -Job $job -Timeout $TimeoutSeconds
+
+        # Belt-and-braces: discard any progress stream records emitted by child
+        # modules before draining output so Receive-Job never stalls on CLIXML.
+        foreach ($childJob in @($job.ChildJobs)) {
+            if ($null -ne $childJob -and $null -ne $childJob.Progress) {
+                try { $childJob.Progress.Clear() } catch { }
+            }
+        }
 
         # Surface the command's output into the scheduled-task log regardless of
         # outcome, and keep a copy to upload so the workflow can print it too.

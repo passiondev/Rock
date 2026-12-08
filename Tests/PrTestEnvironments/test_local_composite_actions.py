@@ -59,6 +59,7 @@ QUEUE_PRODUCERS = [
     "db-find-legacy-text-columns.yml",
     "db-set-theme-customization.yml",
     "env-deploy-command.yml",
+    "env-rollback-command.yml",
     "pr-test-deploy.yml",
     "pr-test-destroy-all.yml",
     "pr-test-lifecycle.yml",

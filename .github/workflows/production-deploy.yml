@@ -56,6 +56,26 @@ name: Deploy Production
         required: false
         default: true
         type: boolean
+      deploy_strategy:
+        description: >-
+          Deployment strategy: BlueGreen (zero-downtime IIS ARR 18080/18081 hot-swap with
+          automated SQL/EF migration fallback), AtomicRelease (Tier 1 instant path swap),
+          or Standard (legacy in-place robocopy overlay). Automatically falls back to
+          AtomicRelease if IIS ARR is not installed yet.
+        required: false
+        default: BlueGreen
+        type: choice
+        options:
+          - BlueGreen
+          - AtomicRelease
+          - Standard
+      force_tier1_fallback:
+        description: >-
+          Force single-writer Tier 1 fallback even when BlueGreen migration gate sees no
+          pending SQL/EF migrations.
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   # Never two production deploys at once, and never cancel one midway -- a
@@ -409,4 +429,6 @@ jobs:
       apply: ${{ inputs.apply }}
       # Production keeps the connection string that is already on the box.
       write_connection_string: false
+      deploy_strategy: ${{ inputs.deploy_strategy }}
+      force_tier1_fallback: ${{ inputs.force_tier1_fallback }}
     secrets: inherit

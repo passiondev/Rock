@@ -24,7 +24,7 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot 'ScriptFunctions.psm1') -Force
 
     $script:ActionScript = Get-RepositoryPath '.github/actions/report-script-drift/Get-ScriptDrift.ps1'
-    . (Import-ScriptFunction -Path $script:ActionScript -Name 'Get-NormalizedHash', 'Get-ScriptDriftReport', 'Get-DriftReportMessage')
+    . (Import-ScriptFunction -Path $script:ActionScript -Name 'Resolve-DriftBootstrapPrefix', 'Get-NormalizedHash', 'Get-ScriptDriftReport', 'Get-DriftReportMessage')
 }
 
 Describe 'Get-NormalizedHash' {
@@ -187,5 +187,30 @@ Describe 'Get-DriftReportMessage' {
         ($message.Console -join "`n") | Should -BeLike "*differs from the published copy: $drifted*"
         ($message.Console -join "`n") | Should -BeLike "*never published: $missing*"
         $message.Warning | Should -BeLike "*$drifted, $missing*"
+    }
+
+    It 'scopes warnings to Production Bootstrap Command Queue when checking bootstrap/prod/' {
+        $message = Get-DriftReportMessage `
+            -Report ([ordered]@{ Checked = 17; Drifted = @('Deploy-RockEnvironment.ps1'); Missing = @() }) `
+            -BootstrapPrefix 'pr-environments/bootstrap/prod/'
+
+        $message.SummaryRow | Should -BeLike '*pr-environments/bootstrap/prod/*'
+        $message.Warning | Should -BeLike '*pr-environments/bootstrap/prod/*'
+        $message.Warning | Should -BeLike '*Production Bootstrap Command Queue*'
+    }
+}
+
+Describe 'Resolve-DriftBootstrapPrefix' {
+    It 'defaults to bootstrap/latest/ when omitted or blank' {
+        Resolve-DriftBootstrapPrefix | Should -Be 'pr-environments/bootstrap/latest/'
+        Resolve-DriftBootstrapPrefix -BootstrapPrefix '   ' | Should -Be 'pr-environments/bootstrap/latest/'
+    }
+
+    It 'normalizes missing trailing slash on bootstrap/prod' {
+        Resolve-DriftBootstrapPrefix -BootstrapPrefix 'pr-environments/bootstrap/prod' | Should -Be 'pr-environments/bootstrap/prod/'
+    }
+
+    It 'rejects prefixes outside pr-environments/' {
+        { Resolve-DriftBootstrapPrefix -BootstrapPrefix 'other/prefix/' } | Should -Throw '*pr-environments/*'
     }
 }
