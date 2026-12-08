@@ -30,37 +30,161 @@ namespace Rock.Model
     public partial class LearningProgramService
     {
         /// <summary>
-        /// Deletes the <see cref="LearningProgram"/> for the specified <paramref name="programId"/>.
-        /// Includes deleting related data like <see cref="LearningClassActivity"/>,
-        /// <see cref="LearningClassAnnouncement"/>, <see cref="LearningClassContentPage"/>
-        /// and <see cref="LearningParticipant"/> records.
+        /// Determines whether the specified <see cref="LearningProgram"/> can be deleted.
+        /// Performs additional checks that are missing from the
+        /// auto-generated <see cref="CanDelete(LearningProgram, out string)"/>.
+        /// </summary>
+        /// <param name="item">The <see cref="LearningProgram"/> to evaluate.</param>
+        /// <param name="errorMessage">The error message explaining why the program cannot be deleted.</param>
+        /// <param name="includeSecondLvl">If set to <c>true</c>, verifies that no courses in other learning programs require a course in this program.</param>
+        /// <returns>
+        ///   <c>true</c> if this instance can delete the specified item; otherwise, <c>false</c>.
+        /// </returns>
+        public bool CanDelete( LearningProgram item, out string errorMessage, bool includeSecondLvl )
+        {
+            errorMessage = string.Empty;
+
+            if ( item == null )
+            {
+                return true;
+            }
+
+            if ( !CanDelete( item, out errorMessage ) )
+            {
+                return false;
+            }
+
+            if ( includeSecondLvl )
+            {
+                var rockContext = ( RockContext ) Context;
+                var courseService = new LearningCourseService( rockContext );
+                var programCourseIds = courseService
+                    .Queryable()
+                    .Where( c => c.LearningProgramId == item.Id )
+                    .Select( c => c.Id )
+                    .ToList();
+
+                if ( programCourseIds.Any() )
+                {
+                    var dependentCourseIds = new LearningCourseRequirementService( rockContext )
+                        .Queryable()
+                        .Where( r => programCourseIds.Contains( r.RequiredLearningCourseId )
+                            && !programCourseIds.Contains( r.LearningCourseId ) )
+                        .Select( r => r.LearningCourseId )
+                        .Distinct()
+                        .ToList();
+
+                    if ( dependentCourseIds.Any() )
+                    {
+                        var dependentCourseNames = courseService
+                            .Queryable()
+                            .Where( c => dependentCourseIds.Contains( c.Id ) )
+                            .Select( c => c.Name )
+                            .Where( n => n != null && n != string.Empty )
+                            .Distinct()
+                            .OrderBy( n => n )
+                            .ToList();
+
+                        if ( dependentCourseNames.Any() )
+                        {
+                            errorMessage = string.Format(
+                                "This {0} contains a {1} that is required by {2}: {3}.",
+                                LearningProgram.FriendlyTypeName,
+                                LearningCourse.FriendlyTypeName,
+                                "course".PluralizeIf( dependentCourseNames.Count != 1 ),
+                                dependentCourseNames.JoinStringsWithCommaAnd() );
+                        }
+                        else
+                        {
+                            errorMessage = string.Format(
+                                "This {0} contains a {1} that is required by another {1}.",
+                                LearningProgram.FriendlyTypeName,
+                                LearningCourse.FriendlyTypeName );
+                        }
+
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Deletes the <see cref="LearningProgram"/> for the specified <paramref name="programId"/>
+        /// and commits the changes within a single transaction.
+        /// Includes deleting related data like <see cref="LearningCourseRequirement"/>,
+        /// <see cref="LearningClassActivity"/>, <see cref="LearningClassAnnouncement"/>,
+        /// <see cref="LearningClassContentPage"/> and <see cref="LearningParticipant"/> records.
         /// </summary>
         /// <param name="programId">The identifier of the <see cref="LearningProgram"/> to delete.</param>
         public void Delete( int programId )
         {
             var rockContext = ( RockContext ) Context;
+            var program = Queryable().FirstOrDefault( p => p.Id == programId );
+
+            if ( program == null )
+            {
+                return;
+            }
+
+            if ( !CanDelete( program, out var errorMessage, includeSecondLvl: true ) )
+            {
+                throw new InvalidOperationException( errorMessage );
+            }
+
             rockContext.WrapTransaction( () =>
             {
-                var learningClassService = new LearningClassService( rockContext );
-                var classes = learningClassService
+                var courseIds = new LearningCourseService( rockContext )
                     .Queryable()
-                    .Include( c => c.LearningClassActivities )
-                    .Include( c => c.LearningParticipants )
-                    .Include( c => c.ContentPages )
-                    .Include( c => c.Announcements )
-                    .Include( c => c.LearningCourse )
-                    .Include( c => c.LearningCourse.LearningCourseRequirements )
-                    .Where( c => c.LearningCourse.LearningProgramId == programId );
+                    .Where( c => c.LearningProgramId == programId )
+                    .Select( c => c.Id )
+                    .ToList();
 
-                learningClassService.DeleteRange( classes );
+                if ( courseIds.Any() )
+                {
+                    // Delete course requirements owned by courses in this program before deleting
+                    // classes or the program. Both FKs on LearningCourseRequirement are required
+                    // and non-cascading. Cross-program dependents are blocked by CanDelete above.
+                    var requirementService = new LearningCourseRequirementService( rockContext );
+                    var requirements = requirementService
+                        .Queryable()
+                        .Where( r => courseIds.Contains( r.LearningCourseId ) )
+                        .ToList();
 
-                var program = Queryable()
+                    if ( requirements.Any() )
+                    {
+                        requirementService.DeleteRange( requirements );
+                        rockContext.SaveChanges();
+                    }
+
+                    var learningClassService = new LearningClassService( rockContext );
+                    var classes = learningClassService
+                        .Queryable()
+                        .Include( c => c.LearningClassActivities )
+                        .Include( c => c.LearningParticipants )
+                        .Include( c => c.ContentPages )
+                        .Include( c => c.Announcements )
+                        .Where( c => courseIds.Contains( c.LearningCourseId ) )
+                        .ToList();
+
+                    if ( classes.Any() )
+                    {
+                        learningClassService.DeleteRange( classes );
+                    }
+                }
+
+                program = Queryable()
                     .Include( p => p.LearningCourses )
                     .Include( p => p.LearningSemesters )
                     .Include( p => p.LearningProgramCompletions )
                     .FirstOrDefault( p => p.Id == programId );
 
-                base.Delete( program );
+                if ( program != null )
+                {
+                    base.Delete( program );
+                    rockContext.SaveChanges();
+                }
             } );
         }
 
