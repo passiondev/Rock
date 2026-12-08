@@ -4257,108 +4257,286 @@ function Get-AssemblyMigrationMetadata {
     [OutputType([hashtable])]
     param([Parameter(Mandatory = $true)][string]$BinDirectory)
 
-    $inspector = @'
-param([string]$BinDir, [string]$OutFile)
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-$resolveHandler = [System.ResolveEventHandler]{
-    param($sender, $eventArgs)
-    try {
-        $asmName = (New-Object System.Reflection.AssemblyName($eventArgs.Name)).Name
-        $candidate = Join-Path $BinDir ($asmName + '.dll')
-        if (Test-Path -LiteralPath $candidate) { return [System.Reflection.Assembly]::LoadFrom($candidate) }
-    } catch { }
-    return $null
-}
-[System.AppDomain]::CurrentDomain.add_AssemblyResolve($resolveHandler)
+    $inspectorCSharp = @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
 
-$lines = New-Object System.Collections.Generic.List[string]
-$efSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-$migrationsDll = Join-Path $BinDir 'Rock.Migrations.dll'
-if (Test-Path -LiteralPath $migrationsDll) {
-    $migAsm = [System.Reflection.Assembly]::LoadFrom($migrationsDll)
-    foreach ($resName in $migAsm.GetManifestResourceNames()) {
-        if ($resName -match '(\d{15}_[^.]+)\.resources$') {
-            if ($efSeen.Add($Matches[1])) { $lines.Add('EF|' + $Matches[1]) }
-        }
-    }
-    if ($efSeen.Count -eq 0) {
-        $types = try { $migAsm.GetTypes() } catch [System.Reflection.ReflectionTypeLoadException] { $_.Exception.Types | Where-Object { $_ -ne $null } }
-        foreach ($t in $types) {
-            if ($t.IsAbstract -or -not $t.IsClass) { continue }
-            $metaIface = $t.GetInterface('System.Data.Entity.Migrations.Infrastructure.IMigrationMetadata')
-            if ($null -ne $metaIface) {
-                try {
-                    $inst = [System.Activator]::CreateInstance($t)
-                    $id = $metaIface.GetProperty('Id').GetValue($inst, $null)
-                    if (-not [string]::IsNullOrWhiteSpace([string]$id) -and $efSeen.Add([string]$id)) { $lines.Add('EF|' + [string]$id) }
-                } catch { }
-            }
-        }
-    }
-}
+public static class RockMigrationInspector
+{
+    private static string _binDir;
+    private static readonly HashSet<string> _resolving = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Assembly> _loadedByName = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
 
-$pluginSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-$rockDll = Join-Path $BinDir 'Rock.dll'
-if (Test-Path -LiteralPath $rockDll) {
-    $rockAsm = [System.Reflection.Assembly]::LoadFrom($rockDll)
-    $rockVersion = $null
-    try {
-        $verInfoDll = Join-Path $BinDir 'Rock.VersionInfo.dll'
-        if (Test-Path -LiteralPath $verInfoDll) {
-            $verInfoAsm = [System.Reflection.Assembly]::LoadFrom($verInfoDll)
-            $verType = $verInfoAsm.GetType('Rock.VersionInfo.VersionInfo')
-            if ($null -ne $verType) {
-                $verStr = [string]$verType.GetMethod('GetRockProductVersionNumber').Invoke($null, @())
-                if (-not [string]::IsNullOrWhiteSpace($verStr)) { $rockVersion = [version]$verStr }
+    private static Assembly OnResolve(object sender, ResolveEventArgs args)
+    {
+        try
+        {
+            var shortName = new AssemblyName(args.Name).Name;
+            if (string.IsNullOrEmpty(shortName) || shortName.EndsWith(".resources", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
             }
-        }
-    } catch { }
-    if ($null -eq $rockVersion) {
-        try { $rockVersion = [version]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($rockDll).ProductVersion.Split('-')[0]) } catch { }
-    }
-    $pluginBaseType = $rockAsm.GetType('Rock.Plugin.Migration')
-    $migAttrType = $rockAsm.GetType('Rock.Plugin.MigrationNumberAttribute')
-    if ($null -ne $pluginBaseType -and $null -ne $migAttrType) {
-        $candidateDlls = @(Get-ChildItem -LiteralPath $BinDir -Filter '*.dll' -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -eq 'Rock.dll' -or ($_.Name -notmatch '(?i)^(System|Microsoft|Newtonsoft|EntityFramework|Antlr|AutoMapper|DotLiquid|FluentValidation|ImageResizer|Lucene|MimeKit|MailKit|NodaTime|OpenTelemetry|Quartz|RestSharp|Serilog|StackExchange|WebGrease|Rock\.Migrations|Rock\.Blocks|Rock\.Rest|Rock\.Oidc|Rock\.Lava|Rock\.Common|Rock\.Enums)\b') })
-        foreach ($dll in $candidateDlls) {
-            try {
-                $asm = if ($dll.Name -eq 'Rock.dll') { $rockAsm } else { [System.Reflection.Assembly]::LoadFrom($dll.FullName) }
-                $asmShort = $asm.GetName().Name
-                $types = try { $asm.GetTypes() } catch [System.Reflection.ReflectionTypeLoadException] { $_.Exception.Types | Where-Object { $_ -ne $null } }
-                foreach ($t in $types) {
-                    if ($t.IsAbstract -or -not $t.IsClass) { continue }
-                    if (-not $pluginBaseType.IsAssignableFrom($t)) { continue }
-                    $attrs = $t.GetCustomAttributes($migAttrType, $false)
-                    foreach ($a in $attrs) {
-                        if ($null -ne $rockVersion -and -not [string]::IsNullOrWhiteSpace([string]$a.MinimumRockVersion)) {
-                            try {
-                                $minVer = [version]$a.MinimumRockVersion
-                                if ($minVer.CompareTo($rockVersion) -gt 0) { continue }
-                            } catch { }
-                        }
-                        $num = [int]$a.Number
-                        $key = "{0}:{1}" -f $asmShort, $num
-                        if ($pluginSeen.Add($key)) { $lines.Add('PLUGIN|' + $key) }
+            Assembly existing;
+            if (_loadedByName.TryGetValue(shortName, out existing))
+            {
+                return existing;
+            }
+            foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                try
+                {
+                    var n = loaded.GetName().Name;
+                    if (!string.IsNullOrEmpty(n) && !_loadedByName.ContainsKey(n))
+                    {
+                        _loadedByName[n] = loaded;
                     }
                 }
-            } catch { }
+                catch { }
+            }
+            if (_loadedByName.TryGetValue(shortName, out existing))
+            {
+                return existing;
+            }
+            if (!_resolving.Add(shortName))
+            {
+                return null;
+            }
+            try
+            {
+                var candidate = Path.Combine(_binDir, shortName + ".dll");
+                if (File.Exists(candidate))
+                {
+                    var asm = Assembly.LoadFrom(candidate);
+                    _loadedByName[shortName] = asm;
+                    return asm;
+                }
+            }
+            finally
+            {
+                _resolving.Remove(shortName);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static Type[] SafeGetTypes(Assembly asm)
+    {
+        try
+        {
+            return asm.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            var list = new List<Type>();
+            if (ex.Types != null)
+            {
+                foreach (var t in ex.Types)
+                {
+                    if (t != null) list.Add(t);
+                }
+            }
+            return list.ToArray();
+        }
+        catch
+        {
+            return new Type[0];
+        }
+    }
+
+    public static void Inspect(string binDir, string outFile)
+    {
+        _binDir = binDir;
+        AppDomain.CurrentDomain.AssemblyResolve += OnResolve;
+        try
+        {
+            var lines = new List<string>();
+            var efSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var efRegex = new Regex(@"(\d{15}_[^.]+)\.resources$", RegexOptions.CultureInvariant);
+
+            var migrationsDll = Path.Combine(binDir, "Rock.Migrations.dll");
+            if (File.Exists(migrationsDll))
+            {
+                var migAsm = Assembly.LoadFrom(migrationsDll);
+                foreach (var resName in migAsm.GetManifestResourceNames())
+                {
+                    var m = efRegex.Match(resName);
+                    if (m.Success && efSeen.Add(m.Groups[1].Value))
+                    {
+                        lines.Add("EF|" + m.Groups[1].Value);
+                    }
+                }
+                if (efSeen.Count == 0)
+                {
+                    foreach (var t in SafeGetTypes(migAsm))
+                    {
+                        if (t.IsAbstract || !t.IsClass) continue;
+                        var iface = t.GetInterface("System.Data.Entity.Migrations.Infrastructure.IMigrationMetadata");
+                        if (iface != null)
+                        {
+                            try
+                            {
+                                var inst = Activator.CreateInstance(t);
+                                var idObj = iface.GetProperty("Id").GetValue(inst, null);
+                                var id = idObj != null ? idObj.ToString() : null;
+                                if (!string.IsNullOrWhiteSpace(id) && efSeen.Add(id))
+                                {
+                                    lines.Add("EF|" + id);
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+
+            var pluginSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rockDll = Path.Combine(binDir, "Rock.dll");
+            if (File.Exists(rockDll))
+            {
+                var rockAsm = Assembly.LoadFrom(rockDll);
+                Version rockVersion = null;
+                try
+                {
+                    var verInfoDll = Path.Combine(binDir, "Rock.VersionInfo.dll");
+                    if (File.Exists(verInfoDll))
+                    {
+                        var verInfoAsm = Assembly.LoadFrom(verInfoDll);
+                        var verType = verInfoAsm.GetType("Rock.VersionInfo.VersionInfo");
+                        if (verType != null)
+                        {
+                            var method = verType.GetMethod("GetRockProductVersionNumber");
+                            if (method != null)
+                            {
+                                var verStr = method.Invoke(null, null) as string;
+                                if (!string.IsNullOrWhiteSpace(verStr))
+                                {
+                                    rockVersion = new Version(verStr);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                if (rockVersion == null)
+                {
+                    try
+                    {
+                        var fvi = FileVersionInfo.GetVersionInfo(rockDll);
+                        if (!string.IsNullOrWhiteSpace(fvi.ProductVersion))
+                        {
+                            rockVersion = new Version(fvi.ProductVersion.Split('-')[0]);
+                        }
+                    }
+                    catch { }
+                }
+
+                var pluginBaseType = rockAsm.GetType("Rock.Plugin.Migration");
+                var migAttrType = rockAsm.GetType("Rock.Plugin.MigrationNumberAttribute");
+                if (pluginBaseType != null && migAttrType != null)
+                {
+                    var numberProp = migAttrType.GetProperty("Number");
+                    var minVerProp = migAttrType.GetProperty("MinimumRockVersion");
+                    var skipRegex = new Regex(@"^(System|Microsoft|Newtonsoft|EntityFramework|Antlr|AutoMapper|DotLiquid|FluentValidation|ImageResizer|Lucene|MimeKit|MailKit|NodaTime|OpenTelemetry|Quartz|RestSharp|Serilog|StackExchange|WebGrease|Rock\.Migrations|Rock\.Blocks|Rock\.Rest|Rock\.Oidc|Rock\.Lava|Rock\.Common|Rock\.Enums)\b", RegexOptions.IgnoreCase);
+
+                    foreach (var dllPath in Directory.GetFiles(binDir, "*.dll"))
+                    {
+                        var fileName = Path.GetFileName(dllPath);
+                        if (!string.Equals(fileName, "Rock.dll", StringComparison.OrdinalIgnoreCase) && skipRegex.IsMatch(fileName))
+                        {
+                            continue;
+                        }
+                        try
+                        {
+                            var asm = string.Equals(fileName, "Rock.dll", StringComparison.OrdinalIgnoreCase)
+                                ? rockAsm
+                                : Assembly.LoadFrom(dllPath);
+                            if (!string.Equals(fileName, "Rock.dll", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var refsRock = false;
+                                foreach (var r in asm.GetReferencedAssemblies())
+                                {
+                                    if (string.Equals(r.Name, "Rock", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        refsRock = true;
+                                        break;
+                                    }
+                                }
+                                if (!refsRock) continue;
+                            }
+
+                            var asmShort = asm.GetName().Name;
+                            foreach (var t in SafeGetTypes(asm))
+                            {
+                                if (t.IsAbstract || !t.IsClass) continue;
+                                if (!pluginBaseType.IsAssignableFrom(t)) continue;
+                                var attrs = t.GetCustomAttributes(migAttrType, false);
+                                foreach (var a in attrs)
+                                {
+                                    if (rockVersion != null && minVerProp != null)
+                                    {
+                                        var minStr = minVerProp.GetValue(a, null) as string;
+                                        if (!string.IsNullOrWhiteSpace(minStr))
+                                        {
+                                            try
+                                            {
+                                                if (new Version(minStr).CompareTo(rockVersion) > 0) continue;
+                                            }
+                                            catch { }
+                                        }
+                                    }
+                                    var num = Convert.ToInt32(numberProp.GetValue(a, null));
+                                    var key = asmShort + ":" + num;
+                                    if (pluginSeen.Add(key))
+                                    {
+                                        lines.Add("PLUGIN|" + key);
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            File.WriteAllLines(outFile, lines.ToArray(), new UTF8Encoding(false));
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyResolve -= OnResolve;
         }
     }
 }
-
-[System.IO.File]::WriteAllLines($OutFile, $lines, [System.Text.UTF8Encoding]::new($false))
+'@
+    $inspector = @'
+param([string]$CsFile, [string]$BinDir, [string]$OutFile)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -Path $CsFile -Language CSharp
+[RockMigrationInspector]::Inspect($BinDir, $OutFile)
 '@
     $token = [guid]::NewGuid().ToString('n').Substring(0, 8)
-    $tempScript = Join-Path $env:TEMP ("rock-mig-inspect-$token.ps1")
-    $tempOut = Join-Path $env:TEMP ("rock-mig-inspect-$token.txt")
+    $tmpRoot = [System.IO.Path]::GetTempPath()
+    $tempCs = Join-Path $tmpRoot ("rock-mig-inspect-$token.cs")
+    $tempScript = Join-Path $tmpRoot ("rock-mig-inspect-$token.ps1")
+    $tempOut = Join-Path $tmpRoot ("rock-mig-inspect-$token.txt")
     try {
+        [System.IO.File]::WriteAllText($tempCs, $inspectorCSharp, [System.Text.UTF8Encoding]::new($false))
         [System.IO.File]::WriteAllText($tempScript, $inspector, [System.Text.UTF8Encoding]::new($false))
-        $exe = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { 'powershell.exe' } else { 'pwsh' }
         $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $exe
-        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tempScript`" -BinDir `"$BinDirectory`" -OutFile `"$tempOut`""
+        if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+            $psi.FileName = 'powershell.exe'
+            $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tempScript`" -CsFile `"$tempCs`" -BinDir `"$BinDirectory`" -OutFile `"$tempOut`""
+        }
+        else {
+            $psi.FileName = '/usr/bin/env'
+            $psi.Arguments = "pwsh -NoProfile -File `"$tempScript`" -CsFile `"$tempCs`" -BinDir `"$BinDirectory`" -OutFile `"$tempOut`""
+        }
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true
         $psi.RedirectStandardError = $true
@@ -4390,6 +4568,7 @@ if (Test-Path -LiteralPath $rockDll) {
         }
     }
     finally {
+        Remove-Item -LiteralPath $tempCs -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $tempScript -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $tempOut -Force -ErrorAction SilentlyContinue
     }
