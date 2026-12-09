@@ -3788,13 +3788,14 @@ function Invoke-PreDeployDiskCleanup {
     }
 
     # One-time cleanup if an earlier AtomicRelease seeded SharedRoot\App_Data from C:\inetpub\wwwroot.
+    # NEVER stop $AppPoolName here: in Blue/Green mode $AppPoolName is the live front-door ARR
+    # proxy pool (rock-<env>-proxy), which does not hold App_Data locks at all; stopping it during
+    # pre-deploy cleanup took production to HTTP 503 for 221.6s on 2026-12-09 while the standby
+    # slot downloaded, extracted, and warmed up. Reclaim best-effort online instead.
     if (-not [string]::IsNullOrWhiteSpace($SharedRoot)) {
         $sharedAppData = Join-Path $SharedRoot 'App_Data'
         $cleanMarker = Join-Path $sharedAppData '.atomic-clean-v1'
         if ((Test-Path -LiteralPath $sharedAppData) -and -not (Test-Path -LiteralPath $cleanMarker)) {
-            if (-not [string]::IsNullOrWhiteSpace($AppPoolName) -and (Test-Path "IIS:\AppPools\$AppPoolName")) {
-                Stop-EnvironmentAppPool -Name $AppPoolName
-            }
             try {
                 Remove-DirectoryFast -Path $sharedAppData
                 Write-DeployStep "Reclaimed unverified shared App_Data directory at $sharedAppData."
