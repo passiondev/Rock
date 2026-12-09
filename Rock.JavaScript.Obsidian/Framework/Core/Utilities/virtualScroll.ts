@@ -193,18 +193,32 @@ export default class VirtualScroller {
      * @param height The new height of the item.
      */
     public updateHeight(id: string, height: number): void {
-        this.heights.set(id, height);
+        if (height <= 0) {
+            return;
+        }
 
         if (this.calcType === CalcType.Init) {
             // This is the first height we have. Assume fixed size.
+            this.heights.set(id, height);
             this.fixedHeightValue = height;
             this.calcType = CalcType.Fixed;
         }
-        else if (this.calcType === CalcType.Fixed && this.fixedHeightValue !== height) {
-            // We are currently fixed size, but we need to switch into
-            // dynamic size because the sizes are different.
-            this.calcType = CalcType.Dynamic;
-            this.fixedHeightValue = undefined;
+        else if (this.calcType === CalcType.Fixed && this.fixedHeightValue !== undefined) {
+            // Ignore 1px subpixel/DPI rounding variance (e.g. Windows 125%/150% scaling)
+            // so uniform rows stay on the O(1) CalcType.Fixed fast path.
+            if (Math.abs(this.fixedHeightValue - height) <= 1) {
+                this.heights.set(id, this.fixedHeightValue);
+            }
+            else {
+                // We are currently fixed size, but we need to switch into
+                // dynamic size because the sizes are genuinely different.
+                this.heights.set(id, height);
+                this.calcType = CalcType.Dynamic;
+                this.fixedHeightValue = undefined;
+            }
+        }
+        else {
+            this.heights.set(id, height);
         }
 
         // If we we are dynamic height and have not yet calculated enough
@@ -609,22 +623,47 @@ export function useVirtualScroller<RowItem>(options: VirtualScrollOptions<RowIte
         }, range => onRangeChanged(range));
     }
 
-    function removeScrollListener(element: HTMLElement): void {
-        if (element !== document.documentElement) {
-            element.removeEventListener("scroll", onScroll);
+    let activeScrollTarget: HTMLElement | undefined;
+    let scrollRafId: number | undefined;
+
+    function cancelPendingScrollFrame(): void {
+        if (scrollRafId !== undefined && typeof cancelAnimationFrame === "function") {
+            cancelAnimationFrame(scrollRafId);
         }
-        else {
-            document.removeEventListener("scroll", onScroll);
-        }
+
+        scrollRafId = undefined;
     }
 
-    function addScrollListener(element: HTMLElement): void {
-        if (element !== document.documentElement) {
-            element.addEventListener("scroll", onScroll, { passive: false });
+    function detachScrollListener(): void {
+        if (!activeScrollTarget) {
+            return;
+        }
+
+        if (activeScrollTarget !== document.documentElement) {
+            activeScrollTarget.removeEventListener("scroll", scheduleScroll);
         }
         else {
-            document.addEventListener("scroll", onScroll, { passive: false });
+            document.removeEventListener("scroll", scheduleScroll);
         }
+
+        activeScrollTarget = undefined;
+    }
+
+    function attachScrollListener(element: HTMLElement): void {
+        if (activeScrollTarget === element) {
+            return;
+        }
+
+        detachScrollListener();
+
+        if (element !== document.documentElement) {
+            element.addEventListener("scroll", scheduleScroll, { passive: true });
+        }
+        else {
+            document.addEventListener("scroll", scheduleScroll, { passive: true });
+        }
+
+        activeScrollTarget = element;
     }
 
     /**
@@ -634,6 +673,25 @@ export function useVirtualScroller<RowItem>(options: VirtualScrollOptions<RowIte
      */
     function onRangeChanged(r: Range): void {
         range.value = r;
+    }
+
+    /**
+     * Coalesces scroll events to at most one layout/range pass per animation frame.
+     */
+    function scheduleScroll(): void {
+        if (typeof requestAnimationFrame !== "function") {
+            onScroll();
+            return;
+        }
+
+        if (scrollRafId !== undefined) {
+            return;
+        }
+
+        scrollRafId = requestAnimationFrame(() => {
+            scrollRafId = undefined;
+            onScroll();
+        });
     }
 
     /**
@@ -657,8 +715,12 @@ export function useVirtualScroller<RowItem>(options: VirtualScrollOptions<RowIte
         // grid is at the top edge of the scrollable.
         let scrollableOffset = 0;
 
-        if (options.container?.value && options.container?.value !== scrollContainer.value) {
-            scrollableOffset = options.container.value.getBoundingClientRect().top + offset;
+        if (options.container?.value && options.container.value !== scrollContainer.value) {
+            const containerTop = options.container.value.getBoundingClientRect().top;
+            const scrollContainerTop = scrollContainer.value !== document.documentElement
+                ? scrollContainer.value.getBoundingClientRect().top
+                : 0;
+            scrollableOffset = containerTop - scrollContainerTop + offset;
         }
 
         virtualScroller?.handleScroll(Math.floor(Math.max(0, offset - scrollableOffset)));
@@ -668,24 +730,13 @@ export function useVirtualScroller<RowItem>(options: VirtualScrollOptions<RowIte
         virtualScroller?.dataSourceChanged(options.items.value.map(r => r[options.itemKey]).filter(r => r !== undefined) as string[]);
     });
 
-    watch(scrollContainer, (value, oldValue) => {
-        if (oldValue === value) {
-            return;
-        }
-
-        if (oldValue) {
-            removeScrollListener(oldValue);
-        }
-        addScrollListener(value);
+    watch(scrollContainer, value => {
+        attachScrollListener(value);
     }, { immediate: true });
 
     onBeforeUnmount(() => {
-        if (scrollContainer.value !== document.documentElement) {
-            scrollContainer.value.removeEventListener("scroll", onScroll);
-        }
-        else {
-            document.removeEventListener("scroll", onScroll);
-        }
+        cancelPendingScrollFrame();
+        detachScrollListener();
 
         if (virtualScroller) {
             virtualScroller.destroy();
@@ -696,15 +747,10 @@ export function useVirtualScroller<RowItem>(options: VirtualScrollOptions<RowIte
     onMounted(() => {
         virtualScroller = createVirtualScroller();
 
+        attachScrollListener(scrollContainer.value);
+
         if (getScrollOffset() > 0) {
             onScroll();
-        }
-
-        if (scrollContainer.value !== document.documentElement) {
-            scrollContainer.value.addEventListener("scroll", onScroll, { passive: false });
-        }
-        else {
-            document.addEventListener("scroll", onScroll, { passive: false });
         }
     });
 

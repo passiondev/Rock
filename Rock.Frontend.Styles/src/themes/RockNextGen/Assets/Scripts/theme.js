@@ -95,6 +95,8 @@ function navMouseEvents() {
   const navbarFixedTop = $('.navbar-fixed-top');
   const bodyElement = $('body');
 
+  navbarSideLi.off(".sidenav");
+
   if ($(window).width() > 768) {
     navbarSideLi.on("mouseenter.sidenav", function() {
       const $this = $(this);
@@ -142,8 +144,6 @@ function navMouseEvents() {
         }, hideDelay));
       }
     });
-  } else {
-    navbarSideLi.off(".sidenav");
   }
 }
 
