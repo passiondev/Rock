@@ -165,6 +165,20 @@ Describe '.github/scripts/Test-RockWebArtifact.ps1' {
         $res.Success | Should -BeFalse
         ($res.Failures -join '; ') | Should -BeLike '*core.css*'
     }
+
+    It 'fails when Obsidian Reporting components are required but missing' {
+        $res = Test-RockWebBuild -RootPath $script:Site -RequireObsidianReporting
+        $res.Success | Should -BeFalse
+        ($res.Failures -join '; ') | Should -BeLike '*Obsidian/Reporting*'
+
+        $reportingFilterDir = Join-Path $script:Site (Join-Path 'Obsidian' (Join-Path 'Reporting' (Join-Path 'DataFilters' 'Person')))
+        New-Item -ItemType Directory -Path $reportingFilterDir -Force | Out-Null
+        Set-Content -Path (Join-Path $reportingFilterDir 'inGroupFilter.obs.js') -Value 'filter'
+
+        $ok = Test-RockWebBuild -RootPath $script:Site -RequireObsidianReporting
+        $ok.Success | Should -BeTrue
+        $ok.ObsidianReportingCount | Should -Be 1
+    }
 }
 
 Describe '.github/scripts/Restore-ReusableArtifactLayer.ps1' {
@@ -177,7 +191,7 @@ Describe '.github/scripts/Restore-ReusableArtifactLayer.ps1' {
         $stream = [System.IO.File]::Open($zipPath, [System.IO.FileMode]::Create)
         $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
         try {
-            foreach ($entryName in @('bin/Rock.dll', 'Obsidian/obsidian-core.js', 'Obsidian/Blocks/Cms/x.obs.js', 'Styles/styles-v2/core.css', 'web.config')) {
+            foreach ($entryName in @('bin/Rock.dll', 'Obsidian/obsidian-core.js', 'Obsidian/Reporting/DataFilters/Person/inGroupFilter.obs.js', 'Obsidian/Blocks/Cms/x.obs.js', 'Styles/styles-v2/core.css', 'web.config')) {
                 $w = New-Object System.IO.StreamWriter($archive.CreateEntry($entryName).Open())
                 $w.Write("content:$entryName")
                 $w.Dispose()
@@ -189,9 +203,10 @@ Describe '.github/scripts/Restore-ReusableArtifactLayer.ps1' {
         }
 
         $count = Expand-ArtifactLayerFromZip -ZipPath $zipPath -DestinationRoot $dest -Layers @('dotnet', 'js-obsidian') -Themes @('RockNextGen')
-        $count | Should -Be 2
+        $count | Should -Be 3
         Test-Path -LiteralPath (Join-Path $dest (Join-Path 'Bin' 'Rock.dll')) | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $dest (Join-Path 'Obsidian' 'obsidian-core.js')) | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $dest (Join-Path 'Obsidian' (Join-Path 'Reporting' (Join-Path 'DataFilters' (Join-Path 'Person' 'inGroupFilter.obs.js'))))) | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $dest (Join-Path 'Obsidian' (Join-Path 'Blocks' (Join-Path 'Cms' 'x.obs.js')))) | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $dest 'web.config') | Should -BeFalse
     }

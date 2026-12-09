@@ -22,7 +22,8 @@ function Test-RockWebBuild {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
-        [Parameter(Mandatory = $true)][string]$RootPath
+        [Parameter(Mandatory = $true)][string]$RootPath,
+        [Parameter(Mandatory = $false)][switch]$RequireObsidianReporting
     )
 
     $failures = New-Object System.Collections.Generic.List[string]
@@ -62,6 +63,17 @@ function Test-RockWebBuild {
         $failures.Add('no compiled Obsidian blocks found under RockWeb/Obsidian/Blocks')
     }
 
+    $reportingDir = Join-Path $RootPath (Join-Path 'Obsidian' 'Reporting')
+    $obsidianReporting = @(Get-ChildItem -Path $reportingDir -Recurse -Filter '*.obs.js' -File -ErrorAction SilentlyContinue)
+    $repoParent = Split-Path -Path (Resolve-Path -LiteralPath $RootPath).Path -Parent
+    $hasReportingProject = $RequireObsidianReporting -or (
+        -not [string]::IsNullOrWhiteSpace($repoParent) -and
+        (Test-Path -LiteralPath (Join-Path $repoParent (Join-Path 'Rock.JavaScript.Obsidian.Reporting' 'package-lock.json')))
+    )
+    if ($hasReportingProject -and $obsidianReporting.Count -eq 0) {
+        $failures.Add('no compiled Obsidian reporting components found under RockWeb/Obsidian/Reporting (Data View filters/selects will 404)')
+    }
+
     $obsidianCore = Join-Path $RootPath (Join-Path 'Obsidian' 'obsidian-core.js')
     if (-not (Test-Path -LiteralPath $obsidianCore)) {
         $warnings.Add('RockWeb/Obsidian/obsidian-core.js not found; Obsidian framework bundle may be missing.')
@@ -98,6 +110,7 @@ function Test-RockWebBuild {
         Warnings = $warnings.ToArray()
         EssentialCount = $essentialDlls.Count
         ObsidianBlockCount = $obsidianBlocks.Count
+        ObsidianReportingCount = $obsidianReporting.Count
         StylesV2Count = $stylesV2.Count
         DllCount = $dllCount
         TotalFiles = $totalFiles
@@ -122,6 +135,7 @@ if ($MyInvocation.InvocationName -ne '.') {
 
     Write-Host 'All essential assemblies present'
     Write-Host "Obsidian blocks compiled: $($result.ObsidianBlockCount)"
+    Write-Host "Obsidian reporting components compiled: $($result.ObsidianReportingCount)"
     Write-Host "styles-v2 files: $($result.StylesV2Count)"
     Write-Host "Total files in RockWeb: $($result.TotalFiles)"
     Write-Host "DLLs in Bin folder: $($result.DllCount)"
@@ -134,6 +148,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             '| --- | --- |',
             "| Essential assemblies | $($result.EssentialCount)/$($result.EssentialCount) present |",
             "| Compiled Obsidian blocks | $($result.ObsidianBlockCount) |",
+            "| Compiled Obsidian reporting components | $($result.ObsidianReportingCount) |",
             "| DLLs in ``RockWeb/Bin`` | $($result.DllCount) |",
             "| Assemblies resolved from ``.refresh`` | $resolved |",
             "| Unresolved ``.refresh`` pointers | $unresolved |"

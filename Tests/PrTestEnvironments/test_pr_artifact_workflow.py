@@ -111,7 +111,27 @@ class PrArtifactWorkflowTests(unittest.TestCase):
 
         verify_step = harness.step(workflow, "Verify Build Artifacts", job="package")
         self.assertIn("Test-RockWebArtifact.ps1", verify_step["run"])
-        self.assertIn("*.obs.js", VERIFY_SCRIPT.read_text())
+        verify_text = VERIFY_SCRIPT.read_text()
+        self.assertIn("*.obs.js", verify_text)
+        self.assertIn("Obsidian/Reporting", verify_text)
+
+    def test_every_esproj_in_solution_is_built_and_tracked_in_artifact_paths(self):
+        """Prevents an entire frontend project (such as Rock.JavaScript.Obsidian.Reporting
+        in Rock 19.x) from being silently omitted by CI builds and 404ing under clean
+        Blue/Green release slots."""
+        sln_text = (REPO_ROOT / "Rock.sln").read_text()
+        esproj_projects = sorted(set(re.findall(r'"([^"]+\\[^"]+\.esproj)"', sln_text)))
+        self.assertGreater(len(esproj_projects), 0, "Expected .esproj entries in Rock.sln")
+
+        js_script = JS_BUILD_SCRIPT.read_text()
+        artifact_paths = (REPO_ROOT / ".github" / "scripts" / "artifact-paths.json").read_text()
+        workflow_text = WORKFLOW_PATH.read_text()
+
+        for rel_esproj in esproj_projects:
+            folder = rel_esproj.split("\\")[0]
+            self.assertIn(folder, js_script, f"{folder} from Rock.sln must be built by Invoke-RockJsBuild.ps1")
+            self.assertIn(f"{folder}/**", artifact_paths, f"{folder}/** must be mapped to a build layer in artifact-paths.json")
+            self.assertIn(folder, workflow_text, f"{folder} must be included in pr-test-artifact.yml cache/build keys")
 
     def test_verification_gates_on_every_assembly_the_site_serves(self):
         """Gating on Rock.dll alone let artifacts through that were missing the
