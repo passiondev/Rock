@@ -144,6 +144,54 @@ class HotSwapGuardTests(unittest.TestCase):
         self.assertIn("prune-pr-gcs-artifacts.sh", gc_workflow)
         self.assertIn("^pr-([0-9]+)$", gc_script)
 
+    def test_proxy_web_config_uses_atomic_file_replace_not_move_item(self):
+        """Windows PowerShell 5.1's Move-Item -Force deletes the target before
+        moving, leaving a brief gap where IIS returns HTTP 500.19 on the live
+        ARR proxy web.config. Both deploy and rollback writers must use
+        [System.IO.File]::Replace instead."""
+        for script, fn_name in (
+            (DEPLOY_SCRIPT, "Write-BlueGreenProxyWebConfig"),
+            (ROLLBACK_SCRIPT, "Write-RollbackProxyWebConfig"),
+        ):
+            text = harness.strip_powershell_comments(script.read_text())
+            match = re.search(rf"function {fn_name}\s*\{{.*?\n\}}", text, re.DOTALL)
+            self.assertIsNotNone(match, f"{fn_name} not found in {script.name}")
+            body = match.group(0)
+            self.assertIn("[System.IO.File]::Replace(", body, f"{fn_name} must use atomic File.Replace")
+            self.assertIn("[NullString]::Value", body, f"{fn_name} must pass [NullString]::Value (not $null) to File.Replace")
+            self.assertNotIn("Move-Item", body, f"{fn_name} must not use non-atomic Move-Item on proxy web.config")
+
+    def test_live_proxy_config_helpers_guard_writes_with_read_first_checks(self):
+        """Unconditional Set-ItemProperty / Set-WebConfigurationProperty calls
+        on the live ARR proxy AppPool or MACHINE/WEBROOT/APPHOST flush
+        applicationHost.config and recycle the live proxy right at cutover."""
+        text = harness.strip_powershell_comments(DEPLOY_SCRIPT.read_text())
+
+        pool_fn = re.search(r"function Ensure-IisProxyAppPool\s*\{.*?\n\}", text, re.DOTALL)
+        self.assertIsNotNone(pool_fn, "Ensure-IisProxyAppPool not found")
+        pool_body = pool_fn.group(0)
+        self.assertIn("Get-ItemProperty", pool_body)
+        for line in pool_body.splitlines():
+            if "Set-ItemProperty" in line:
+                # Every Set-ItemProperty must be nested inside an if-guard (indented >= 8 spaces).
+                self.assertGreaterEqual(
+                    len(line) - len(line.lstrip(" ")),
+                    8,
+                    f"Unguarded Set-ItemProperty in Ensure-IisProxyAppPool: {line.strip()}",
+                )
+
+        arr_fn = re.search(r"function Enable-IisArrProxyConfiguration\s*\{.*?\n\}", text, re.DOTALL)
+        self.assertIsNotNone(arr_fn, "Enable-IisArrProxyConfiguration not found")
+        arr_body = arr_fn.group(0)
+        self.assertIn("Get-WebConfigurationProperty", arr_body)
+        for line in arr_body.splitlines():
+            if "Set-WebConfigurationProperty" in line:
+                self.assertGreaterEqual(
+                    len(line) - len(line.lstrip(" ")),
+                    8,
+                    f"Unguarded Set-WebConfigurationProperty in Enable-IisArrProxyConfiguration: {line.strip()}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
