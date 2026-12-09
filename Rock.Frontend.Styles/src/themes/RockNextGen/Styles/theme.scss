@@ -183,6 +183,7 @@ body.navbar-side-open {
   display: flex;
   flex-direction: column;
   overflow: auto;
+  overflow-anchor: none;
 
   .main-content {
     flex: 1;

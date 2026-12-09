@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-    import { PropType, computed, onBeforeUnmount, onMounted, ref } from "vue";
+    import { PropType, computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
     import DataCell from "./dataCell.partial.obs";
     import { vTooltip } from "@Obsidian/Directives/tooltip";
     import { ColumnDefinition, IGridState } from "@Obsidian/Types/Controls/grid";
@@ -80,6 +80,7 @@
 
     const element = ref<HTMLElement>();
     let resizeObserver: ResizeObserver | undefined;
+    let lastReportedHeight: number | undefined;
 
     const additionalRowClasses = computed((): string => {
         let classValue = props.isEven ? "grid-row-even" : "grid-row-odd";
@@ -129,24 +130,49 @@
         }
     }
 
-    onMounted(() => {
-        if (typeof ResizeObserver !== "undefined" && element.value) {
-            resizeObserver = new ResizeObserver(() => {
-                const rowKey = props.grid.getRowKey(props.row);
-
-                if (rowKey && element.value) {
-                    emit("resize", rowKey, element.value.offsetHeight);
-                }
-            });
-
-            resizeObserver.observe(element.value);
+    function startResizeObserver(): void {
+        if (resizeObserver || !props.monitorHeight || typeof ResizeObserver === "undefined" || !element.value) {
+            return;
         }
-    });
 
-    onBeforeUnmount(() => {
+        resizeObserver = new ResizeObserver(() => {
+            const rowKey = props.grid.getRowKey(props.row);
+
+            if (rowKey && element.value) {
+                const currentHeight = element.value.offsetHeight;
+
+                if (currentHeight > 0 && (lastReportedHeight === undefined || Math.abs(currentHeight - lastReportedHeight) > 1)) {
+                    lastReportedHeight = currentHeight;
+                    emit("resize", rowKey, currentHeight);
+                }
+            }
+        });
+
+        resizeObserver.observe(element.value);
+    }
+
+    function stopResizeObserver(): void {
         if (resizeObserver) {
             resizeObserver.disconnect();
             resizeObserver = undefined;
+            lastReportedHeight = undefined;
         }
+    }
+
+    watch(() => props.monitorHeight, monitor => {
+        if (monitor) {
+            startResizeObserver();
+        }
+        else {
+            stopResizeObserver();
+        }
+    });
+
+    onMounted(() => {
+        startResizeObserver();
+    });
+
+    onBeforeUnmount(() => {
+        stopResizeObserver();
     });
 </script>
