@@ -177,6 +177,27 @@ class PublicUrlVerificationTests(unittest.TestCase):
                     "calling the shared action",
                 )
 
+    def test_nonprod_skips_public_probe_while_prod_always_verifies(self):
+        """connect-srv-test port 443 is restricted to Passion office/VPN IPs
+        (https-from-office-test), so GitHub-hosted runners cannot reach staging or
+        pr-* sites over the public internet. Production (commands-prod, behind
+        Cloudflare) must still run the public probe unconditionally, while non-prod
+        only runs it when vars.PR_TEST_PUBLIC_URL_VERIFY == 'true'."""
+        env_deploy = _load(REPO_ROOT / ".github" / "workflows" / "env-deploy-command.yml")
+        env_step = next(
+            step for _job, step in _steps(env_deploy) if step.get("uses") == ACTION_REF
+        )
+        env_if = str(env_step.get("if", ""))
+        self.assertIn("inputs.queue_name == 'commands-prod'", env_if)
+        self.assertIn("vars.PR_TEST_PUBLIC_URL_VERIFY == 'true'", env_if)
+
+        pr_deploy = _load(REPO_ROOT / ".github" / "workflows" / "pr-test-deploy.yml")
+        pr_step = next(
+            step for _job, step in _steps(pr_deploy) if step.get("uses") == ACTION_REF
+        )
+        pr_if = str(pr_step.get("if", ""))
+        self.assertEqual(pr_if, "${{ vars.PR_TEST_PUBLIC_URL_VERIFY == 'true' }}")
+
 
 if __name__ == "__main__":
     unittest.main()

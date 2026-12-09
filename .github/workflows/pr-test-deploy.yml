@@ -325,12 +325,13 @@ jobs:
           attempts: '360'
           interval-seconds: '5'
 
-      # Until now nothing asked whether a pr-* site was reachable from outside the VM.
-      # The VM's own loopback probe cannot answer that, so a site could be reported
-      # deployed and healthy while DNS, the load balancer, the host binding or the
-      # certificate left it unreachable to an actual reviewer -- which is the only thing
-      # a PR environment exists for.
+      # `connect-srv-test` port 443 is restricted to Passion office/VPN IPs via
+      # `https-from-office-test` (CVE-2026-142748 hardening), so GitHub-hosted runners
+      # cannot probe PR environments from the public internet. Rely on the VM-side
+      # loopback health probe unless `vars.PR_TEST_PUBLIC_URL_VERIFY == 'true'` (for
+      # example, if PR test hosts are later proxied behind Cloudflare).
       - name: Verify the public URL from the internet
+        if: ${{ vars.PR_TEST_PUBLIC_URL_VERIFY == 'true' }}
         uses: ./.github/actions/verify-public-url
         with:
           host_name: ${{ needs.prepare.outputs.host_name }}

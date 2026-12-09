@@ -284,7 +284,14 @@ jobs:
       # the pr-* fleet ask the identical question -- see .github/actions/verify-public-url,
       # which carries the reasoning behind every branch of it. Checked out at the top
       # of the job with everything else this one reads from the tree.
+      #
+      # Production (`commands-prod`) sits behind Cloudflare (`https-from-cloudflare-prod`)
+      # and is always probed from the internet. Non-production (`connect-srv-test`) is
+      # restricted to Passion office/VPN IPs via `https-from-office-test` (CVE-2026-142748
+      # hardening), so GitHub-hosted runners cannot reach port 443; staging relies on the
+      # VM-side loopback health probe unless `vars.PR_TEST_PUBLIC_URL_VERIFY == 'true'`.
       - name: Verify the public URL from the internet
+        if: ${{ inputs.queue_name == 'commands-prod' || vars.PR_TEST_PUBLIC_URL_VERIFY == 'true' }}
         uses: ./.github/actions/verify-public-url
         with:
           host_name: ${{ inputs.host_name }}
