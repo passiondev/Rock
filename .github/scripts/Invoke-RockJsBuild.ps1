@@ -22,7 +22,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
-    [ValidateSet('all', 'misc', 'obsidian', 'blocks', 'typecheck', 'javascript', 'editorjs', 'styles')]
+    [ValidateSet('all', 'misc', 'obsidian', 'blocks', 'reporting', 'typecheck', 'javascript', 'editorjs', 'styles')]
     [string]$Package = 'all',
 
     [Parameter(Mandatory = $false)][string]$RepoRoot = (Get-Location).Path,
@@ -33,6 +33,7 @@ param(
     [Parameter(Mandatory = $false)][switch]$SkipStyles,
     [Parameter(Mandatory = $false)][switch]$SkipObsidian,
     [Parameter(Mandatory = $false)][switch]$SkipBlocks,
+    [Parameter(Mandatory = $false)][switch]$SkipReporting,
     [Parameter(Mandatory = $false)][int]$TypecheckConcurrency = 4
 )
 
@@ -263,17 +264,57 @@ function Build-RockBlocks {
     Write-Host '::endgroup::'
 }
 
+function Build-RockReporting {
+    param([string]$Root, [string]$CacheDir, [bool]$NoInstall)
+    $obsDir = Join-Path $Root 'Rock.JavaScript.Obsidian'
+    $dir = Join-Path $Root 'Rock.JavaScript.Obsidian.Reporting'
+    $lock = Join-Path $dir 'package-lock.json'
+    if (-not (Test-Path -LiteralPath $lock)) {
+        Write-Host 'Skip Rock.JavaScript.Obsidian.Reporting (package-lock.json not present on this branch)'
+        return
+    }
+    if (-not $NoInstall) {
+        if (-not (Test-Path -LiteralPath (Join-Path $obsDir 'node_modules'))) {
+            Write-Host '::group::Install Rock.JavaScript.Obsidian Dependencies (shared rollup/terser plugins)'
+            Invoke-NpmCi -WorkingDir $obsDir -CacheDir $CacheDir
+            Write-Host '::endgroup::'
+        }
+        Write-Host '::group::Install Rock.JavaScript.Obsidian.Reporting Dependencies'
+        Invoke-NpmCi -WorkingDir $dir -CacheDir $CacheDir
+        Write-Host '::endgroup::'
+    }
+
+    Write-Host '::group::Build Rock.JavaScript.Obsidian.Reporting (rollup-mt)'
+    Push-Location $dir
+    try {
+        & node '../Rock.JavaScript.Obsidian/Build/rollup-mt.js' 'rollup.config.cjs'
+        if ($LASTEXITCODE -ne 0) { throw "Obsidian.Reporting rollup-mt failed ($LASTEXITCODE)" }
+        $distDir = Join-Path $dir 'dist'
+        if (-not (Test-Path -LiteralPath $distDir)) { New-Item -ItemType Directory -Path $distDir -Force | Out-Null }
+        Set-Content -Path (Join-Path $distDir '.buildstamp') -Value '' -Encoding utf8
+    }
+    finally {
+        Pop-Location
+    }
+    Write-Host '::endgroup::'
+}
+
 function Invoke-ObsidianTypecheck {
     param([string]$Root, [string]$CacheDir, [bool]$NoInstall, [int]$Concurrency)
     $obsDir = Join-Path $Root 'Rock.JavaScript.Obsidian'
     $blkDir = Join-Path $Root 'Rock.JavaScript.Obsidian.Blocks'
+    $repDir = Join-Path $Root 'Rock.JavaScript.Obsidian.Reporting'
+    $hasReporting = Test-Path -LiteralPath (Join-Path $repDir 'package-lock.json')
     $effective = [Math]::Max(1, $Concurrency)
     $fakeCpuCount = $effective * 3
 
     if (-not $NoInstall) {
-        Write-Host '::group::Install Obsidian + Blocks Dependencies for typecheck'
+        Write-Host '::group::Install Obsidian + Blocks + Reporting Dependencies for typecheck'
         Invoke-NpmCi -WorkingDir $obsDir -CacheDir $CacheDir
         Invoke-NpmCi -WorkingDir $blkDir -CacheDir $CacheDir
+        if ($hasReporting) {
+            Invoke-NpmCi -WorkingDir $repDir -CacheDir $CacheDir
+        }
         Write-Host '::endgroup::'
     }
 
@@ -384,6 +425,8 @@ function walk(dir, out) {
 const files = [];
 walk(obsFw, files);
 walk(path.join(root, 'Rock.JavaScript.Obsidian.Blocks', 'src'), files);
+const repSrc = path.join(root, 'Rock.JavaScript.Obsidian.Reporting', 'src');
+if (fs.existsSync(repSrc)) walk(repSrc, files);
 
 const manifest = [];
 const importRe = /(from\s+["']|import\s*\(\s*["'])(@Obsidian\/[^"']+|\.[^"']+)(["'])/g;
@@ -436,6 +479,17 @@ console.log(`Normalized Linux import casing in ${patchCount} Obsidian/Blocks fil
         }
         finally { Pop-Location }
         Write-Host '::endgroup::'
+
+        if ($hasReporting) {
+            Write-Host "::group::Typecheck Rock.JavaScript.Obsidian.Reporting (MaxConcurrency=$effective)"
+            Push-Location $repDir
+            try {
+                & node -e "const os = require('os'); os.cpus = () => Array($fakeCpuCount).fill({}); require('./build/build-types.js');"
+                if ($LASTEXITCODE -ne 0) { throw "Obsidian.Reporting build:types failed ($LASTEXITCODE)" }
+            }
+            finally { Pop-Location }
+            Write-Host '::endgroup::'
+        }
     }
     finally {
         if ($normalizeScript -and (Test-Path -LiteralPath $normalizeScript)) {
@@ -473,9 +527,13 @@ if ($MyInvocation.InvocationName -ne '.') {
             }
             'obsidian' {
                 if (-not $SkipObsidian) { Build-RockObsidian -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall -LogDir $logDir }
+                if (-not $SkipReporting) { Build-RockReporting -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall }
             }
             'blocks' {
                 if (-not $SkipBlocks) { Build-RockBlocks -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall }
+            }
+            'reporting' {
+                if (-not $SkipReporting) { Build-RockReporting -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall }
             }
             'typecheck' {
                 Invoke-ObsidianTypecheck -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall -Concurrency $TypecheckConcurrency
@@ -485,6 +543,7 @@ if ($MyInvocation.InvocationName -ne '.') {
                 if (-not $SkipEditorJs) { Build-RockEditorJs -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall }
                 if (-not $SkipStyles) { Build-RockStyles -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall }
                 if (-not $SkipObsidian) { Build-RockObsidian -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall -LogDir $logDir }
+                if (-not $SkipReporting) { Build-RockReporting -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall }
                 if (-not $SkipBlocks) { Build-RockBlocks -Root $resolvedRoot -CacheDir $NpmCacheDir -NoInstall:$SkipInstall }
             }
         }

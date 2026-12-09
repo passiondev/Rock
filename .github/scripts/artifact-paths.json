@@ -57,6 +57,7 @@
     { "class": "ignore", "pattern": "Deployment/**", "reason": "reaches the VM through the bootstrap, not the artifact" },
     { "class": "ignore", "pattern": ".github/**", "reason": "pipeline wiring, not site content" },
     { "class": "build", "layer": "js-blocks", "pattern": "Rock.JavaScript.Obsidian.Blocks/**", "reason": "compiles RockWeb/Obsidian/Blocks" },
+    { "class": "build", "layer": "js-obsidian", "pattern": "Rock.JavaScript.Obsidian.Reporting/**", "reason": "compiles RockWeb/Obsidian/Reporting data filters and data selects" },
     { "class": "build", "layer": "js-obsidian", "pattern": "Rock.JavaScript.Obsidian/**", "reason": "compiles RockWeb/Obsidian framework and controls" },
     { "class": "build", "layer": "js-misc", "pattern": "Rock.JavaScript/**", "reason": "compiles RockWeb/Scripts/Rock bundles and Monaco" },
     { "class": "build", "layer": "js-misc", "pattern": "Rock.JavaScript.EditorJs/**", "reason": "compiles structuredcontenteditor bundles" },

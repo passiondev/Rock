@@ -438,7 +438,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ steps.npm-cache-dir.outputs.dir }}
-          key: npmcache-obsidian-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/package-lock.json') }}
+          key: npmcache-obsidian-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/package-lock.json', 'Rock.JavaScript.Obsidian.Reporting/package-lock.json') }}
           restore-keys: |
             npmcache-obsidian-${{ runner.os }}-
 
@@ -448,9 +448,10 @@ jobs:
         with:
           path: |
             Rock.JavaScript.Obsidian/dist
+            Rock.JavaScript.Obsidian.Reporting/dist
             RockWeb/Obsidian
             !RockWeb/Obsidian/Blocks
-          key: jsout-obsidian-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/**', '!Rock.JavaScript.Obsidian/node_modules/**', '!Rock.JavaScript.Obsidian/dist/**', '!Rock.JavaScript.Obsidian/**/.cache/**', '!Rock.JavaScript.Obsidian/coverage/**', '!Rock.JavaScript.Obsidian/bin/**', '!Rock.JavaScript.Obsidian/obj/**') }}
+          key: jsout-obsidian-v2-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/**', '!Rock.JavaScript.Obsidian/node_modules/**', '!Rock.JavaScript.Obsidian/dist/**', '!Rock.JavaScript.Obsidian/**/.cache/**', '!Rock.JavaScript.Obsidian/coverage/**', '!Rock.JavaScript.Obsidian/bin/**', '!Rock.JavaScript.Obsidian/obj/**', 'Rock.JavaScript.Obsidian.Reporting/**', '!Rock.JavaScript.Obsidian.Reporting/node_modules/**', '!Rock.JavaScript.Obsidian.Reporting/dist/**', '!Rock.JavaScript.Obsidian.Reporting/**/.cache/**', '!Rock.JavaScript.Obsidian.Reporting/bin/**', '!Rock.JavaScript.Obsidian.Reporting/obj/**') }}
 
       - name: Build Rock.JavaScript.Obsidian
         if: steps.jsout-obsidian.outputs.cache-hit != 'true'
@@ -581,7 +582,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ steps.npm-cache-dir.outputs.dir }}
-          key: npmcache-typecheck-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/package-lock.json', 'Rock.JavaScript.Obsidian.Blocks/package-lock.json') }}
+          key: npmcache-typecheck-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/package-lock.json', 'Rock.JavaScript.Obsidian.Blocks/package-lock.json', 'Rock.JavaScript.Obsidian.Reporting/package-lock.json') }}
           restore-keys: |
             npmcache-typecheck-${{ runner.os }}-
 
@@ -590,7 +591,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .typecheck-ok
-          key: jstypecheck-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/**', '!Rock.JavaScript.Obsidian/node_modules/**', '!Rock.JavaScript.Obsidian/dist/**', 'Rock.JavaScript.Obsidian.Blocks/**', '!Rock.JavaScript.Obsidian.Blocks/node_modules/**', '!Rock.JavaScript.Obsidian.Blocks/dist/**') }}
+          key: jstypecheck-v2-${{ runner.os }}-${{ hashFiles('Rock.JavaScript.Obsidian/**', '!Rock.JavaScript.Obsidian/node_modules/**', '!Rock.JavaScript.Obsidian/dist/**', 'Rock.JavaScript.Obsidian.Blocks/**', '!Rock.JavaScript.Obsidian.Blocks/node_modules/**', '!Rock.JavaScript.Obsidian.Blocks/dist/**', 'Rock.JavaScript.Obsidian.Reporting/**', '!Rock.JavaScript.Obsidian.Reporting/node_modules/**', '!Rock.JavaScript.Obsidian.Reporting/dist/**') }}
 
       - name: Run Obsidian & Blocks TypeScript typecheck
         if: steps.typecheck-cache.outputs.cache-hit != 'true'
