@@ -4968,9 +4968,46 @@ function Write-BlueGreenProxyWebConfig {
     Ensure-Directory -Path $ProxyRoot
     $webConfigPath = Join-Path $ProxyRoot 'web.config'
     $xml = Get-BlueGreenProxyWebConfig -UpstreamPort $UpstreamPort -SlotName $SlotName
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
+    if ((Test-Path -LiteralPath $webConfigPath -PathType Leaf) -and
+        ([System.IO.File]::ReadAllText($webConfigPath, $utf8NoBom) -ceq $xml)) {
+        return
+    }
+
     $tmp = "$webConfigPath.tmp"
-    [System.IO.File]::WriteAllText($tmp, $xml, [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $webConfigPath -Force
+    [System.IO.File]::WriteAllText($tmp, $xml, $utf8NoBom)
+    try {
+        if (Test-Path -LiteralPath $webConfigPath -PathType Leaf) {
+            # Use Win32 ReplaceFileW via File.Replace instead of Move-Item -Force.
+            # PowerShell 5.1's Move-Item -Force deletes the destination before moving,
+            # leaving a millisecond gap where concurrent IIS requests hit HTTP 500.19.
+            $replaced = $false
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+                try {
+                    [System.IO.File]::Replace($tmp, $webConfigPath, [NullString]::Value, $true)
+                    $replaced = $true
+                    break
+                }
+                catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                    if ($attempt -eq 5) { throw }
+                    Start-Sleep -Milliseconds 50
+                }
+            }
+            if (-not $replaced) {
+                throw "Failed to atomically replace proxy web.config at '$webConfigPath'."
+            }
+        }
+        else {
+            [System.IO.File]::Move($tmp, $webConfigPath)
+        }
+    }
+    catch {
+        if (Test-Path -LiteralPath $tmp) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
 }
 
 function Test-IisArrModulesInstalled {
@@ -4983,10 +5020,36 @@ function Test-IisArrModulesInstalled {
 
 function Enable-IisArrProxyConfiguration {
     if ([System.IO.Path]::DirectorySeparatorChar -ne '\') { return }
-    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'enabled' -Value $true -ErrorAction Stop
-    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value $true -ErrorAction Stop
-    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false -ErrorAction Stop
-    Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'timeout' -Value '00:05:00' -ErrorAction SilentlyContinue
+
+    $readProxyProp = {
+        param([string]$PropertyName)
+        try {
+            $raw = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name $PropertyName -ErrorAction SilentlyContinue
+            if ($null -eq $raw) { return $null }
+            $valProp = $raw.PSObject.Properties['Value']
+            if ($null -ne $valProp) { return $valProp.Value }
+            return $raw
+        }
+        catch {
+            return $null
+        }
+    }
+
+    # Only write to MACHINE/WEBROOT/APPHOST when a value actually differs so routine
+    # Blue/Green deploys never flush applicationHost.config unnecessarily.
+    if ([string](& $readProxyProp 'enabled') -ine 'True') {
+        Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'enabled' -Value $true -ErrorAction Stop
+    }
+    if ([string](& $readProxyProp 'preserveHostHeader') -ine 'True') {
+        Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value $true -ErrorAction Stop
+    }
+    if ([string](& $readProxyProp 'reverseRewriteHostInResponseHeaders') -ine 'False') {
+        Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false -ErrorAction Stop
+    }
+    $curTimeout = & $readProxyProp 'timeout'
+    if ($curTimeout -ne ([TimeSpan]::FromMinutes(5)) -and [string]$curTimeout -ne '00:05:00') {
+        Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'timeout' -Value '00:05:00' -ErrorAction SilentlyContinue
+    }
     foreach ($sv in @('HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_PORT', 'HTTP_X_ROCK_PROXY', 'HTTP_X_FORWARDED_FOR')) {
         $existingSv = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/rewrite/allowedServerVariables' -Name '.' -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Collection } | Where-Object { $_.name -eq $sv }
@@ -5047,15 +5110,46 @@ function Ensure-IisLoopbackSlotSite {
 function Ensure-IisProxyAppPool {
     param([Parameter(Mandatory = $true)][string]$ProxyPoolName)
 
-    if (-not (Test-Path "IIS:\AppPools\$ProxyPoolName")) {
+    $poolPath = "IIS:\AppPools\$ProxyPoolName"
+    if (-not (Test-Path $poolPath)) {
         New-WebAppPool -Name $ProxyPoolName | Out-Null
     }
+
+    $readPoolProp = {
+        param([string]$PropertyName)
+        try {
+            $raw = Get-ItemProperty -Path $poolPath -Name $PropertyName -ErrorAction SilentlyContinue
+            if ($null -eq $raw) { return $null }
+            $valProp = $raw.PSObject.Properties['Value']
+            if ($null -ne $valProp) { return $valProp.Value }
+            return $raw
+        }
+        catch {
+            return $null
+        }
+    }
+
     # No Managed Code: thin ARR proxy reloads web.config in <10ms with zero CLR overhead.
-    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name managedRuntimeVersion -Value ""
-    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name processModel.identityType -Value "ApplicationPoolIdentity"
-    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
-    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name startMode -Value "AlwaysRunning"
-    Set-ItemProperty "IIS:\AppPools\$ProxyPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    # Guard every Set-ItemProperty with a read-first check so routine cutovers never write
+    # applicationHost.config or recycle the live ARR proxy AppPool mid-request.
+    $curRuntime = & $readPoolProp 'managedRuntimeVersion'
+    if ($null -eq $curRuntime -or [string]$curRuntime -ne '') {
+        Set-ItemProperty $poolPath -Name managedRuntimeVersion -Value ""
+    }
+    $curIdentity = [string](& $readPoolProp 'processModel.identityType')
+    if ($curIdentity -ine 'ApplicationPoolIdentity' -and $curIdentity -ne '4') {
+        Set-ItemProperty $poolPath -Name processModel.identityType -Value "ApplicationPoolIdentity"
+    }
+    if ((& $readPoolProp 'processModel.idleTimeout') -ne ([TimeSpan]::Zero)) {
+        Set-ItemProperty $poolPath -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+    }
+    $curStartMode = [string](& $readPoolProp 'startMode')
+    if ($curStartMode -ine 'AlwaysRunning' -and $curStartMode -ne '1') {
+        Set-ItemProperty $poolPath -Name startMode -Value "AlwaysRunning"
+    }
+    if ((& $readPoolProp 'recycling.periodicRestart.time') -ne ([TimeSpan]::Zero)) {
+        Set-ItemProperty $poolPath -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    }
 }
 
 function Sync-JobsSlotDirectory {

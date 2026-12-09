@@ -28,7 +28,9 @@ BeforeAll {
         'Sync-BlueGreenSlotState',
         'Compare-MigrationSets',
         'Resolve-NextBlueGreenSlot',
-        'Get-BlueGreenProxyWebConfig'
+        'Get-BlueGreenProxyWebConfig',
+        'Write-BlueGreenProxyWebConfig',
+        'Ensure-IisProxyAppPool'
     ) -Supplied @('Write-DeployStep'))
 
     . (Import-ScriptFunction -Path $script:RollbackScript -Name @(
@@ -270,5 +272,117 @@ Describe 'Resolve-RollbackTarget (instant Blue/Green & Tier 1 rollback)' {
         }
 
         { Resolve-RollbackTarget -State $state } | Should -Throw '*No previous release*'
+    }
+}
+
+Describe 'Write-BlueGreenProxyWebConfig & Write-RollbackProxyWebConfig (atomic cutover)' {
+    BeforeEach {
+        $script:ProxyDir = Join-Path $TestDrive ('proxy-' + [guid]::NewGuid().ToString('n'))
+    }
+
+    It 'creates, atomically replaces on slot flip, leaves no .tmp file, and skips identical rewrites' {
+        Write-BlueGreenProxyWebConfig -ProxyRoot $script:ProxyDir -UpstreamPort 18080 -SlotName 'blue'
+        $cfgPath = Join-Path $script:ProxyDir 'web.config'
+        Test-Path -LiteralPath $cfgPath | Should -BeTrue
+        Test-Path -LiteralPath "$cfgPath.tmp" | Should -BeFalse
+        (Get-Content -Raw -LiteralPath $cfgPath) | Should -Match 'http://127\.0\.0\.1:18080/\{R:1\}'
+
+        # Backdate timestamp so an unnecessary rewrite would be detectable.
+        $sentinelTime = (Get-Date).ToUniversalTime().AddMinutes(-5)
+        [System.IO.File]::SetLastWriteTimeUtc($cfgPath, $sentinelTime)
+        Write-BlueGreenProxyWebConfig -ProxyRoot $script:ProxyDir -UpstreamPort 18080 -SlotName 'blue'
+        [System.IO.File]::GetLastWriteTimeUtc($cfgPath) | Should -Be $sentinelTime
+
+        # Flipping slots atomically replaces the existing web.config.
+        Write-BlueGreenProxyWebConfig -ProxyRoot $script:ProxyDir -UpstreamPort 18081 -SlotName 'green'
+        Test-Path -LiteralPath "$cfgPath.tmp" | Should -BeFalse
+        (Get-Content -Raw -LiteralPath $cfgPath) | Should -Match 'http://127\.0\.0\.1:18081/\{R:1\}'
+        (Get-Content -Raw -LiteralPath $cfgPath) | Should -Match '<add name="X-Rock-Slot" value="green" />'
+
+        # Rollback writer also atomically flips back with zero stray .tmp files.
+        Write-RollbackProxyWebConfig -ProxyRoot $script:ProxyDir -UpstreamPort 18080 -SlotName 'blue'
+        Test-Path -LiteralPath "$cfgPath.tmp" | Should -BeFalse
+        (Get-Content -Raw -LiteralPath $cfgPath) | Should -Match 'http://127\.0\.0\.1:18080/\{R:1\}'
+        (Get-Content -Raw -LiteralPath $cfgPath) | Should -Match '<add name="X-Rock-Slot" value="blue" />'
+    }
+}
+
+Describe 'Ensure-IisProxyAppPool (zero-churn idempotent cutover)' {
+    BeforeAll {
+        if (-not (Get-Command New-WebAppPool -ErrorAction SilentlyContinue)) {
+            function script:New-WebAppPool { param([string]$Name) }
+        }
+    }
+
+    It 'performs zero Set-ItemProperty writes across every IIS return shape when the live proxy pool is already configured' {
+        $runtimeShapes = @(Get-IisReturnShape -Kind ApplicationPool -Value '')
+        $identityShapes = @(Get-IisReturnShape -Kind ApplicationPool -Value 'ApplicationPoolIdentity')
+        $startModeShapes = @(Get-IisReturnShape -Kind ApplicationPool -Value 'AlwaysRunning')
+
+        for ($i = 0; $i -lt $runtimeShapes.Count; $i++) {
+            $script:SetCalls = @()
+            $script:CurRuntimeShape = $runtimeShapes[$i]
+            $script:CurIdentityShape = $identityShapes[$i]
+            $script:CurStartModeShape = $startModeShapes[$i]
+            Mock Test-Path { return $true } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+            Mock New-WebAppPool { throw 'Should not recreate existing proxy pool' }
+            Mock Get-ItemProperty {
+                switch ($Name) {
+                    'managedRuntimeVersion'          { return $script:CurRuntimeShape }
+                    'processModel.identityType'      { return $script:CurIdentityShape }
+                    'processModel.idleTimeout'       { return [TimeSpan]::Zero }
+                    'startMode'                      { return $script:CurStartModeShape }
+                    'recycling.periodicRestart.time' { return [TimeSpan]::Zero }
+                }
+            } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+            Mock Set-ItemProperty { $script:SetCalls += $Name } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+
+            Ensure-IisProxyAppPool -ProxyPoolName 'rock-production-proxy'
+
+            $script:SetCalls.Count | Should -Be 0
+        }
+    }
+
+    It 'treats IIS numeric enum values (identityType=4, startMode=1) as already matching' {
+        $script:SetCalls = @()
+        $script:NumIdentity = @(Get-IisReturnShape -Kind ApplicationPool -Value '4')[0]
+        $script:NumStartMode = @(Get-IisReturnShape -Kind ApplicationPool -Value '1')[0]
+        Mock Test-Path { return $true } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+        Mock Get-ItemProperty {
+            switch ($Name) {
+                'managedRuntimeVersion'          { return '' }
+                'processModel.identityType'      { return $script:NumIdentity }
+                'processModel.idleTimeout'       { return [TimeSpan]::Zero }
+                'startMode'                      { return $script:NumStartMode }
+                'recycling.periodicRestart.time' { return [TimeSpan]::Zero }
+            }
+        } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+        Mock Set-ItemProperty { $script:SetCalls += $Name } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+
+        Ensure-IisProxyAppPool -ProxyPoolName 'rock-production-proxy'
+
+        $script:SetCalls.Count | Should -Be 0
+    }
+
+    It 'updates only drifted properties on the proxy pool' {
+        $script:SetCalls = @()
+        $script:DriftedRuntime = @(Get-IisReturnShape -Kind ApplicationPool -Value 'v4.0')[0]
+        $script:OkIdentity = @(Get-IisReturnShape -Kind ApplicationPool -Value 'ApplicationPoolIdentity')[0]
+        $script:OkStartMode = @(Get-IisReturnShape -Kind ApplicationPool -Value 'AlwaysRunning')[0]
+        Mock Test-Path { return $true } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+        Mock Get-ItemProperty {
+            switch ($Name) {
+                'managedRuntimeVersion'          { return $script:DriftedRuntime }
+                'processModel.identityType'      { return $script:OkIdentity }
+                'processModel.idleTimeout'       { return [TimeSpan]::FromMinutes(20) }
+                'startMode'                      { return $script:OkStartMode }
+                'recycling.periodicRestart.time' { return [TimeSpan]::Zero }
+            }
+        } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+        Mock Set-ItemProperty { $script:SetCalls += $Name } -ParameterFilter { $Path -like 'IIS:\AppPools\*' }
+
+        Ensure-IisProxyAppPool -ProxyPoolName 'rock-production-proxy'
+
+        $script:SetCalls | Should -Be @('managedRuntimeVersion', 'processModel.idleTimeout')
     }
 }

@@ -272,9 +272,44 @@ function Write-RollbackProxyWebConfig {
   </system.webServer>
 </configuration>
 "@
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+    if ((Test-Path -LiteralPath $webConfigPath -PathType Leaf) -and
+        ([System.IO.File]::ReadAllText($webConfigPath, $utf8NoBom) -ceq $xml)) {
+        return
+    }
+
     $tmp = "$webConfigPath.tmp"
-    [System.IO.File]::WriteAllText($tmp, $xml, [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $webConfigPath -Force
+    [System.IO.File]::WriteAllText($tmp, $xml, $utf8NoBom)
+    try {
+        if (Test-Path -LiteralPath $webConfigPath -PathType Leaf) {
+            # Use Win32 ReplaceFileW via File.Replace instead of Move-Item -Force so
+            # IIS never sees a missing web.config (HTTP 500.19) during rollback cutover.
+            $replaced = $false
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+                try {
+                    [System.IO.File]::Replace($tmp, $webConfigPath, [NullString]::Value, $true)
+                    $replaced = $true
+                    break
+                }
+                catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                    if ($attempt -eq 5) { throw }
+                    Start-Sleep -Milliseconds 50
+                }
+            }
+            if (-not $replaced) {
+                throw "Failed to atomically replace proxy web.config at '$webConfigPath'."
+            }
+        }
+        else {
+            [System.IO.File]::Move($tmp, $webConfigPath)
+        }
+    }
+    catch {
+        if (Test-Path -LiteralPath $tmp) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
 }
 
 Import-Module WebAdministration
