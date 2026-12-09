@@ -204,7 +204,7 @@ jobs:
         if: ${{ inputs.write_connection_string }}
         run: |
           Write-Host "Catalog source: $env:DB_NAME_SOURCE"
-          "| Catalog | $env:DB_NAME_SOURCE |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "- **Catalog:** $env:DB_NAME_SOURCE" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
           if ([string]::IsNullOrWhiteSpace($env:DB_NAME_REQUESTED)) {
             Write-Host "::warning::$env:ENVIRONMENT_NAME is deploying against the shared sandbox catalog, which every pr-* site also uses. Rock migrates on startup, so this is only safe while every live environment sits on the same Rock minor version. If this environment is meant to have its own catalog, its db_name input resolved to empty -- check that the repository variable exists and is spelled as the caller expects."

@@ -236,11 +236,11 @@ jobs:
 
           case "$status" in
             identical)
-              echo "| Branch check | at the tip of \`$production_branch\` |" >> "$GITHUB_STEP_SUMMARY"
+              echo "- **Branch check:** at the tip of \`$production_branch\`" >> "$GITHUB_STEP_SUMMARY"
               ;;
             behind)
               echo "::warning::Deploying an earlier commit on '$production_branch' -- this is a rollback. File contents roll back; database migrations already applied do not."
-              echo "| Branch check | **rollback** -- an earlier commit on \`$production_branch\` |" >> "$GITHUB_STEP_SUMMARY"
+              echo "- **Branch check:** **rollback** -- an earlier commit on \`$production_branch\`" >> "$GITHUB_STEP_SUMMARY"
               ;;
             *)
               echo "::error::Ref '$REF' is not on the production branch: it is '$status' relative to '$production_branch'. Production deploys that branch, or an earlier commit on it for a rollback. Merge this into '$production_branch' first."
@@ -359,8 +359,8 @@ jobs:
           expected_minor="$(rock_minor_of_version "$expected_version")" || exit 1
 
           {
-            echo "| Rock version of ref | \`$ref_version\` |"
-            echo "| Expected (from \`$version_branch\`) | \`$expected_version\` |"
+            echo "- **Rock version of ref:** \`$ref_version\`"
+            echo "- **Expected (from \`$version_branch\`):** \`$expected_version\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$ref_minor" = "$expected_minor" ]; then
@@ -370,7 +370,7 @@ jobs:
 
           if [ "${{ inputs.acknowledge_version_change }}" = "true" ]; then
             echo "::warning::Deploying Rock $ref_version against an expected $expected_minor minor. Acknowledged by @${{ github.actor }} -- migrations will run on the first request after this deploy."
-            echo "| Version change | **acknowledged by @${{ github.actor }}** |" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Version change:** **acknowledged by @${{ github.actor }}**" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 

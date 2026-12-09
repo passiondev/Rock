@@ -192,6 +192,30 @@ class HotSwapGuardTests(unittest.TestCase):
                     f"Unguarded Set-WebConfigurationProperty in Enable-IisArrProxyConfiguration: {line.strip()}",
                 )
 
+    def test_no_workflow_step_appends_orphan_table_row_to_step_summary(self):
+        """GitHub Actions inserts a blank line between steps appending to
+        GITHUB_STEP_SUMMARY, which breaks any Markdown table split across steps.
+        Every step that writes a pipe table row to GITHUB_STEP_SUMMARY must
+        include its own table separator row (|---|---|)."""
+        import yaml
+
+        offenders = []
+        for wf_path in sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml")):
+            data = yaml.safe_load(wf_path.read_text()) or {}
+            for job_name, job in (data.get("jobs") or {}).items():
+                for step in (job.get("steps") or []):
+                    run = step.get("run") or ""
+                    if "GITHUB_STEP_SUMMARY" not in run:
+                        continue
+                    has_row = bool(
+                        re.search(r'^\s*["\']\|[^|\n]+\|', run, re.M)
+                        or re.search(r'echo\s+["\']\|[^|\n]+\|', run)
+                    )
+                    has_sep = bool(re.search(r'\|\s*---+\s*\|', run))
+                    if has_row and not has_sep:
+                        offenders.append(f"{wf_path.name}::{job_name}::{step.get('name')}")
+        self.assertEqual([], offenders, "Steps writing orphan table rows to GITHUB_STEP_SUMMARY break Markdown rendering")
+
 
 if __name__ == "__main__":
     unittest.main()
