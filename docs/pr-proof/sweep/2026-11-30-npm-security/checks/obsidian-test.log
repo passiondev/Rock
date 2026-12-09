@@ -1,0 +1,536 @@
+===== obsidian-test =====
+cwd Rock.JavaScript.Obsidian
+cmd npm test
+
+> test
+> jest
+
+ts-jest[config] (WARN) 
+    The "ts-jest" config option "isolatedModules" is deprecated and will be removed in v30.0.0. Please use "isolatedModules: true" in /agent/repos/Rock/Rock.JavaScript.Obsidian/Tests/tsconfig.json instead, see https://www.typescriptlang.org/tsconfig/#isolatedModules
+  
+ts-jest[config] (WARN) 
+    The "ts-jest" config option "isolatedModules" is deprecated and will be removed in v30.0.0. Please use "isolatedModules: true" in /agent/repos/Rock/Rock.JavaScript.Obsidian/Tests/tsconfig.json instead, see https://www.typescriptlang.org/tsconfig/#isolatedModules
+  
+ts-jest[config] (WARN) 
+    The "ts-jest" config option "isolatedModules" is deprecated and will be removed in v30.0.0. Please use "isolatedModules: true" in /agent/repos/Rock/Rock.JavaScript.Obsidian/Tests/tsconfig.json instead, see https://www.typescriptlang.org/tsconfig/#isolatedModules
+  
+PASS Tests/Services/dateAspFormatTests.spec.ts
+PASS Tests/Utility/slidingDateRange.spec.ts
+PASS Tests/Core/Utilities/rockColor.spec.ts
+PASS Tests/Services/dateToElapsedStringTests.spec.ts
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+PASS Tests/Rules/rule-notequal.spec.ts
+PASS Tests/Rules/rule-equal.spec.ts
+PASS Tests/Rules/rule-gte.spec.ts
+PASS Tests/Rules/rule-lte.spec.ts
+PASS Tests/Rules/rule-gt.spec.ts
+PASS Tests/Rules/rule-lt.spec.ts
+PASS Tests/Utility/internetCalendar.spec.ts
+PASS Tests/Controls/numberRangeBox.spec.ts
+PASS Tests/Rules/rule-ssn.spec.ts
+PASS Tests/Rules/normalizeRules.spec.ts
+PASS Tests/Rules/rule-required.spec.ts
+PASS Tests/Rules/normalizeRulesToFunctions.spec.ts
+PASS Tests/Rules/rule-email.spec.ts
+PASS Tests/Rules/rule-datekey.spec.ts
+PASS Tests/Rules/rule-url.spec.ts
+PASS Tests/Rules/rule-integer.spec.ts
+PASS Tests/Rules/rule-decimal.spec.ts
+PASS Tests/Rules/rule-startswith.spec.ts
+PASS Tests/Controls/toggle.spec.ts
+  ● Console
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got Boolean with value true. 
+        at <RockFormField modelValue=true label="" disableLabel=false  ... > 
+        at <Toggle modelValue=true label="" trueText="TrueText"  ... > 
+        at <VTUROOT>
+
+       9 |
+      10 |     it("should show default css on ON BUTTON active if no onButtonActiveCssClass prop provided", () => {
+    > 11 |         const wrapper = mount(Toggle, {
+         |                              ^
+      12 |             props: {
+      13 |                 modelValue: true,
+      14 |                 label: "",
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Object.<anonymous> (Tests/Controls/toggle.spec.ts:11:30)
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got Boolean with value false. 
+        at <RockFormField modelValue=false label="" disableLabel=false  ... > 
+        at <Toggle modelValue=false label="" trueText="TrueText"  ... > 
+        at <VTUROOT>
+
+      22 |
+      23 |     it("should show default css on OFF BUTTON active if no offButtonActiveCssClass prop provided", () => {
+    > 24 |         const wrapper = mount(Toggle, {
+         |                              ^
+      25 |             props: {
+      26 |                 modelValue: false,
+      27 |                 label: "",
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Object.<anonymous> (Tests/Controls/toggle.spec.ts:24:30)
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got Boolean with value true. 
+        at <RockFormField modelValue=true label="" disableLabel=false  ... > 
+        at <Toggle modelValue=true label="" trueText="TrueText"  ... > 
+        at <VTUROOT>
+
+      35 |
+      36 |     it("should show css on ON BUTTON active if onButtonActiveCssClass prop provided", () => {
+    > 37 |         const wrapper = mount(Toggle, {
+         |                              ^
+      38 |             props: {
+      39 |                 modelValue: true,
+      40 |                 label: "",
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Object.<anonymous> (Tests/Controls/toggle.spec.ts:37:30)
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got Boolean with value false. 
+        at <RockFormField modelValue=false label="" disableLabel=false  ... > 
+        at <Toggle modelValue=false label="" trueText="TrueText"  ... > 
+        at <VTUROOT>
+
+      49 |
+      50 |     it("should show css on OFF BUTTON active if offButtonActiveCssClass prop provided", () => {
+    > 51 |         const wrapper = mount(Toggle, {
+         |                              ^
+      52 |             props: {
+      53 |                 modelValue: false,
+      54 |                 label: "",
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Object.<anonymous> (Tests/Controls/toggle.spec.ts:51:30)
+
+PASS Tests/Rules/rule-endswith.spec.ts
+PASS Tests/Rules/normalizeRuleResult.spec.ts
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+PASS Tests/Rules/defineRule.spec.ts
+PASS Tests/Rules/parseRule.spec.ts
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+PASS Tests/Issues/issue6885.spec.ts
+PASS Tests/Utility/stringUtils.spec.ts
+PASS Tests/Controls/rockDateTime.spec.ts
+PASS Tests/Controls/rockButton.spec.ts
+PASS Tests/Utility/url.spec.ts
+PASS Tests/Utility/numberUtils.spec.ts
+PASS Tests/Controls/textBox.spec.ts
+  ● Console
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got String with value "". 
+        at <RockFormField modelValue="" onUpdate:modelValue=fn name="textbox"  ... > 
+        at <TextBox modelValue="" label="" ref="VTU_COMPONENT" > 
+        at <VTUROOT>
+
+      26 | function formFieldTests(component: ComponentObjectPropsOptions): void {
+      27 |     it("Does not render label when not passed", () => {
+    > 28 |         const wrapper = mount(component, {
+         |                              ^
+      29 |             props: {
+      30 |                 modelValue: "",
+      31 |                 label: ""
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Object.<anonymous> (Tests/Controls/rockFormFieldHelper.ts:28:30)
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got String with value "". 
+        at <RockFormField modelValue="" onUpdate:modelValue=fn name="textbox"  ... > 
+        at <TextBox modelValue="" label="This is the label" ref="VTU_COMPONENT" > 
+        at <VTUROOT>
+
+      40 |         const labelText = "This is the label";
+      41 |
+    > 42 |         const wrapper = mount(component, {
+         |                              ^
+      43 |             props: {
+      44 |                 modelValue: "",
+      45 |                 label: labelText
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Object.<anonymous> (Tests/Controls/rockFormFieldHelper.ts:42:30)
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got String with value "This is some text". 
+        at <RockFormField modelValue="This is some text" onUpdate:modelValue=fn name="textbox"  ... > 
+        at <TextBox modelValue="This is some text" label="" showCountDown=true  ... > 
+        at <VTUROOT>
+
+      29 |         const charsRemaining = maxLength - text.length;
+      30 |
+    > 31 |         const wrapper = mount(TextBox, {
+         |                              ^
+      32 |             props: {
+      33 |                 modelValue: text,
+      34 |                 label: "",
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Object.<anonymous> (Tests/Controls/textBox.spec.ts:31:30)
+
+PASS Tests/Issues/issue5604.spec.ts
+  ● Console
+
+    console.warn
+      [Vue warn]: injection "Symbol()" not found. 
+        at <RockField attribute= {
+        fieldTypeGuid: '59d5a94c-94a0-4630-b80a-bb25697d74c7',
+        attributeGuid: '4abf0bf2-49ba-4363-9d85-ac48a0f7e92a',
+        name: 'Ability Level',
+        key: 'AbilityLevel',
+        description: "The ability level of the child (used with children's check-in).",
+        isRequired: true,
+        order: 0,
+        categories: [],
+        configurationValues: {
+          definedtype: '7beef4d4-0860-4913-9a3d-857634d1bf7c',
+          allowmultiple: 'False',
+          values: '[{"value":"c4550426-ed87-4cb0-957e-c6e0bc96080f","text":"Infant","description":"The child is unable to crawl yet."},{"value":"f78d64d3-6ba1-4eca-a9ec-058fbdf8e586","text":"Crawling or Walking","description":"The child is able to crawl or walk."},{"value":"e6905502-4c23-4879-a60f-8c4ceb3ee2e9","text":"Potty Trained","description":"The child is also now potty trained."}]'
+        },
+        preHtml: null,
+        postHtml: null
+      } isCondensed=false isEditMode=true  ... > 
+        at <VTUROOT>
+
+      589 |  */
+      590 | export function useSecurityGrantToken(): Ref<string | null> {
+    > 591 |     const grant = inject<SecurityGrant>(securityGrantSymbol);
+          |                         ^
+      592 |
+      593 |     return grant ? grant.token : ref(null);
+      594 | }
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at inject (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3916:7)
+      at useSecurityGrantToken (Framework/Utility/block.ts:591:25)
+      at setup (Framework/Controls/rockField.obs:62:70)
+      at callWithErrorHandling (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:156:18)
+      at setupStatefulComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7281:25)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7242:36)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at render (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:6372:7)
+      at mount (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3841:13)
+      at Object.app.mount (node_modules/@vue/runtime-dom/dist/runtime-dom.cjs.js:1401:19)
+      at mount (node_modules/@vue/test-utils/dist/vue-test-utils.cjs.js:8415:18)
+      at Tests/Issues/issue5604.spec.ts:24:30
+      at Tests/Issues/issue5604.spec.ts:8:71
+      at Object.<anonymous>.__awaiter (Tests/Issues/issue5604.spec.ts:4:12)
+      at Object.<anonymous> (Tests/Issues/issue5604.spec.ts:23:81)
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got String with value "". 
+        at <RockFormField key=1 modelValue="" onUpdate:modelValue=fn<onUpdate:modelValue>  ... > 
+        at <DefinedValueField.Edit modelValue="" onUpdate:modelValue=fn label="Ability Level"  ... > 
+        at <AsyncComponentWrapper modelValue="" onUpdate:modelValue=fn label="Ability Level"  ... > 
+        at <RockField attribute= {
+        fieldTypeGuid: '59d5a94c-94a0-4630-b80a-bb25697d74c7',
+        attributeGuid: '4abf0bf2-49ba-4363-9d85-ac48a0f7e92a',
+        name: 'Ability Level',
+        key: 'AbilityLevel',
+        description: "The ability level of the child (used with children's check-in).",
+        isRequired: true,
+        order: 0,
+        categories: [],
+        configurationValues: {
+          definedtype: '7beef4d4-0860-4913-9a3d-857634d1bf7c',
+          allowmultiple: 'False',
+          values: '[{"value":"c4550426-ed87-4cb0-957e-c6e0bc96080f","text":"Infant","description":"The child is unable to crawl yet."},{"value":"f78d64d3-6ba1-4eca-a9ec-058fbdf8e586","text":"Crawling or Walking","description":"The child is able to crawl or walk."},{"value":"e6905502-4c23-4879-a60f-8c4ceb3ee2e9","text":"Potty Trained","description":"The child is also now potty trained."}]'
+        },
+        preHtml: null,
+        postHtml: null
+      } isCondensed=false isEditMode=true  ... > 
+        at <VTUROOT>
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5813:9)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at callWithErrorHandling (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:156:32)
+      at flushJobs (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:358:9)
+
+    console.warn
+      [Vue warn]: Invalid prop: type check failed for prop "modelValue". Expected Object, got String with value "". 
+        at <RockFormField label="" disableLabel=false help=""  ... > 
+        at <DropDownList key=0 multiple=false modelValue=""  ... > 
+        at <RockFormField key=1 modelValue="" onUpdate:modelValue=fn<onUpdate:modelValue>  ... > 
+        at <DefinedValueField.Edit modelValue="" onUpdate:modelValue=fn label="Ability Level"  ... > 
+        at <AsyncComponentWrapper modelValue="" onUpdate:modelValue=fn label="Ability Level"  ... > 
+        at <RockField attribute= {
+        fieldTypeGuid: '59d5a94c-94a0-4630-b80a-bb25697d74c7',
+        attributeGuid: '4abf0bf2-49ba-4363-9d85-ac48a0f7e92a',
+        name: 'Ability Level',
+        key: 'AbilityLevel',
+        description: "The ability level of the child (used with children's check-in).",
+        isRequired: true,
+        order: 0,
+        categories: [],
+        configurationValues: {
+          definedtype: '7beef4d4-0860-4913-9a3d-857634d1bf7c',
+          allowmultiple: 'False',
+          values: '[{"value":"c4550426-ed87-4cb0-957e-c6e0bc96080f","text":"Infant","description":"The child is unable to crawl yet."},{"value":"f78d64d3-6ba1-4eca-a9ec-058fbdf8e586","text":"Crawling or Walking","description":"The child is able to crawl or walk."},{"value":"e6905502-4c23-4879-a60f-8c4ceb3ee2e9","text":"Potty Trained","description":"The child is also now potty trained."}]'
+        },
+        preHtml: null,
+        postHtml: null
+      } isCondensed=false isEditMode=true  ... > 
+        at <VTUROOT>
+
+      at warn (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:41:13)
+      at validateProp (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4254:7)
+      at validateProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:4227:5)
+      at initProps (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:3938:5)
+      at setupComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:7240:3)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5639:7)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at mountChildren (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5335:7)
+      at mountElement (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5242:7)
+      at processElement (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5207:7)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5079:11)
+      at mountChildren (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5335:7)
+      at processFragment (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5552:7)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5065:9)
+      at mountChildren (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5335:7)
+      at mountElement (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5242:7)
+      at processElement (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5207:7)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5079:11)
+      at mountChildren (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5335:7)
+      at processFragment (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5552:7)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5065:9)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5748:11)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at setupRenderEffect (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5862:5)
+      at mountComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5652:5)
+      at processComponent (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5605:9)
+      at patch (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5091:11)
+      at ReactiveEffect.componentUpdateFn [as fn] (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5813:9)
+      at ReactiveEffect.run (node_modules/@vue/reactivity/dist/reactivity.cjs.js:182:19)
+      at instance.update (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:5854:51)
+      at callWithErrorHandling (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:156:32)
+      at flushJobs (node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:358:9)
+
+
+Test Suites: 35 passed, 35 total
+Tests:       3 skipped, 498 passed, 501 total
+Snapshots:   0 total
+Time:        9.649 s
+Ran all test suites.
+EXIT:0

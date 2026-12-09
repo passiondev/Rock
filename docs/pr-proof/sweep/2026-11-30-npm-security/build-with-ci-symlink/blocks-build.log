@@ -1,0 +1,55 @@
+===== blocks-build =====
+cwd Rock.JavaScript.Obsidian.Blocks
+cmd npm run build
+symlink: lrwxrwxrwx 1 ubuntu ubuntu 5 Nov 30 01:41 Rock.JavaScript.Obsidian/build -> Build
+
+> build
+> npm run build:types && node ../Rock.JavaScript.Obsidian/Build/rollup-mt.js rollup.config.cjs && echo '' > dist/.buildstamp && echo DONE
+
+
+> build:types
+> node ./build/build-types.js
+
+src/Administration/PageProperties/InlineCheckbox.partial.obs(14,42): error TS2307: Cannot find module '@Obsidian/Utility/component' or its corresponding type declarations.
+src/Administration/PageProperties/editPanel.partial.obs(203,87): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/PageProperties/editPanel.partial.obs(204,49): error TS2307: Cannot find module '@Obsidian/Utility/component' or its corresponding type declarations.
+src/Administration/PageProperties/editPanel.partial.obs(211,30): error TS2307: Cannot find module '@Obsidian/Utility/numberUtils' or its corresponding type declarations.
+src/Administration/PageProperties/editPanel.partial.obs(212,38): error TS2307: Cannot find module '@Obsidian/Enums/Cms/displayInNavWhen' or its corresponding type declarations.
+src/Administration/PageProperties/editPanel.partial.obs(213,55): error TS2307: Cannot find module '@Obsidian/Utility/guid' or its corresponding type declarations.
+src/Administration/PageProperties/viewPanel.partial.obs(23,48): error TS2307: Cannot find module '@Obsidian/Core/Controls/valueDetailListItemBuilder' or its corresponding type declarations.
+src/Administration/SparkConnectedServices/rockIntelligence.partial.obs(146,30): error TS2307: Cannot find module '@Obsidian/Directives/tooltip' or its corresponding type declarations.
+src/Administration/SparkConnectedServices/rockIntelligence.partial.obs(147,42): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/SparkConnectedServices/rockIntelligence.partial.obs(148,36): error TS2307: Cannot find module '@Obsidian/Utility/dialogs' or its corresponding type declarations.
+src/Administration/SparkConnectedServices/rockIntelligence.partial.obs(151,38): error TS2307: Cannot find module '@Obsidian/Utility/numberUtils' or its corresponding type declarations.
+src/Administration/chooseExperienceMode.obs(56,42): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/chooseExperienceMode.obs(57,27): error TS2307: Cannot find module '@Obsidian/Utility/dialogs' or its corresponding type declarations.
+src/Administration/externalApplicationList.obs(61,66): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/externalApplicationList.obs(62,32): error TS2307: Cannot find module '@Obsidian/SystemGuids/entityType' or its corresponding type declarations.
+src/Administration/externalApplicationList.obs(64,63): error TS2307: Cannot find module '@Obsidian/Controls/grid' or its corresponding type declarations.
+src/Administration/externalApplicationList.obs(91,13): error TS2322: Type 'GridDataBag | undefined' is not assignable to type 'GridDataBag'.
+  Type 'undefined' is not assignable to type 'GridDataBag'.
+src/Administration/notificationList.obs(29,23): error TS2307: Cannot find module '@Obsidian/Templates/block' or its corresponding type declarations.
+src/Administration/notificationList.obs(30,112): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/notificationList.obs(35,59): error TS2307: Cannot find module '@Obsidian/Enums/Communication/notificationClassification' or its corresponding type declarations.
+src/Administration/pageProperties.obs(59,29): error TS2307: Cannot find module '@Obsidian/Templates/detailBlock' or its corresponding type declarations.
+src/Administration/pageProperties.obs(60,37): error TS2307: Cannot find module '@Obsidian/Enums/Controls/detailPanelMode' or its corresponding type declarations.
+src/Administration/pageProperties.obs(64,134): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/pageProperties.obs(73,41): error TS2307: Cannot find module '@Obsidian/Utility/url' or its corresponding type declarations.
+src/Administration/pageProperties.obs(74,50): error TS2307: Cannot find module '@Obsidian/Utility/dialogs' or its corresponding type declarations.
+src/Administration/pageProperties.obs(75,32): error TS2307: Cannot find module '@Obsidian/SystemGuids/entityType' or its corresponding type declarations.
+src/Administration/sparkConnectedServices.obs(129,66): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/sparkConnectedServices.obs(130,27): error TS2307: Cannot find module '@Obsidian/Utility/dialogs' or its corresponding type declarations.
+src/Administration/sparkConnectedServices.obs(134,29): error TS2307: Cannot find module '@Obsidian/Utility/stringUtils' or its corresponding type declarations.
+src/Administration/sparkConnectedServices.obs(135,34): error TS2307: Cannot find module '@Obsidian/Utility/rockDateTime' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(359,29): error TS2307: Cannot find module '@Obsidian/Enums/Controls/btnType' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(368,112): error TS2307: Cannot find module '@Obsidian/Utility/block' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(370,39): error TS2307: Cannot find module '@Obsidian/Utility/enumUtils' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(374,29): error TS2307: Cannot find module '@Obsidian/Utility/dialogs' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(380,45): error TS2307: Cannot find module '@Obsidian/Utility/stringUtils' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(382,59): error TS2307: Cannot find module '@Obsidian/Enums/Observability/featureFlags' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(383,55): error TS2307: Cannot find module '@Obsidian/Enums/Observability/traceLevel' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(384,57): error TS2307: Cannot find module '@Obsidian/Enums/Security/captchaMode' or its corresponding type declarations.
+src/Administration/systemConfiguration.obs(385,36): error TS2307: Cannot find module '@Obsidian/Utility/numberUtils' or its corresponding type declarations.
+Project 'src/Administration/tsconfig.json' failed to build in 3,475ms.
+Build completed in 3.5s.
+Error: The following projects never attempted to build: src/Administration/tsconfig.json, src/AI/tsconfig.json, src/Bus/tsconfig.json, src/CheckIn/tsconfig.json, src/Cms/tsconfig.json, src/Communication/tsconfig.json, src/Core/tsconfig.json, src/Crm/tsconfig.json, src/Engagement/tsconfig.json, src/Event/tsconfig.json, src/Example/tsconfig.json, src/Finance/tsconfig.json, src/Group/tsconfig.json, src/Lms/tsconfig.json, src/Mobile/tsconfig.json, src/Prayer/tsconfig.json, src/Reporting/tsconfig.json, src/Security/tsconfig.json, src/Tv/tsconfig.json, src/Utility/tsconfig.json, src/WebFarm/tsconfig.json, src/WorkFlow/tsconfig.json

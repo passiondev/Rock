@@ -1,0 +1,42 @@
+===== blocks-lint =====
+cwd Rock.JavaScript.Obsidian.Blocks
+cmd npm run lint
+
+> lint
+> eslint --ext .ts --ext .obs src
+
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/src/Communication/communicationEntryWizard.obs
+  278:14  warning  'CommunicationEntryWizardCustomTextBag' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/src/Core/binaryFileTypeList.obs
+  86:160  warning  'SelectColumn' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  86:207  warning  'Column' is defined but never used. Allowed unused vars must match /^_/u        @typescript-eslint/no-unused-vars
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/src/Engagement/ConnectionsHub/requestTable.partial.obs
+  75:14  warning  'ref' is defined but never used. Allowed unused vars must match /^_/u                   @typescript-eslint/no-unused-vars
+  75:29  warning  'watch' is defined but never used. Allowed unused vars must match /^_/u                 @typescript-eslint/no-unused-vars
+  75:46  warning  'Prop' is defined but never used. Allowed unused vars must match /^_/u                  @typescript-eslint/no-unused-vars
+  76:14  warning  'useVModelPassthrough' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  79:14  warning  'ListItemBag' is defined but never used. Allowed unused vars must match /^_/u           @typescript-eslint/no-unused-vars
+  83:14  warning  'request' is defined but never used. Allowed unused vars must match /^_/u               @typescript-eslint/no-unused-vars
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/src/Engagement/ConnectionsHub/viewDockedPanelBody.partial.obs
+  875:5  warning  Missing return type on function  @typescript-eslint/explicit-function-return-type
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/src/Store/PackageDetail/editPanel.partial.obs
+  13:14  warning  'propertyRef' is defined but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/src/Store/PackageDetail/viewPanel.partial.obs
+  150:11  warning  'props' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  169:5   warning  Missing return type on function                                                   @typescript-eslint/explicit-function-return-type
+  173:5   warning  Missing return type on function                                                   @typescript-eslint/explicit-function-return-type
+  177:5   warning  Missing return type on function                                                   @typescript-eslint/explicit-function-return-type
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian.Blocks/src/Store/packageDetail.obs
+  31:11  warning  'invokeBlockAction' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+  40:11  warning  'errorMessage' is assigned a value but never used. Allowed unused vars must match /^_/u       @typescript-eslint/no-unused-vars
+
+✖ 17 problems (0 errors, 17 warnings)
+
+EXIT:0

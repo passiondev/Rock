@@ -1,0 +1,18 @@
+===== obsidian-lint =====
+cwd Rock.JavaScript.Obsidian
+cmd npm run lint
+
+> lint
+> eslint --ext .ts --ext .obs Framework
+
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian/Framework/Controls/Internal/reminderButton.obs
+  20:11  warning  'props' is assigned a value but never used. Allowed unused vars must match /^_/u  @typescript-eslint/no-unused-vars
+
+/agent/repos/Rock/Rock.JavaScript.Obsidian/Framework/FieldTypes/textFieldComponents.ts
+  184:1  warning  Unexpected tab character  no-tabs
+  216:1  warning  Unexpected tab character  no-tabs
+
+✖ 3 problems (0 errors, 3 warnings)
+
+EXIT:0
