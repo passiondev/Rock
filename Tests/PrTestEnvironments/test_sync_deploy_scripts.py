@@ -97,10 +97,32 @@ class SyncDeployScriptsSafetyGuardsTests(unittest.TestCase):
 
     def test_script_reads_production_branch_from_default_branch_via_api(self):
         self.assertIn(
-            "repos/$Repository/contents/$configPath?ref=$DefaultBranch",
+            "repos/$Repository/contents/${configPath}?ref=$DefaultBranch",
             self.script_text,
-            "productionBranch must be read from default_branch over the GitHub API, "
-            "never from the local checkout",
+            "productionBranch must be read from default_branch over the GitHub API "
+            "using braced ${configPath}?ref=... (PowerShell treats `?` as part of a "
+            "variable name in double-quoted strings), never from the local checkout",
+        )
+
+    def test_no_unbraced_variable_before_query_string_in_powershell_scripts(self):
+        """Prevent the PowerShell `$var?query` interpolation bug class across all
+        workflow/deployment scripts: in double-quoted PowerShell strings, `?` is
+        valid inside a variable name, so `"$path?ref=x"` looks up `$path?ref` and
+        throws under Set-StrictMode instead of interpolating `$path`."""
+        unbraced_query = re.compile(r'"[^"\n]*\$[A-Za-z_][A-Za-z0-9_]*\?[A-Za-z_][^"\n]*"')
+        offenders = []
+        for root_dir in (REPO_ROOT / ".github", REPO_ROOT / "Deployment"):
+            for path in sorted(root_dir.rglob("*.ps1")):
+                for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                    if line.lstrip().startswith("#"):
+                        continue
+                    if unbraced_query.search(line):
+                        offenders.append(f"{path.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
+        self.assertEqual(
+            offenders,
+            [],
+            "Found unbraced $var?query interpolation in PowerShell double-quoted string(s); "
+            "use ${var}?query or backtick-escape ``? instead:\n" + "\n".join(offenders),
         )
 
     def test_script_enforces_dry_run_and_queue_prefix_isolation(self):

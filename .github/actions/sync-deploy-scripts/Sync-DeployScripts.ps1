@@ -224,12 +224,26 @@ function Get-ProductionBranchFromApi {
     [OutputType([string])]
     param(
         [Parameter(Mandatory = $true)][string]$Repository,
-        [Parameter(Mandatory = $true)][string]$DefaultBranch
+        [Parameter(Mandatory = $true)][string]$DefaultBranch,
+        [Parameter(Mandatory = $false)][scriptblock]$InvokeApi
     )
 
     $configPath = '.github/pr-test-environments.json'
-    $rawContent = & gh api "repos/$Repository/contents/$configPath?ref=$DefaultBranch" --jq '.content' 2>$null
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($rawContent -join ''))) {
+    # Brace ${configPath}: in PowerShell double-quoted strings, `?` is a valid
+    # variable-name character, so `$configPath?ref` would fail under StrictMode.
+    $endpoint = "repos/$Repository/contents/${configPath}?ref=$DefaultBranch"
+
+    if ($null -ne $InvokeApi) {
+        $rawContent = & $InvokeApi $endpoint
+    }
+    else {
+        $rawContent = & gh api $endpoint --jq '.content' 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            return ''
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace(($rawContent -join ''))) {
         return ''
     }
 
