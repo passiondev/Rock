@@ -102,6 +102,9 @@ name: Deployment Pipeline Tests
       - 'Rock/Jobs/RockCleanup.cs'
       - 'Rock/Model/Workflow/Workflow/WorkflowService.cs'
       - 'Rock/Model/CodeGenerated/WorkflowService.CodeGenerated.cs'
+      # Guarded by test_twilio_delivery_error_visibility_guard.py so Twilio delivery errors stay logged and surfaced.
+      - 'Rock/Communication/Transport/Twilio.cs'
+      - 'RockWeb/App_Code/TwilioDefaultResponseAsync.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The
@@ -168,6 +171,9 @@ name: Deployment Pipeline Tests
       - 'Rock/Jobs/RockCleanup.cs'
       - 'Rock/Model/Workflow/Workflow/WorkflowService.cs'
       - 'Rock/Model/CodeGenerated/WorkflowService.CodeGenerated.cs'
+      # Guarded by test_twilio_delivery_error_visibility_guard.py so Twilio delivery errors stay logged and surfaced.
+      - 'Rock/Communication/Transport/Twilio.cs'
+      - 'RockWeb/App_Code/TwilioDefaultResponseAsync.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The

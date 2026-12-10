@@ -154,16 +154,19 @@ public abstract class TwilioDefaultResponseAsync : IAsyncResult
         {
             LogRequest();
 
-            if ( request.Form["SmsStatus"] != null )
+            var messageStatus = !string.IsNullOrWhiteSpace( request.Form["SmsStatus"] )
+                ? request.Form["SmsStatus"]
+                : request.Form["MessageStatus"];
+
+            if ( messageStatus != null )
             {
-                switch ( request.Form["SmsStatus"] )
+                if ( messageStatus.Equals( "received", StringComparison.OrdinalIgnoreCase ) )
                 {
-                    case "received":
-                        MessageReceived();
-                        break;
-                    case "undelivered":
-                        MessageUndelivered();
-                        break;
+                    MessageReceived();
+                }
+                else if ( Rock.Communication.Transport.Twilio.IsDeliveryFailureStatus( messageStatus ) )
+                {
+                    MessageUndelivered( messageStatus );
                 }
 
                 response.StatusCode = 200;
@@ -179,15 +182,20 @@ public abstract class TwilioDefaultResponseAsync : IAsyncResult
     }
 
     /// <summary>
-    /// Messages the undelivered.
+    /// Handles Twilio <c>undelivered</c> and <c>failed</c> status callbacks by persisting the
+    /// Twilio error code and plain-English description on <see cref="CommunicationRecipient.StatusNote"/>
+    /// and emitting a structured warning log for developer triage.
     /// </summary>
-    private void MessageUndelivered()
+    /// <param name="messageStatus">The delivery failure status reported by Twilio.</param>
+    private void MessageUndelivered( string messageStatus )
     {
         var request = _context.Request;
 
         if ( request.Form["MessageSid"].IsNotNullOrWhiteSpace() )
         {
             var messageSid = request.Form["MessageSid"];
+            var errorCode = request.Form["ErrorCode"];
+            var errorMessage = request.Form["ErrorMessage"];
 
             // get communication from the message side
             using ( RockContext rockContext = new RockContext() )
@@ -202,12 +210,29 @@ public abstract class TwilioDefaultResponseAsync : IAsyncResult
                 if ( communicationRecipient != null )
                 {
                     communicationRecipient.Status = CommunicationRecipientStatus.Failed;
-                    communicationRecipient.StatusNote = "Message failure notified from Twilio on " + RockDateTime.Now.ToString();
+                    communicationRecipient.StatusNote = Rock.Communication.Transport.Twilio.FormatDeliveryFailureStatusNote(
+                        errorCode,
+                        errorMessage,
+                        RockDateTime.Now );
                     rockContext.SaveChanges();
+
+                    _logger.LogWarning(
+                        "Twilio reported SMS delivery failure. CommunicationId={CommunicationId}, CommunicationRecipientId={CommunicationRecipientId}, MessageSid={MessageSid}, Status={Status}, ErrorCode={ErrorCode}, ErrorMessage={ErrorMessage}",
+                        communicationRecipient.CommunicationId,
+                        communicationRecipient.Id,
+                        messageSid,
+                        messageStatus,
+                        errorCode ?? string.Empty,
+                        errorMessage ?? string.Empty );
                 }
                 else
                 {
-                    _logger.LogInformation( $"No recipient was found in Rock with UniqueMessageId matching the specified MessageSid from Twilio: {messageSid}" );
+                    _logger.LogWarning(
+                        "Twilio reported SMS delivery failure for an unmatched MessageSid. MessageSid={MessageSid}, Status={Status}, ErrorCode={ErrorCode}, ErrorMessage={ErrorMessage}",
+                        messageSid,
+                        messageStatus,
+                        errorCode ?? string.Empty,
+                        errorMessage ?? string.Empty );
                 }
             }
         }
