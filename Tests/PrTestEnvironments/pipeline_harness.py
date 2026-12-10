@@ -223,6 +223,18 @@ def strip_bash_comments(text):
     return "\n".join("" if line.lstrip().startswith("#") else line for line in text.splitlines())
 
 
+def strip_csharp_comments(text):
+    """`text` with C# `//` and `/* ... */` comments blanked outside string literals, line numbers preserved."""
+    pattern = re.compile(
+        r'"(?:\\.|[^"\\])*"|@"(?:""|[^"])*"|//[^\n]*|/\*.*?\*/',
+        re.DOTALL,
+    )
+    return pattern.sub(
+        lambda m: ("\n" * m.group(0).count("\n")) if m.group(0).startswith(("//", "/*")) else m.group(0),
+        text,
+    )
+
+
 def powershell_function(text, name):
     """The body of one PowerShell function, from its declaration to the next one.
 

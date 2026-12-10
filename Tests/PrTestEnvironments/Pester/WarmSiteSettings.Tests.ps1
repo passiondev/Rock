@@ -26,7 +26,7 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot 'ScriptFunctions.psm1') -Force
 
     $script:DeployScript = Get-RepositoryPath 'Deployment/PrTestEnvironments/Deploy-RockEnvironment.ps1'
-    . (Import-ScriptFunction -Path $script:DeployScript -Name 'Set-WarmSiteSettings')
+    . (Import-ScriptFunction -Path $script:DeployScript -Name @('Set-IisAppPoolRecycleSchedule', 'Set-WarmSiteSettings'))
 }
 
 Describe 'Set-WarmSiteSettings' {

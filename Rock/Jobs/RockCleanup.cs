@@ -1250,33 +1250,139 @@ namespace Rock.Jobs
         internal const int MaxWorkflowDeleteLimit = 100000;
 
         /// <summary>
-        /// Builds a SARGable, set-based query of expired <see cref="Workflow"/> IDs for a single
-        /// <see cref="WorkflowType"/> that are eligible for deletion without per-row N+1 checks.
-        /// Preserves the custom retention rule (SK: 01-08-2025) allowing deletion of
-        /// <see cref="ConnectionRequestWorkflow"/>-linked workflows once their
-        /// <see cref="Workflow.CompletedDateTime"/> passes the retention cutoff.
+        /// Maximum number of workflow IDs deleted per atomic SQL batch.
+        /// Kept small (&lt;= 250) to stay well under SQL Server's 2,100-parameter limit
+        /// and keep cascading deletes on WorkflowActivity/WorkflowAction/WorkflowLog
+        /// below the 5,000-row table-lock escalation threshold.
         /// </summary>
-        internal static IQueryable<int> GetExpiredDeletableWorkflowIdsQuery(
-            IQueryable<Workflow> workflows,
-            IQueryable<ConnectionRequestWorkflow> connectionRequestWorkflows,
-            IQueryable<GroupMemberRequirement> groupMemberRequirements,
-            int workflowTypeId,
-            DateTime retentionCutoff,
-            int lastWorkflowId )
+        internal const int MaxWorkflowDeleteBatchSize = 250;
+
+        /// <summary>
+        /// Normalizes the configured job batch size into <c>[1, MaxWorkflowDeleteBatchSize]</c>.
+        /// </summary>
+        internal static int NormalizeWorkflowDeleteBatchSize( int configuredBatchAmount )
         {
-            return workflows
-                .Where( w =>
-                    w.WorkflowTypeId == workflowTypeId
-                    && w.Id > lastWorkflowId
-                    && w.CompletedDateTime.HasValue
-                    && w.ModifiedDateTime < retentionCutoff
-                    && !groupMemberRequirements.Any( gmr => gmr.DoesNotMeetWorkflowId == w.Id || gmr.WarningWorkflowId == w.Id )
-                    && (
-                        w.CompletedDateTime < retentionCutoff
-                        || !connectionRequestWorkflows.Any( crw => crw.WorkflowId == w.Id )
-                    ) )
-                .OrderBy( w => w.Id )
-                .Select( w => w.Id );
+            if ( configuredBatchAmount <= 0 )
+            {
+                return MaxWorkflowDeleteBatchSize;
+            }
+
+            return Math.Min( configuredBatchAmount, MaxWorkflowDeleteBatchSize );
+        }
+
+        /// <summary>
+        /// Drains expired workflows in round-robin batches across all eligible workflow types so
+        /// a single high-volume low-ID workflow type cannot starve higher-ID workflow types under
+        /// <paramref name="maxDeleteLimit"/>.
+        /// </summary>
+        internal static int ExecuteRoundRobinWorkflowCleanup(
+            IReadOnlyList<int> workflowTypeIds,
+            int batchSize,
+            int maxDeleteLimit,
+            Func<int, int, int, List<int>> fetchBatchIds,
+            Func<int, List<int>, int> deleteBatch )
+        {
+            if ( workflowTypeIds == null || workflowTypeIds.Count == 0 || maxDeleteLimit <= 0 )
+            {
+                return 0;
+            }
+
+            int safeBatchSize = NormalizeWorkflowDeleteBatchSize( batchSize );
+            int totalRowsDeleted = 0;
+
+            var activeCursors = new Queue<(int WorkflowTypeId, int LastWorkflowId)>();
+            foreach ( var workflowTypeId in workflowTypeIds )
+            {
+                activeCursors.Enqueue( (workflowTypeId, 0) );
+            }
+
+            while ( activeCursors.Count > 0 && totalRowsDeleted < maxDeleteLimit )
+            {
+                var (workflowTypeId, lastWorkflowId) = activeCursors.Dequeue();
+                int currentBatchSize = Math.Min( safeBatchSize, maxDeleteLimit - totalRowsDeleted );
+
+                var batchIds = fetchBatchIds( workflowTypeId, lastWorkflowId, currentBatchSize );
+                if ( batchIds == null || batchIds.Count == 0 )
+                {
+                    continue;
+                }
+
+                int nextCursor = batchIds[batchIds.Count - 1];
+                if ( nextCursor <= lastWorkflowId )
+                {
+                    continue;
+                }
+
+                totalRowsDeleted += deleteBatch( workflowTypeId, batchIds );
+
+                if ( batchIds.Count >= currentBatchSize && totalRowsDeleted < maxDeleteLimit )
+                {
+                    activeCursors.Enqueue( (workflowTypeId, nextCursor) );
+                }
+            }
+
+            return totalRowsDeleted;
+        }
+
+        /// <summary>
+        /// Atomically deletes a bounded batch of expired workflows and their eligible
+        /// <see cref="ConnectionRequestWorkflow"/> links in a single transaction while
+        /// re-asserting eligibility predicates in SQL to prevent TOCTOU over-deletion.
+        /// </summary>
+        private int DeleteExpiredWorkflowBatchAtomically( List<int> workflowIds, DateTime retentionCutoff )
+        {
+            if ( workflowIds == null || workflowIds.Count == 0 )
+            {
+                return 0;
+            }
+
+            var idParamNames = new string[workflowIds.Count];
+            var parameters = new object[workflowIds.Count + 1];
+            for ( int i = 0; i < workflowIds.Count; i++ )
+            {
+                idParamNames[i] = "@p" + i;
+                parameters[i] = workflowIds[i];
+            }
+
+            var cutoffParamName = "@p" + workflowIds.Count;
+            parameters[workflowIds.Count] = retentionCutoff;
+            var inClause = string.Join( ", ", idParamNames );
+
+            var deleteConnectionRequestsSql = $@"
+DELETE crw
+FROM [ConnectionRequestWorkflow] crw
+INNER JOIN [Workflow] w ON crw.[WorkflowId] = w.[Id]
+WHERE crw.[WorkflowId] IN ({inClause})
+  AND w.[CompletedDateTime] IS NOT NULL
+  AND w.[CompletedDateTime] < {cutoffParamName}
+  AND w.[ModifiedDateTime] < {cutoffParamName}
+  AND NOT EXISTS (SELECT 1 FROM [GroupMemberRequirement] gmr WHERE gmr.[DoesNotMeetWorkflowId] = w.[Id])
+  AND NOT EXISTS (SELECT 1 FROM [GroupMemberRequirement] gmr WHERE gmr.[WarningWorkflowId] = w.[Id])";
+
+            var deleteWorkflowsSql = $@"
+DELETE w
+FROM [Workflow] w
+WHERE w.[Id] IN ({inClause})
+  AND w.[CompletedDateTime] IS NOT NULL
+  AND w.[ModifiedDateTime] < {cutoffParamName}
+  AND NOT EXISTS (SELECT 1 FROM [GroupMemberRequirement] gmr WHERE gmr.[DoesNotMeetWorkflowId] = w.[Id])
+  AND NOT EXISTS (SELECT 1 FROM [GroupMemberRequirement] gmr WHERE gmr.[WarningWorkflowId] = w.[Id])
+  AND (
+      w.[CompletedDateTime] < {cutoffParamName}
+      OR NOT EXISTS (SELECT 1 FROM [ConnectionRequestWorkflow] crw WHERE crw.[WorkflowId] = w.[Id])
+  )";
+
+            int deletedWorkflows = 0;
+            using ( var deleteContext = CreateRockContext() )
+            {
+                deleteContext.WrapTransaction( () =>
+                {
+                    deleteContext.Database.ExecuteSqlCommand( deleteConnectionRequestsSql, parameters );
+                    deletedWorkflows = deleteContext.Database.ExecuteSqlCommand( deleteWorkflowsSql, parameters );
+                } );
+            }
+
+            return deletedWorkflows;
         }
 
         /// <summary>
@@ -1284,71 +1390,57 @@ namespace Rock.Jobs
         /// </summary>
         private int CleanUpWorkflows()
         {
-            int totalRowsDeleted = 0;
             var now = RockDateTime.Now;
-            var workflowContext = CreateRockContext();
+            var cutoffsByWorkflowTypeId = new Dictionary<int, DateTime>();
+            var eligibleWorkflowTypeIds = new List<int>();
 
-            var workflowTypeRetentionPeriods = new WorkflowTypeService( workflowContext ).Queryable().AsNoTracking()
-                .Where( wt => wt.CompletedWorkflowRetentionPeriod.HasValue )
-                .OrderBy( wt => wt.Id )
-                .Select( wt => new
-                {
-                    wt.Id,
-                    RetentionDays = wt.CompletedWorkflowRetentionPeriod.Value
-                } )
-                .ToList();
-
-            var workflowService = new WorkflowService( workflowContext );
-            var connectionRequestWorkflowService = new ConnectionRequestWorkflowService( workflowContext );
-            var groupMemberRequirementService = new GroupMemberRequirementService( workflowContext );
-
-            foreach ( var workflowType in workflowTypeRetentionPeriods )
+            using ( var workflowContext = CreateRockContext() )
             {
-                if ( totalRowsDeleted >= MaxWorkflowDeleteLimit )
-                {
-                    break;
-                }
-
-                if ( workflowType.RetentionDays < 0 || ( now - DateTime.MinValue ).TotalDays <= workflowType.RetentionDays )
-                {
-                    continue;
-                }
-
-                var retentionCutoff = now.AddDays( -workflowType.RetentionDays );
-                int lastWorkflowId = 0;
-
-                while ( totalRowsDeleted < MaxWorkflowDeleteLimit )
-                {
-                    int currentBatchSize = Math.Min( batchAmount, MaxWorkflowDeleteLimit - totalRowsDeleted );
-
-                    var workflowIdsSafeToDelete = GetExpiredDeletableWorkflowIdsQuery(
-                            workflowService.Queryable().AsNoTracking(),
-                            connectionRequestWorkflowService.Queryable().AsNoTracking(),
-                            groupMemberRequirementService.Queryable().AsNoTracking(),
-                            workflowType.Id,
-                            retentionCutoff,
-                            lastWorkflowId )
-                        .Take( currentBatchSize )
-                        .ToList();
-
-                    if ( workflowIdsSafeToDelete.Count == 0 )
+                var workflowTypeRetentionPeriods = new WorkflowTypeService( workflowContext ).Queryable().AsNoTracking()
+                    .Where( wt => wt.CompletedWorkflowRetentionPeriod.HasValue )
+                    .OrderBy( wt => wt.Id )
+                    .Select( wt => new
                     {
-                        break;
-                    }
+                        wt.Id,
+                        RetentionDays = wt.CompletedWorkflowRetentionPeriod.Value
+                    } )
+                    .ToList();
 
-                    lastWorkflowId = workflowIdsSafeToDelete[workflowIdsSafeToDelete.Count - 1];
-
-                    BulkDeleteInChunks( connectionRequestWorkflowService.Queryable().Where( c => workflowIdsSafeToDelete.Contains( c.WorkflowId ) ), batchAmount, commandTimeout );
-                    totalRowsDeleted += BulkDeleteInChunks( workflowService.Queryable().Where( a => workflowIdsSafeToDelete.Contains( a.Id ) ), batchAmount, commandTimeout );
-
-                    if ( workflowIdsSafeToDelete.Count < currentBatchSize )
+                foreach ( var workflowType in workflowTypeRetentionPeriods )
+                {
+                    if ( WorkflowService.TryGetSqlRetentionCutoff( now, workflowType.RetentionDays, out var cutoff ) )
                     {
-                        break;
+                        cutoffsByWorkflowTypeId[workflowType.Id] = cutoff;
+                        eligibleWorkflowTypeIds.Add( workflowType.Id );
                     }
                 }
+
+                if ( eligibleWorkflowTypeIds.Count == 0 )
+                {
+                    return 0;
+                }
+
+                var workflowService = new WorkflowService( workflowContext );
+                var connectionRequestWorkflowService = new ConnectionRequestWorkflowService( workflowContext );
+                var groupMemberRequirementService = new GroupMemberRequirementService( workflowContext );
+
+                return ExecuteRoundRobinWorkflowCleanup(
+                    eligibleWorkflowTypeIds,
+                    batchAmount,
+                    MaxWorkflowDeleteLimit,
+                    ( workflowTypeId, lastWorkflowId, currentBatchSize ) =>
+                        WorkflowService.GetExpiredDeletableWorkflowIdsQuery(
+                                workflowService.Queryable().AsNoTracking(),
+                                connectionRequestWorkflowService.Queryable().AsNoTracking(),
+                                groupMemberRequirementService.Queryable().AsNoTracking(),
+                                workflowTypeId,
+                                cutoffsByWorkflowTypeId[workflowTypeId],
+                                lastWorkflowId )
+                            .Take( currentBatchSize )
+                            .ToList(),
+                    ( workflowTypeId, batchIds ) =>
+                        DeleteExpiredWorkflowBatchAtomically( batchIds, cutoffsByWorkflowTypeId[workflowTypeId] ) );
             }
-
-            return totalRowsDeleted;
         }
 
         /// <summary>
