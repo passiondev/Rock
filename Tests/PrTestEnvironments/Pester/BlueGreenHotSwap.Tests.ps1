@@ -33,6 +33,7 @@ BeforeAll {
         'Ensure-IisProxyAppPool',
         'Set-IisAppPoolRecycleSchedule',
         'Ensure-IisLoopbackSlotSite',
+        'Disable-IisStandbySlotAutoStart',
         'Get-VolumeFreeGb',
         'Invoke-PreDeployDiskCleanup'
     ) -Supplied @('Write-DeployStep'))
@@ -40,7 +41,8 @@ BeforeAll {
     . (Import-ScriptFunction -Path $script:RollbackScript -Name @(
         'Resolve-RollbackStatePath',
         'Resolve-RollbackTarget',
-        'Write-RollbackProxyWebConfig'
+        'Write-RollbackProxyWebConfig',
+        'Set-RollbackSlotAutoStart'
     ))
 
     function Write-DeployStep { param([string]$Message) }
@@ -494,6 +496,7 @@ Describe 'Ensure-IisLoopbackSlotSite and Set-IisAppPoolRecycleSchedule (recycle 
                 'managedRuntimeVersion'                 { return 'v4.0' }
                 'processModel.identityType'             { return '4' }
                 'processModel.idleTimeout'              { return [TimeSpan]::Zero }
+                'autoStart'                             { return $true }
                 'startMode'                             { return '1' }
                 'processModel.startupTimeLimit'         { return [TimeSpan]::FromMinutes(5) }
                 'recycling.periodicRestart.time'        { return [TimeSpan]::Zero }
@@ -501,6 +504,7 @@ Describe 'Ensure-IisLoopbackSlotSite and Set-IisAppPoolRecycleSchedule (recycle 
                 'recycling.periodicRestart.schedule'    { return [pscustomobject]@{ Collection = @([pscustomobject]@{ value = [TimeSpan]::Parse('23:30:00') }) } }
                 'physicalPath'                          { return 'C:\inetpub\jobs-site' }
                 'applicationPool'                       { return 'rock-prod-jobs' }
+                'serverAutoStart'                       { return $true }
                 'applicationDefaults.preloadEnabled'    { return $true }
             }
         }
@@ -542,5 +546,71 @@ Describe 'Ensure-IisLoopbackSlotSite and Set-IisAppPoolRecycleSchedule (recycle 
         Set-IisAppPoolRecycleSchedule -AppPoolName 'rock-prod-jobs' -RecycleTime '23:30:00'
         $script:Cleared | Should -Be 1
         $script:Added | Should -Be @('23:30:00')
+    }
+}
+
+Describe 'Standby slot auto-start lifecycle (prevent booting parked slots on OS reboot)' {
+    It 'disables autoStart, serverAutoStart, and preloadEnabled on retired standby slot' {
+        $script:Applied = @{}
+        Mock Test-Path { return $true }
+        Mock Get-ItemProperty { return $true }
+        Mock Set-ItemProperty { $script:Applied["$Path::$Name"] = $Value }
+
+        Disable-IisStandbySlotAutoStart -SlotName 'rock-production-green'
+
+        $script:Applied['IIS:\AppPools\rock-production-green::autoStart'] | Should -BeFalse
+        $script:Applied['IIS:\Sites\rock-production-green::serverAutoStart'] | Should -BeFalse
+        $script:Applied['IIS:\Sites\rock-production-green::applicationDefaults.preloadEnabled'] | Should -BeFalse
+    }
+
+    It 'is idempotent when retired standby slot already has auto-start disabled' {
+        $script:Mutations = @()
+        Mock Test-Path { return $true }
+        Mock Get-ItemProperty { return $false }
+        Mock Set-ItemProperty { $script:Mutations += "$Path::$Name=$Value" }
+
+        Disable-IisStandbySlotAutoStart -SlotName 'rock-production-green'
+
+        $script:Mutations.Count | Should -Be 0
+    }
+
+    It 're-enables autoStart, serverAutoStart, and preloadEnabled when Ensure-IisLoopbackSlotSite promotes a parked slot' {
+        $script:Applied = @{}
+        Mock Test-Path { return $true }
+        Mock Get-ItemProperty {
+            switch ($Name) {
+                'autoStart'                          { return $false }
+                'serverAutoStart'                    { return $false }
+                'applicationDefaults.preloadEnabled' { return $false }
+                default                              { return $null }
+            }
+        }
+        Mock Set-ItemProperty { $script:Applied["$Path::$Name"] = $Value }
+        Mock Clear-ItemProperty {}
+        Mock New-ItemProperty {}
+        Mock Get-WebBinding { return @([pscustomobject]@{ bindingInformation = '127.0.0.1:18081:' }) }
+
+        Ensure-IisLoopbackSlotSite -SlotSiteName 'rock-production-green' -SlotPoolName 'rock-production-green' -PhysicalPath 'C:\inetpub\releases\next' -Port 18081
+
+        $script:Applied['IIS:\AppPools\rock-production-green::autoStart'] | Should -BeTrue
+        $script:Applied['IIS:\Sites\rock-production-green::serverAutoStart'] | Should -BeTrue
+        $script:Applied['IIS:\Sites\rock-production-green::applicationDefaults.preloadEnabled'] | Should -BeTrue
+    }
+
+    It 'toggles rollback target slot on and retired slot off symmetrically via Set-RollbackSlotAutoStart' {
+        $script:Applied = @{}
+        Mock Test-Path { return $true }
+        Mock Get-ItemProperty { return $null }
+        Mock Set-ItemProperty { $script:Applied["$Path::$Name"] = $Value }
+
+        Set-RollbackSlotAutoStart -SlotName 'rock-production-green' -Enabled $true
+        Set-RollbackSlotAutoStart -SlotName 'rock-production-blue' -Enabled $false
+
+        $script:Applied['IIS:\AppPools\rock-production-green::autoStart'] | Should -BeTrue
+        $script:Applied['IIS:\Sites\rock-production-green::serverAutoStart'] | Should -BeTrue
+        $script:Applied['IIS:\Sites\rock-production-green::applicationDefaults.preloadEnabled'] | Should -BeTrue
+        $script:Applied['IIS:\AppPools\rock-production-blue::autoStart'] | Should -BeFalse
+        $script:Applied['IIS:\Sites\rock-production-blue::serverAutoStart'] | Should -BeFalse
+        $script:Applied['IIS:\Sites\rock-production-blue::applicationDefaults.preloadEnabled'] | Should -BeFalse
     }
 }

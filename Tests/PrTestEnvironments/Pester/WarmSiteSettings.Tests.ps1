@@ -58,6 +58,7 @@ Describe 'Set-WarmSiteSettings' {
         }
 
         It 'starts the pool without waiting for a visitor to ask' {
+            $script:Applied['autoStart'] | Should -BeTrue
             $script:Applied['startMode'] | Should -Be 'AlwaysRunning'
         }
 
@@ -94,6 +95,7 @@ Describe 'Set-WarmSiteSettings' {
         It 'asks IIS to warm the application rather than waiting for a request' {
             # AlwaysRunning starts the worker process and leaves the application
             # cold. Preload is the half that runs Application_Start.
+            $script:Applied['serverAutoStart'] | Should -BeTrue
             $script:Applied['applicationDefaults.preloadEnabled'] | Should -BeTrue
         }
     }
