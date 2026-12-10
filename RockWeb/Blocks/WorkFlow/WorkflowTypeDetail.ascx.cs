@@ -755,19 +755,10 @@ This {{ Workflow.WorkflowType.WorkTerm }} does not currently require your attent
                         workflowFormService.Delete( actionType.WorkflowForm );
                     }
 
-                    // Delete any workflow actions of this type
-                    int loopCounter = 0;
-                    foreach ( var action in workflowActionService.Queryable().Where( a => a.ActionTypeId == actionType.Id ).ToList() )
-                    {
-                        workflowActionService.Delete( action );
-                        loopCounter++;
-                        if ( loopCounter > 100 )
-                        {
-                            rockContext.SaveChanges();
-                            loopCounter = 0;
-                        }
-                    }
-                    rockContext.SaveChanges();
+                    // Delete any workflow actions of this type in bounded set-based SQL batches
+                    // so deleting an action on a large persisted workflow type does not load
+                    // all historical rows into memory or time out the request.
+                    workflowActionService.DeleteByActionTypeId( actionType.Id );
 
                     workflowActionTypeService.Delete( actionType );
                 }
@@ -780,19 +771,9 @@ This {{ Workflow.WorkflowType.WorkTerm }} does not currently require your attent
                                            select activityType;
                 foreach ( var activityType in deletedActivityTypes.ToList() )
                 {
-                    // Delete any workflow activities of this type
-                    int loopCounter = 0;
-                    foreach ( var activity in workflowActivityService.Queryable().Where( a => a.ActivityTypeId == activityType.Id ).ToList() )
-                    {
-                        workflowActivityService.Delete( activity );
-                        loopCounter++;
-                        if ( loopCounter > 100 )
-                        {
-                            rockContext.SaveChanges();
-                            loopCounter = 0;
-                        }
-                    }
-                    rockContext.SaveChanges();
+                    // Delete any workflow activities (and their child actions / references) in
+                    // bounded set-based SQL batches instead of row-by-row EF deletes.
+                    workflowActivityService.DeleteByActivityTypeId( activityType.Id );
 
                     workflowActivityTypeService.Delete( activityType );
                 }
