@@ -163,9 +163,9 @@ namespace Rock.Lava.Fluid
             {
                 var task = statement.WriteToAsync( writer, encoder, fluidContext ).AsTask();
 
-                task.Wait();
+                var completion = task.GetAwaiter().GetResult();
 
-                if ( task.Result != Completion.Normal )
+                if ( completion != Completion.Normal )
                 {
                     // Stop processing the block statements
                     return;

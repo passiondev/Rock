@@ -62,5 +62,30 @@ namespace Rock.Tests.Lava.Blocks
                 }
             }
         }
+
+        [TestMethod]
+        public void NestedEntityBlock_DoesNotWrapInnerExceptionInAggregateException()
+        {
+            var template = "{% campus where:'IsActive == true' securityenabled:'false' %}{% for c in campusItems %}{% group where:'CampusId == {{ c.Id }}' securityenabled:'false' %}{% break %}{% endgroup %}{% endfor %}{% endcampus %}";
+
+            using ( var rockApp = TestHelper.CreateScopedRockAppWithMockDatabase() )
+            {
+                var rockContext = rockApp.App.CreateRockContext();
+
+                EntityTypeCache.Get<Campus>( true, rockContext );
+                rockContext.Set<Campus>().Add( new Campus { Id = 1, IsActive = true, Name = "Test Campus" } );
+
+                var engines = LavaUnitTestHelper.CurrentInstance.CreateActiveTestEngines();
+
+                foreach ( var engine in engines )
+                {
+                    LavaService.SetCurrentEngine( engine );
+                    var result = template.ResolveMergeFields( new Dictionary<string, object>(), "all" );
+
+                    Assert.IsFalse( result.Contains( "One or more errors occurred" ), result );
+                    Assert.IsFalse( result.Contains( "Where expression is incomplete" ), result );
+                }
+            }
+        }
     }
 }
