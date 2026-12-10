@@ -482,6 +482,33 @@ namespace Rock.Web
         }
 
         /// <summary>
+        /// Determines whether URL routing has been configured in <see cref="RouteTable.Routes"/>.
+        /// </summary>
+        /// <returns><c>true</c> if at least one route is registered; otherwise, <c>false</c>.</returns>
+        public static bool HasConfiguredRoutes()
+        {
+            return HasConfiguredRoutes( RouteTable.Routes );
+        }
+
+        /// <summary>
+        /// Determines whether URL routing has been configured in the specified route collection.
+        /// </summary>
+        /// <param name="routes">The route collection to inspect.</param>
+        /// <returns><c>true</c> if <paramref name="routes"/> is non-null and contains at least one route; otherwise, <c>false</c>.</returns>
+        public static bool HasConfiguredRoutes( RouteCollection routes )
+        {
+            if ( routes == null )
+            {
+                return false;
+            }
+
+            using ( routes.GetReadLock() )
+            {
+                return routes.Count > 0;
+            }
+        }
+
+        /// <summary>
         /// Reregisters the routes from PageRoute and default routes. Does not affect ODataService routes. Call this method after saving changes to PageRoute entities.
         /// </summary>
         public static void ReregisterRoutes()

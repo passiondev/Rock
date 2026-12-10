@@ -311,7 +311,7 @@ public class Mailgun : IHttpHandler
 
             if ( communicationRecipientGuid != null )
             {
-                ProcessForRecipient( communicationRecipientGuid, rockContext );
+                ProcessForRecipient( communicationRecipientGuid );
             }
 
             response.Write( string.Format( "Successfully processed '{0}' message", mailgunRequestPayload.EventType ) );
@@ -320,19 +320,33 @@ public class Mailgun : IHttpHandler
     }
 
     /// <summary>
-    /// Processes for recipient.
+    /// Processes for recipient, retrying transient concurrency conflicts with a fresh <see cref="Rock.Data.RockContext"/>.
     /// </summary>
-    /// <param name="eventType">Type of the event.</param>
     /// <param name="communicationRecipientGuid">The communication recipient unique identifier.</param>
-    /// <param name="rockContext">The rock context.</param>
-    private void ProcessForRecipient( Guid? communicationRecipientGuid, Rock.Data.RockContext rockContext )
+    private void ProcessForRecipient( Guid? communicationRecipientGuid )
     {
         if ( !communicationRecipientGuid.HasValue )
         {
             return;
         }
 
-        var communicationRecipient = new CommunicationRecipientService( rockContext ).Get( communicationRecipientGuid.Value );
+        Rock.Mailgun.MailgunUtilities.ExecuteWithConcurrencyRetry( () =>
+        {
+            using ( var recipientContext = new Rock.Data.RockContext() )
+            {
+                ProcessForRecipientAttempt( communicationRecipientGuid.Value, recipientContext );
+            }
+        } );
+    }
+
+    /// <summary>
+    /// Executes a single attempt to persist the webhook event for a communication recipient.
+    /// </summary>
+    /// <param name="communicationRecipientGuid">The communication recipient unique identifier.</param>
+    /// <param name="rockContext">The rock context for this attempt.</param>
+    private void ProcessForRecipientAttempt( Guid communicationRecipientGuid, Rock.Data.RockContext rockContext )
+    {
+        var communicationRecipient = new CommunicationRecipientService( rockContext ).Get( communicationRecipientGuid );
         if ( communicationRecipient != null && communicationRecipient.Communication != null )
         {
             
@@ -348,7 +362,11 @@ public class Mailgun : IHttpHandler
             switch ( mailgunRequestPayload.EventType )
             {
                 case "delivered":
-                    communicationRecipient.Status = CommunicationRecipientStatus.Delivered;
+                    if ( communicationRecipient.Status != CommunicationRecipientStatus.Opened )
+                    {
+                        communicationRecipient.Status = CommunicationRecipientStatus.Delivered;
+                    }
+
                     communicationRecipient.StatusNote = string.Format( "Confirmed delivered by Mailgun at {0}", timeStamp.ToString() );
                     communicationRecipient.DeliveredDateTime = timeStamp;
                     break;
