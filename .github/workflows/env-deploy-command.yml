@@ -210,13 +210,34 @@ jobs:
             Write-Host "::warning::$env:ENVIRONMENT_NAME is deploying against the shared sandbox catalog, which every pr-* site also uses. Rock migrates on startup, so this is only safe while every live environment sits on the same Rock minor version. If this environment is meant to have its own catalog, its db_name input resolved to empty -- check that the repository variable exists and is spelled as the caller expects."
           }
 
-      # What the VM runs is not what is in this repository. The scripts are synced
-      # from a bootstrap prefix that only a workflow_dispatch publishes to, so a
-      # merged fix can sit unpublished while green deploys keep running the old
-      # copy -- which is how an ACL fix sat merged for a day on 2026-08-19 while
-      # three deploys kept serving a stale stylesheet. The rest of the reasoning,
-      # and the reason this step cannot fail a deploy, are in the action. Open
-      # item 25.
+      # Auto-publish any changed Deployment/{PrTestEnvironments,Database}/*.ps1
+      # files to the target VM's bootstrap prefix before queueing the deploy
+      # command so the VM's Invoke-CommandQueuePass refreshes C:\RockDeploy on
+      # this exact run (no separate manual bootstrap dispatch needed).
+      #
+      # Safe by construction:
+      #   - Runs inside this job AFTER the `production` approval gate for
+      #     commands-prod.
+      #   - Skips InPlace dry runs (apply != true).
+      #   - Refuses to publish to bootstrap/prod/ unless github.ref_name equals
+      #     productionBranch read from default_branch over the GitHub API.
+      #   - Parse-checks every *.ps1 with PowerShell's AST parser before upload
+      #     and always sets Content-Type:text/plain; charset=utf-8.
+      - name: Sync changed deploy scripts to VM bootstrap prefix
+        uses: ./.github/actions/sync-deploy-scripts
+        with:
+          bucket: ${{ env.GCS_BUCKET }}
+          bootstrap-prefix: ${{ env.QUEUE_NAME == 'commands-prod' && 'pr-environments/bootstrap/prod/' || 'pr-environments/bootstrap/latest/' }}
+          queue-name: ${{ env.QUEUE_NAME }}
+          mode: ${{ env.DEPLOY_MODE }}
+          apply: ${{ env.APPLY }}
+          ref-name: ${{ github.ref_name }}
+          default-branch: ${{ github.event.repository.default_branch }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      # Verify that the published scripts now match this commit (and still warn
+      # loudly on dry runs or feature-branch dispatches where auto-sync skipped).
       - name: Report deploy script drift
         uses: ./.github/actions/report-script-drift
         with:

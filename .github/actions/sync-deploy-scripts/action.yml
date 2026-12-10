@@ -1,0 +1,60 @@
+name: Sync deploy scripts to GCS bootstrap prefix
+description: >
+  Auto-publishes Deployment/PrTestEnvironments/*.ps1 and Deployment/Database/*.ps1
+  to the target VM's GCS bootstrap prefix when drift exists and branch/dry-run/parse
+  safety gates pass, so the VM's Invoke-CommandQueuePass refreshes C:\RockDeploy
+  before running the queued deploy command.
+
+inputs:
+  bucket:
+    description: The GCS bucket holding the bootstrap prefix the VMs sync from.
+    required: true
+  bootstrap-prefix:
+    description: >
+      The GCS prefix the target VM syncs its deployment scripts from
+      (pr-environments/bootstrap/prod/ for production,
+      pr-environments/bootstrap/latest/ for staging and the PR fleet).
+    required: true
+  queue-name:
+    description: Target VM command queue name (commands-prod or commands).
+    required: true
+  mode:
+    description: Deployment mode (InPlace or DedicatedSite).
+    required: false
+    default: 'InPlace'
+  apply:
+    description: Whether InPlace deploy is a live apply ('true') or dry run ('false').
+    required: false
+    default: 'false'
+  ref-name:
+    description: Branch name of the workflow checkout (github.ref_name).
+    required: true
+  default-branch:
+    description: Repository default branch name (github.event.repository.default_branch).
+    required: true
+  repository:
+    description: Repository in owner/name form (github.repository).
+    required: true
+  github-token:
+    description: GitHub token used to read productionBranch from default-branch over the API.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Sync changed deploy scripts to the VM bootstrap prefix
+      shell: pwsh
+      env:
+        SYNC_BUCKET: ${{ inputs.bucket }}
+        SYNC_BOOTSTRAP_PREFIX: ${{ inputs.bootstrap-prefix }}
+        SYNC_QUEUE_NAME: ${{ inputs.queue-name }}
+        SYNC_MODE: ${{ inputs.mode }}
+        SYNC_APPLY: ${{ inputs.apply }}
+        SYNC_REF_NAME: ${{ inputs.ref-name }}
+        SYNC_DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        SYNC_REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        # Literal early-return guard so Pester can dot-source the script without executing it.
+        SYNC_SCRIPTS_INVOKED: "1"
+      run: |
+        & "$env:GITHUB_ACTION_PATH/Sync-DeployScripts.ps1"
