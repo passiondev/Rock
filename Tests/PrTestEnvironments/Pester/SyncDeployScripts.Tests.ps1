@@ -2,7 +2,24 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot 'ScriptFunctions.psm1') -Force
 
     $script:ActionScript = Get-RepositoryPath '.github/actions/sync-deploy-scripts/Sync-DeployScripts.ps1'
-    . (Import-ScriptFunction -Path $script:ActionScript -Name 'Resolve-SyncBootstrapPrefix', 'Get-SyncNormalizedHash', 'Test-SyncAllowed', 'Test-DeployScriptsParse', 'Get-ScriptsToUpload')
+    . (Import-ScriptFunction -Path $script:ActionScript -Name 'Resolve-SyncBootstrapPrefix', 'Get-SyncNormalizedHash', 'Test-SyncAllowed', 'Test-DeployScriptsParse', 'Get-ScriptsToUpload', 'Get-ProductionBranchFromApi')
+}
+
+Describe 'Get-ProductionBranchFromApi' {
+    It 'constructs the braced query-string endpoint under StrictMode and decodes productionBranch' {
+        Set-StrictMode -Version Latest
+        $script:CapturedEndpoint = $null
+        $encoded = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('{"productionBranch":"passion-19.4.4"}'))
+
+        $branch = Get-ProductionBranchFromApi -Repository 'passiondev/Rock' -DefaultBranch 'passion-19.4.4' -InvokeApi {
+            param($Endpoint)
+            $script:CapturedEndpoint = $Endpoint
+            return $encoded
+        }
+
+        $script:CapturedEndpoint | Should -Be 'repos/passiondev/Rock/contents/.github/pr-test-environments.json?ref=passion-19.4.4'
+        $branch | Should -Be 'passion-19.4.4'
+    }
 }
 
 Describe 'Resolve-SyncBootstrapPrefix' {
