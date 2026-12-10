@@ -23,6 +23,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Jobs;
 using Rock.Model;
+using WorkflowModel = Rock.Model.Workflow;
 
 namespace Rock.Tests.Jobs
 {
@@ -34,40 +35,40 @@ namespace Rock.Tests.Jobs
         {
             var cutoff = new DateTime( 2026, 6, 1, 0, 0, 0 );
 
-            var workflows = new List<Workflow>
+            var workflows = new List<WorkflowModel>
             {
                 // Eligible: completed & modified strictly before cutoff, no blockers
-                new Workflow { Id = 10, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
+                new WorkflowModel { Id = 10, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
 
                 // Ineligible: different WorkflowTypeId
-                new Workflow { Id = 11, WorkflowTypeId = 999, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
+                new WorkflowModel { Id = 11, WorkflowTypeId = 999, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
 
                 // Ineligible: not completed
-                new Workflow { Id = 12, WorkflowTypeId = 538, CompletedDateTime = null, ModifiedDateTime = cutoff.AddDays( -10 ) },
+                new WorkflowModel { Id = 12, WorkflowTypeId = 538, CompletedDateTime = null, ModifiedDateTime = cutoff.AddDays( -10 ) },
 
                 // Ineligible: modified on/after cutoff (exact boundary == cutoff must NOT delete)
-                new Workflow { Id = 13, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff },
+                new WorkflowModel { Id = 13, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff },
 
                 // Ineligible: ModifiedDateTime is null
-                new Workflow { Id = 14, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = null },
+                new WorkflowModel { Id = 14, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = null },
 
                 // Ineligible: referenced by GroupMemberRequirement.DoesNotMeetWorkflowId
-                new Workflow { Id = 15, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
+                new WorkflowModel { Id = 15, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
 
                 // Ineligible: referenced by GroupMemberRequirement.WarningWorkflowId
-                new Workflow { Id = 16, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
+                new WorkflowModel { Id = 16, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -10 ), ModifiedDateTime = cutoff.AddDays( -10 ) },
 
                 // Eligible (SK: 01-08-2025): linked to ConnectionRequestWorkflow, CompletedDateTime < cutoff
-                new Workflow { Id = 17, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -5 ), ModifiedDateTime = cutoff.AddDays( -5 ) },
+                new WorkflowModel { Id = 17, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -5 ), ModifiedDateTime = cutoff.AddDays( -5 ) },
 
                 // Ineligible (SK: 01-08-2025): linked to ConnectionRequestWorkflow, CompletedDateTime == cutoff
-                new Workflow { Id = 18, WorkflowTypeId = 538, CompletedDateTime = cutoff, ModifiedDateTime = cutoff.AddDays( -5 ) },
+                new WorkflowModel { Id = 18, WorkflowTypeId = 538, CompletedDateTime = cutoff, ModifiedDateTime = cutoff.AddDays( -5 ) },
 
                 // Eligible: CompletedDateTime >= cutoff, NOT linked to ConnectionRequestWorkflow, ModifiedDateTime < cutoff
-                new Workflow { Id = 19, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( 1 ), ModifiedDateTime = cutoff.AddDays( -5 ) },
+                new WorkflowModel { Id = 19, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( 1 ), ModifiedDateTime = cutoff.AddDays( -5 ) },
 
                 // Eligible: second expired workflow for keyset pagination check
-                new Workflow { Id = 20, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -30 ), ModifiedDateTime = cutoff.AddDays( -30 ) },
+                new WorkflowModel { Id = 20, WorkflowTypeId = 538, CompletedDateTime = cutoff.AddDays( -30 ), ModifiedDateTime = cutoff.AddDays( -30 ) },
             }.AsQueryable();
 
             var connectionRequestWorkflows = new List<ConnectionRequestWorkflow>

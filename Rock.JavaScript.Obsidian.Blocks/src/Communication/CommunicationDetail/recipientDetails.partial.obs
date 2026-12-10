@@ -65,7 +65,7 @@
             <BooleanColumn name="delivered"
                            field="delivered"
                            title="Delivered"
-                           tooltip="deliveredDateTime"
+                           :tooltip="getDeliveredTooltip"
                            :filter="booleanValueFilter">
                 <template #format="{ row }">
                     <div class="communication-detail-delivered-cell">
@@ -74,6 +74,12 @@
                     </div>
                 </template>
             </BooleanColumn>
+
+            <TextColumn v-if="hasStatusNotes"
+                        name="statusNote"
+                        field="statusNote"
+                        title="Status Note"
+                        :filter="textValueFilter" />
 
             <BooleanColumn v-if="showOpenedColumn"
                            name="opened"
@@ -268,6 +274,7 @@
 
     const gridDataSource = ref<Promise<GridDataBag>>();
     let gridData: GridDataBag | undefined;
+    const hasStatusNotes = ref(false);
 
     const isGridSettingsVisible = ref(false);
     const gridSettings = ref<GridSettingsOptions>({
@@ -350,6 +357,9 @@
 
         if (result.isSuccess && result.data?.gridData && result.data.gridDefinition) {
             gridData = reactive(result.data.gridData);
+            hasStatusNotes.value = (result.data.gridData.rows ?? []).some(
+                row => !!(row as RecipientGridRow).statusNote
+            );
             internalGridDefinition.value = result.data.gridDefinition;
             return gridData;
         }
@@ -391,7 +401,22 @@
         const recipientGridRow = (row as RecipientGridRow);
         return recipientGridRow.statusNote
             ? `Failed delivery: ${recipientGridRow.statusNote}`
-            : `Falied delivery on ${getFormattedDateTime(recipientGridRow.lastActivityDateTime)}`;
+            : `Failed delivery on ${getFormattedDateTime(recipientGridRow.lastActivityDateTime)}`;
+    }
+
+    /**
+     * Gets the tooltip for the "Delivered" column, surfacing the failure reason
+     * directly on failed rows while preserving the delivery timestamp on delivered rows.
+     *
+     * @param row The row whose tooltip to get.
+     */
+    function getDeliveredTooltip(row: Record<string, unknown>): string {
+        if (getIsRowIsDeliveryFailure(row)) {
+            return getLastActivityDateTimeTooltip(row);
+        }
+
+        const deliveredDateTime = (row as RecipientGridRow).deliveredDateTime;
+        return deliveredDateTime ? getFormattedDateTime(deliveredDateTime) : "";
     }
 
     /**

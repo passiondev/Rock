@@ -460,9 +460,9 @@ namespace Rock.Communication.Transport
                     {
                         MessageResource response = await SendToTwilioAsync( smsMessage.FromSystemPhoneNumber.Number, null, attachmentMediaUrls, message, recipient.To ).ConfigureAwait( false );
 
-                        if ( response.ErrorMessage.IsNotNullOrWhiteSpace() )
+                        if ( response.ErrorCode.HasValue || response.ErrorMessage.IsNotNullOrWhiteSpace() )
                         {
-                            sendMessageResult.Errors.Add( response.ErrorMessage );
+                            sendMessageResult.Errors.Add( FormatApiExceptionStatusNote( response.ErrorCode ?? 0, response.ErrorMessage ) );
                         }
                         else
                         {
@@ -489,6 +489,11 @@ namespace Rock.Communication.Transport
                 }
 
                 sendMessageResult.Errors.Add( unsubscribedMessageSb.ToString() );
+            }
+            catch ( TwilioExceptions.ApiException ex )
+            {
+                sendMessageResult.Errors.Add( FormatApiExceptionStatusNote( ex.Code, ex.Message ) );
+                ExceptionLogService.LogException( ex );
             }
             catch ( Exception ex )
             {
@@ -555,7 +560,7 @@ namespace Rock.Communication.Transport
                 catch ( TwilioExceptions.ApiException ex )
                 {
                     recipient.Status = CommunicationRecipientStatus.Failed;
-                    recipient.StatusNote = "Twilio Exception: " + ex.Message;
+                    recipient.StatusNote = FormatApiExceptionStatusNote( ex.Code, ex.Message );
 
                     var isOptOutErrorCode = OptOutErrorCodes.Contains( ex.Code );
                     var isInvalidNumberErrorCode = InvalidNumberErrorCodes.Contains( ex.Code );
@@ -1166,6 +1171,170 @@ namespace Rock.Communication.Transport
         {
             TwilioErrorCode.RecipientUnsubscribed
         };
+
+        /// <summary>
+        /// Maximum length for raw Twilio error messages embedded into <see cref="CommunicationRecipient.StatusNote"/>.
+        /// </summary>
+        private const int MaxStatusNoteErrorMessageLength = 200;
+
+        /// <summary>
+        /// Plain-English descriptions for common Twilio SMS and carrier delivery error codes.
+        /// </summary>
+        private static readonly Dictionary<int, string> FriendlyErrorDescriptions = new Dictionary<int, string>
+        {
+            { TwilioErrorCode.InvalidToPhoneNumber, "Invalid recipient phone number" },
+            { TwilioErrorCode.ToPhoneNumberCannotBeReached, "Recipient phone number cannot be reached" },
+            { 21408, "SMS permission is not enabled for the recipient's region" },
+            { TwilioErrorCode.RecipientUnsubscribed, "Recipient opted out (replied STOP)" },
+            { TwilioErrorCode.ToPhoneNumberNotReachable, "Recipient phone number is not reachable via SMS" },
+            { TwilioErrorCode.ToPhoneNumberNotMobile, "Recipient phone number is not a mobile number" },
+            { 30001, "Twilio message queue overflow" },
+            { 30002, "Twilio account suspended" },
+            { 30003, "Unreachable destination handset" },
+            { 30004, "Message blocked by carrier" },
+            { 30005, "Unknown or inactive destination phone number" },
+            { TwilioErrorCode.LandlineOrUnreachableCarrier, "Landline or unreachable carrier" },
+            { 30007, "Blocked by carrier spam or content filter" },
+            { 30008, "Unknown carrier delivery error" },
+            { 30019, "Message exceeded carrier size/segment limit (try shortening or removing emojis)" },
+            { 30022, "Exceeded US A2P 10DLC campaign daily message limit" },
+            { 30024, "Numeric sender ID not provisioned on carrier" },
+            { 30034, "US A2P 10DLC sender number is not registered with an approved campaign" },
+            { TwilioErrorCode.SmsNotSupportedByLandline, "SMS is not supported by landline phone number" },
+            { TwilioErrorCode.PermissionToSendNotGranted, "Permission to send a message to this recipient has not been granted" }
+        };
+
+        /// <summary>
+        /// Determines whether a Twilio webhook <c>SmsStatus</c> or <c>MessageStatus</c> value represents a delivery failure.
+        /// </summary>
+        /// <param name="messageStatus">The status string posted by Twilio.</param>
+        /// <returns><c>true</c> for <c>undelivered</c> or <c>failed</c> (case-insensitive); otherwise <c>false</c>.</returns>
+        public static bool IsDeliveryFailureStatus( string messageStatus )
+        {
+            if ( string.IsNullOrWhiteSpace( messageStatus ) )
+            {
+                return false;
+            }
+
+            var normalized = messageStatus.Trim();
+            return normalized.Equals( "undelivered", StringComparison.OrdinalIgnoreCase )
+                || normalized.Equals( "failed", StringComparison.OrdinalIgnoreCase );
+        }
+
+        /// <summary>
+        /// Returns a plain-English description for a known Twilio SMS error code, or <c>null</c> if unmapped.
+        /// </summary>
+        /// <param name="errorCode">The numeric Twilio error code.</param>
+        /// <returns>A human-readable explanation, or <c>null</c>.</returns>
+        public static string GetFriendlyErrorDescription( int errorCode )
+        {
+            return FriendlyErrorDescriptions.TryGetValue( errorCode, out var description )
+                ? description
+                : null;
+        }
+
+        /// <summary>
+        /// Formats a Twilio async delivery failure callback into a clear <see cref="CommunicationRecipient.StatusNote"/>
+        /// carrying both the exact Twilio error code for triage and a plain-English explanation for senders.
+        /// </summary>
+        /// <param name="errorCode">The <c>ErrorCode</c> form value from Twilio's status callback.</param>
+        /// <param name="errorMessage">The optional <c>ErrorMessage</c> form value from Twilio's status callback.</param>
+        /// <param name="notifiedDateTime">The timestamp when Rock received the callback.</param>
+        /// <returns>The formatted status note string.</returns>
+        public static string FormatDeliveryFailureStatusNote( string errorCode, string errorMessage, DateTime notifiedDateTime )
+        {
+            var sanitizedCode = SanitizeStatusNoteSegment( errorCode, 32 );
+            var sanitizedMessage = SanitizeStatusNoteSegment( errorMessage, MaxStatusNoteErrorMessageLength );
+            var timestamp = notifiedDateTime.ToString();
+
+            if ( sanitizedCode.IsNotNullOrWhiteSpace() )
+            {
+                string detail = null;
+                if ( int.TryParse( sanitizedCode, out var parsedCode ) )
+                {
+                    detail = GetFriendlyErrorDescription( parsedCode );
+                }
+
+                if ( detail.IsNullOrWhiteSpace() && sanitizedMessage.IsNotNullOrWhiteSpace() )
+                {
+                    detail = sanitizedMessage;
+                }
+
+                if ( detail.IsNotNullOrWhiteSpace() )
+                {
+                    return $"Twilio Error {sanitizedCode}: {detail} (notified {timestamp})";
+                }
+
+                return $"Twilio Error {sanitizedCode} (notified {timestamp})";
+            }
+
+            if ( sanitizedMessage.IsNotNullOrWhiteSpace() )
+            {
+                return $"Twilio delivery failure: {sanitizedMessage} (notified {timestamp})";
+            }
+
+            return "Message failure notified from Twilio on " + timestamp;
+        }
+
+        /// <summary>
+        /// Formats a synchronous Twilio API exception into a <see cref="CommunicationRecipient.StatusNote"/> that
+        /// preserves the numeric Twilio error code alongside the message.
+        /// </summary>
+        /// <param name="errorCode">The Twilio <c>ApiException.Code</c> value (or 0 if unavailable).</param>
+        /// <param name="exceptionMessage">The exception message text.</param>
+        /// <returns>The formatted status note string.</returns>
+        public static string FormatApiExceptionStatusNote( int errorCode, string exceptionMessage )
+        {
+            var sanitizedMessage = SanitizeStatusNoteSegment( exceptionMessage, MaxStatusNoteErrorMessageLength );
+            if ( errorCode > 0 )
+            {
+                var detail = sanitizedMessage.IsNotNullOrWhiteSpace()
+                    ? sanitizedMessage
+                    : GetFriendlyErrorDescription( errorCode );
+
+                return detail.IsNotNullOrWhiteSpace()
+                    ? $"Twilio Error {errorCode}: {detail}"
+                    : $"Twilio Error {errorCode}";
+            }
+
+            return sanitizedMessage.IsNotNullOrWhiteSpace()
+                ? "Twilio Exception: " + sanitizedMessage
+                : "Twilio Exception";
+        }
+
+        private static string SanitizeStatusNoteSegment( string value, int maxLength )
+        {
+            if ( string.IsNullOrWhiteSpace( value ) )
+            {
+                return null;
+            }
+
+            var sb = new StringBuilder( Math.Min( value.Length, maxLength ) );
+            var lastWasWhitespace = false;
+            foreach ( var ch in value.Trim() )
+            {
+                if ( char.IsControl( ch ) || char.IsWhiteSpace( ch ) )
+                {
+                    if ( !lastWasWhitespace && sb.Length > 0 )
+                    {
+                        sb.Append( ' ' );
+                        lastWasWhitespace = true;
+                    }
+                    continue;
+                }
+
+                sb.Append( ch );
+                lastWasWhitespace = false;
+            }
+
+            var cleaned = sb.ToString().Trim();
+            if ( cleaned.Length > maxLength )
+            {
+                cleaned = cleaned.Substring( 0, maxLength - 3 ).TrimEnd() + "...";
+            }
+
+            return cleaned.Length > 0 ? cleaned : null;
+        }
 
         /// <summary>
         /// Determines whether the phone number is a regular 10 digit (or longer) phone number
