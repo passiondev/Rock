@@ -1,4 +1,6 @@
 ﻿<%@ Page Language="C#" AutoEventWireup="true" Inherits="System.Web.UI.Page" %>
+<%@ Import Namespace="System.Web.Routing" %>
+<%@ Import Namespace="Rock.Web" %>
 
 <script runat="server">
 
@@ -6,7 +8,18 @@
     {
         base.OnLoad( e );
 
-        Context.Session["RockExceptionCode"] = "66";
+        if ( RockRouteHandler.HasConfiguredRoutes( RouteTable.Routes ) )
+        {
+            Response.Redirect( "~/", endResponse: false );
+            Context.ApplicationInstance?.CompleteRequest();
+            return;
+        }
+
+        if ( Context.Session != null )
+        {
+            Context.Session["RockExceptionCode"] = "66";
+        }
+
         throw new Exception( @"
 URL routing has not been configured correctly. This is usually due to an exception occurring during 
 application start-up. Please check the exception log for any recent exceptions (you may have to 

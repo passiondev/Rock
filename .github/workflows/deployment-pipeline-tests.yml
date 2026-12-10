@@ -105,6 +105,11 @@ name: Deployment Pipeline Tests
       # Guarded by test_twilio_delivery_error_visibility_guard.py so Twilio delivery errors stay logged and surfaced.
       - 'Rock/Communication/Transport/Twilio.cs'
       - 'RockWeb/App_Code/TwilioDefaultResponseAsync.cs'
+      # Guarded by test_prod_exception_noise_guards.py so trace.axd probes, /default.aspx probes, and concurrent Mailgun webhooks do not flood ExceptionLog.
+      - 'RockWeb/Default.aspx'
+      - 'Rock/Web/RockRouteHandler.cs'
+      - 'Rock.Mailgun/MailgunUtilities.cs'
+      - 'RockWeb/App_Code/Mailgun.ashx.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The
@@ -174,6 +179,11 @@ name: Deployment Pipeline Tests
       # Guarded by test_twilio_delivery_error_visibility_guard.py so Twilio delivery errors stay logged and surfaced.
       - 'Rock/Communication/Transport/Twilio.cs'
       - 'RockWeb/App_Code/TwilioDefaultResponseAsync.cs'
+      # Guarded by test_prod_exception_noise_guards.py so trace.axd probes, /default.aspx probes, and concurrent Mailgun webhooks do not flood ExceptionLog.
+      - 'RockWeb/Default.aspx'
+      - 'Rock/Web/RockRouteHandler.cs'
+      - 'Rock.Mailgun/MailgunUtilities.cs'
+      - 'RockWeb/App_Code/Mailgun.ashx.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The
