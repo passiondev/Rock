@@ -16,7 +16,7 @@ class AutoRedeployConcurrencyTests(unittest.TestCase):
         self.assertIn("rock:auto", text)
         self.assertIn("PR does not have rock:auto", text)
         self.assertIn("cancel-in-progress: true", text)
-        self.assertIn("group: pr-test-deploy-${{ github.event.pull_request.number || inputs.pr_number }}", text)
+        self.assertIn("group: pr-test-deploy-${{ github.event.pull_request.number || github.event.inputs.pr_number }}", text)
 
     def test_deploy_script_uses_per_pr_mutex_while_mutating_iis_and_files(self):
         text = DEPLOY_SCRIPT.read_text()

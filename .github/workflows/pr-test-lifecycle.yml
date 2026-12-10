@@ -1,7 +1,7 @@
 name: PR Test Environment Lifecycle
 
 "on":
-  pull_request_target:
+  pull_request:
     types: [labeled, closed]
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: pr-test-lifecycle-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: pr-test-lifecycle-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
   cancel-in-progress: false
 
 jobs:
@@ -93,6 +93,13 @@ jobs:
             const environmentDomain = config.environmentDomain || 'staging.connect.passion.team';
             if (pull.base.ref !== configuredBaseBranch) {
               core.info(`PR ${pull.number} targets ${pull.base.ref}; PR test environments are configured for ${configuredBaseBranch}.`);
+              core.setOutput('should_run', 'false');
+              return;
+            }
+
+            const head = pull.head;
+            if (head.repo?.full_name !== context.payload.repository.full_name) {
+              core.warning(`Skipping forked PR ${pull.number} from ${head.repo?.full_name || 'deleted repository'}. Only branches from ${context.payload.repository.full_name} manage shared PR test environments.`);
               core.setOutput('should_run', 'false');
               return;
             }

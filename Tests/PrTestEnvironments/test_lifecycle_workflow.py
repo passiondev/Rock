@@ -38,6 +38,8 @@ class PrTestLifecycleTests(unittest.TestCase):
         self.assertIn('rock:stop', text)
         self.assertIn('rock:destroy', text)
         self.assertIn('merged', text)
+        self.assertIn('head.repo?.full_name !== context.payload.repository.full_name', text)
+        self.assertIn('Skipping forked PR', text)
         # Queueing the command is `.github/actions/queue-vm-command` now, reached
         # through run-vm-command. Where it writes, and that the echo redacts, are
         # asserted once in

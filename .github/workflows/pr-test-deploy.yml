@@ -1,7 +1,7 @@
 name: PR Test Environment Deploy
 
 "on":
-  pull_request_target:
+  pull_request:
     types: [labeled, synchronize]
   workflow_dispatch:
     inputs:
@@ -17,7 +17,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: pr-test-deploy-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: pr-test-deploy-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
@@ -34,11 +34,11 @@ jobs:
       # Every state transition in this workflow goes through pr-test-status.js, which
       # owns the list of state labels -- so each job that makes one checks it out.
       #
-      # No `ref`, deliberately, here and in each job below. On pull_request_target
-      # that checks out the base branch's commit: the same trusted code this
-      # workflow file came from, never the PR head. These jobs hold a token that
-      # writes to the pull request, so the PR must not be able to supply the
-      # JavaScript they run.
+      # No `ref`, deliberately, here and in each job below. On `pull_request` that
+      # checks out the PR's merge commit (the same commit this workflow file came
+      # from), and under `workflow_dispatch` the dispatched ref. Forked PRs
+      # receive a read-only token and no secrets from GitHub on `pull_request`,
+      # and are rejected explicitly in `prepare` before any label write or build.
       #
       # Only the module comes from this checkout. The config below is still read
       # from the default branch through the API, not from here, for the reason
@@ -126,8 +126,8 @@ jobs:
             }
 
             const head = pull.head;
-            if (head.repo.full_name !== context.payload.repository.full_name) {
-              core.warning(`Skipping forked PR ${pull.number} from ${head.repo.full_name}. Only branches from ${context.payload.repository.full_name} can deploy to shared infrastructure.`);
+            if (head.repo?.full_name !== context.payload.repository.full_name) {
+              core.warning(`Skipping forked PR ${pull.number} from ${head.repo?.full_name || 'deleted repository'}. Only branches from ${context.payload.repository.full_name} can deploy to shared infrastructure.`);
               core.setOutput('should_deploy', 'false');
               return;
             }

@@ -46,5 +46,5 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          APPLY: ${{ github.event_name == 'schedule' && 'true' || inputs.apply }}
+          APPLY: ${{ github.event_name == 'schedule' && 'true' || github.event.inputs.apply }}
         run: bash .github/scripts/prune-pr-gcs-artifacts.sh
