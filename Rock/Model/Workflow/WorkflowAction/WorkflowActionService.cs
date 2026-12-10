@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
@@ -27,6 +28,54 @@ namespace Rock.Model
     /// </summary>
     public partial class WorkflowActionService
     {
+        /// <summary>
+        /// Default batch size for set-based deletes (kept below SQL Server's 5,000-row lock escalation threshold).
+        /// </summary>
+        public const int DefaultBulkDeleteBatchSize = 1500;
+
+        /// <summary>
+        /// Deletes all <see cref="WorkflowAction"/> records for the specified <see cref="WorkflowActionType"/>
+        /// using batched set-based SQL deletes that participate in the current <see cref="RockContext"/> transaction.
+        /// </summary>
+        /// <param name="actionTypeId">The identifier of the <see cref="WorkflowActionType"/> whose actions should be deleted.</param>
+        /// <param name="batchSize">The maximum number of rows to delete per SQL batch.</param>
+        /// <returns>The total number of <see cref="WorkflowAction"/> rows deleted.</returns>
+        public int DeleteByActionTypeId( int actionTypeId, int batchSize = DefaultBulkDeleteBatchSize )
+        {
+            if ( batchSize <= 0 )
+            {
+                throw new ArgumentOutOfRangeException( nameof( batchSize ), "Batch size must be greater than zero." );
+            }
+
+            const string deleteSql = @"
+DELETE TOP (@p1)
+FROM [WorkflowAction]
+WHERE [ActionTypeId] = @p0";
+
+            int totalDeleted = 0;
+            int batchDeleted;
+
+            do
+            {
+                batchDeleted = ExecuteSqlCommand( deleteSql, actionTypeId, batchSize );
+                totalDeleted += batchDeleted;
+            }
+            while ( batchDeleted >= batchSize );
+
+            return totalDeleted;
+        }
+
+        /// <summary>
+        /// Executes a parameterized SQL command on the underlying context database.
+        /// </summary>
+        /// <param name="sql">The SQL command text.</param>
+        /// <param name="parameters">The command parameters.</param>
+        /// <returns>The number of rows affected.</returns>
+        protected virtual int ExecuteSqlCommand( string sql, params object[] parameters )
+        {
+            return Context.Database.ExecuteSqlCommand( sql, parameters );
+        }
+
         /// <summary>
         /// Gets the active forms.
         /// </summary>
