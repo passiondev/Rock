@@ -1243,47 +1243,109 @@ namespace Rock.Jobs
         }
 
         /// <summary>
+        /// Maximum number of expired workflows deleted in a single nightly cleanup run.
+        /// Keeps <see cref="CleanUpWorkflows"/> bounded when retention is newly enabled
+        /// across many persisted workflow types so downstream cleanup steps still run.
+        /// </summary>
+        internal const int MaxWorkflowDeleteLimit = 100000;
+
+        /// <summary>
+        /// Builds a SARGable, set-based query of expired <see cref="Workflow"/> IDs for a single
+        /// <see cref="WorkflowType"/> that are eligible for deletion without per-row N+1 checks.
+        /// Preserves the custom retention rule (SK: 01-08-2025) allowing deletion of
+        /// <see cref="ConnectionRequestWorkflow"/>-linked workflows once their
+        /// <see cref="Workflow.CompletedDateTime"/> passes the retention cutoff.
+        /// </summary>
+        internal static IQueryable<int> GetExpiredDeletableWorkflowIdsQuery(
+            IQueryable<Workflow> workflows,
+            IQueryable<ConnectionRequestWorkflow> connectionRequestWorkflows,
+            IQueryable<GroupMemberRequirement> groupMemberRequirements,
+            int workflowTypeId,
+            DateTime retentionCutoff,
+            int lastWorkflowId )
+        {
+            return workflows
+                .Where( w =>
+                    w.WorkflowTypeId == workflowTypeId
+                    && w.Id > lastWorkflowId
+                    && w.CompletedDateTime.HasValue
+                    && w.ModifiedDateTime < retentionCutoff
+                    && !groupMemberRequirements.Any( gmr => gmr.DoesNotMeetWorkflowId == w.Id || gmr.WarningWorkflowId == w.Id )
+                    && (
+                        w.CompletedDateTime < retentionCutoff
+                        || !connectionRequestWorkflows.Any( crw => crw.WorkflowId == w.Id )
+                    ) )
+                .OrderBy( w => w.Id )
+                .Select( w => w.Id );
+        }
+
+        /// <summary>
         /// Cleans up completed workflows.
         /// </summary>
         private int CleanUpWorkflows()
         {
             int totalRowsDeleted = 0;
+            var now = RockDateTime.Now;
             var workflowContext = CreateRockContext();
+
+            var workflowTypeRetentionPeriods = new WorkflowTypeService( workflowContext ).Queryable().AsNoTracking()
+                .Where( wt => wt.CompletedWorkflowRetentionPeriod.HasValue )
+                .OrderBy( wt => wt.Id )
+                .Select( wt => new
+                {
+                    wt.Id,
+                    RetentionDays = wt.CompletedWorkflowRetentionPeriod.Value
+                } )
+                .ToList();
 
             var workflowService = new WorkflowService( workflowContext );
             var connectionRequestWorkflowService = new ConnectionRequestWorkflowService( workflowContext );
+            var groupMemberRequirementService = new GroupMemberRequirementService( workflowContext );
 
-            var completedWorkflows = workflowService.Queryable().AsNoTracking()
-                .Where( w => w.WorkflowType.CompletedWorkflowRetentionPeriod.HasValue && w.CompletedDateTime.HasValue
-                && RockDateTime.Now > DbFunctions.AddDays( w.ModifiedDateTime, w.WorkflowType.CompletedWorkflowRetentionPeriod ) )
-                .ToList();
-
-            List<int> workflowIdsSafeToDelete = new List<int>();
-
-            // Now, verify and build a list of workflow Ids that are OK to be deleted.
-            // And start deleting them in batches
-            foreach ( var workflow in completedWorkflows )
+            foreach ( var workflowType in workflowTypeRetentionPeriods )
             {
-                // Verify that the workflow is not being used by something important by letting CanDelete tell
-                // us if it's OK to delete.
-                if ( workflowService.IsEligibleForDelete( workflow, out _ ) )
+                if ( totalRowsDeleted >= MaxWorkflowDeleteLimit )
                 {
-                    workflowIdsSafeToDelete.Add( workflow.Id );
+                    break;
                 }
 
-                // to prevent a SQL complexity exception, do a bulk delete anytime the workflowIdsSafeToDelete gets too big
-                if ( workflowIdsSafeToDelete.Count >= batchAmount )
+                if ( workflowType.RetentionDays < 0 || ( now - DateTime.MinValue ).TotalDays <= workflowType.RetentionDays )
                 {
+                    continue;
+                }
+
+                var retentionCutoff = now.AddDays( -workflowType.RetentionDays );
+                int lastWorkflowId = 0;
+
+                while ( totalRowsDeleted < MaxWorkflowDeleteLimit )
+                {
+                    int currentBatchSize = Math.Min( batchAmount, MaxWorkflowDeleteLimit - totalRowsDeleted );
+
+                    var workflowIdsSafeToDelete = GetExpiredDeletableWorkflowIdsQuery(
+                            workflowService.Queryable().AsNoTracking(),
+                            connectionRequestWorkflowService.Queryable().AsNoTracking(),
+                            groupMemberRequirementService.Queryable().AsNoTracking(),
+                            workflowType.Id,
+                            retentionCutoff,
+                            lastWorkflowId )
+                        .Take( currentBatchSize )
+                        .ToList();
+
+                    if ( workflowIdsSafeToDelete.Count == 0 )
+                    {
+                        break;
+                    }
+
+                    lastWorkflowId = workflowIdsSafeToDelete[workflowIdsSafeToDelete.Count - 1];
+
                     BulkDeleteInChunks( connectionRequestWorkflowService.Queryable().Where( c => workflowIdsSafeToDelete.Contains( c.WorkflowId ) ), batchAmount, commandTimeout );
                     totalRowsDeleted += BulkDeleteInChunks( workflowService.Queryable().Where( a => workflowIdsSafeToDelete.Contains( a.Id ) ), batchAmount, commandTimeout );
-                    workflowIdsSafeToDelete = new List<int>();
-                }
-            }
 
-            if ( workflowIdsSafeToDelete.Any() )
-            {
-                BulkDeleteInChunks( connectionRequestWorkflowService.Queryable().Where( c => workflowIdsSafeToDelete.Contains( c.WorkflowId ) ), batchAmount, commandTimeout );
-                totalRowsDeleted += BulkDeleteInChunks( workflowService.Queryable().Where( a => workflowIdsSafeToDelete.Contains( a.Id ) ), batchAmount, commandTimeout );
+                    if ( workflowIdsSafeToDelete.Count < currentBatchSize )
+                    {
+                        break;
+                    }
+                }
             }
 
             return totalRowsDeleted;

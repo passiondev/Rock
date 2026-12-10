@@ -5077,7 +5077,11 @@ function Ensure-IisLoopbackSlotSite {
         [Parameter(Mandatory = $true)][string]$SlotSiteName,
         [Parameter(Mandatory = $true)][string]$SlotPoolName,
         [Parameter(Mandatory = $true)][string]$PhysicalPath,
-        [Parameter(Mandatory = $true)][int]$Port
+        [Parameter(Mandatory = $true)][int]$Port,
+        # Web slots recycle at 04:00 (after DST repeat window, before morning traffic).
+        # The dedicated jobs slot overrides this to 23:30 so nightly Rock Cleanup (01:00)
+        # and Update Persisted Attribute Values (05:15) are never hard-killed mid-run.
+        [string]$RecycleTime = '04:00:00'
     )
 
     if (-not (Test-Path "IIS:\AppPools\$SlotPoolName")) {
@@ -5089,12 +5093,13 @@ function Ensure-IisLoopbackSlotSite {
     Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name startMode -Value "AlwaysRunning"
     Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name processModel.startupTimeLimit -Value ([TimeSpan]::FromMinutes(5))
     Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    $expectedRecycleSpan = [TimeSpan]::Parse($RecycleTime)
     $scheduleMatches = $false
     try {
         $sched = Get-ItemProperty -Path "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule -ErrorAction SilentlyContinue
         if ($null -ne $sched -and $null -ne $sched.PSObject.Properties['Collection']) {
             $items = @($sched.Collection)
-            if ($items.Count -eq 1 -and ([string]$items[0].value -eq '04:00:00' -or $items[0].value -eq ([TimeSpan]::FromHours(4)))) {
+            if ($items.Count -eq 1 -and ([string]$items[0].value -eq $RecycleTime -or $items[0].value -eq $expectedRecycleSpan)) {
                 $scheduleMatches = $true
             }
         }
@@ -5102,7 +5107,7 @@ function Ensure-IisLoopbackSlotSite {
     catch { }
     if (-not $scheduleMatches) {
         Clear-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule
-        New-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule -Value @{ value = "04:00:00" } | Out-Null
+        New-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule -Value @{ value = $RecycleTime } | Out-Null
     }
 
     if (-not (Test-Path "IIS:\Sites\$SlotSiteName")) {
@@ -5632,7 +5637,7 @@ try {
             # Start dedicated single-instance jobs slot ONLY if this environment runs RockJobs.
             if ($shouldRunJobs) {
                 Sync-JobsSlotDirectory -JobsSitePath $jobsSiteRoot -ReleasePath $preparedAtomic.ReleasePath -SharedRoot $atomicLayout.SharedRoot -JobsPoolName $jobsPoolName
-                Ensure-IisLoopbackSlotSite -SlotSiteName $jobsSiteName -SlotPoolName $jobsPoolName -PhysicalPath $jobsSiteRoot -Port 18099
+                Ensure-IisLoopbackSlotSite -SlotSiteName $jobsSiteName -SlotPoolName $jobsPoolName -PhysicalPath $jobsSiteRoot -Port 18099 -RecycleTime '23:30:00'
                 Start-WebAppPool -Name $jobsPoolName -ErrorAction Continue
                 Start-Website -Name $jobsSiteName -ErrorAction Continue
                 try {
@@ -5792,7 +5797,7 @@ try {
 
     if ($startJobsAfterHealth -and $null -ne $deferredJobsContext) {
         Sync-JobsSlotDirectory -JobsSitePath $deferredJobsContext.JobsSitePath -ReleasePath $deferredJobsContext.ReleasePath -SharedRoot $deferredJobsContext.SharedRoot -JobsPoolName $deferredJobsContext.JobsPoolName
-        Ensure-IisLoopbackSlotSite -SlotSiteName $deferredJobsContext.JobsSiteName -SlotPoolName $deferredJobsContext.JobsPoolName -PhysicalPath $deferredJobsContext.JobsSitePath -Port 18099
+        Ensure-IisLoopbackSlotSite -SlotSiteName $deferredJobsContext.JobsSiteName -SlotPoolName $deferredJobsContext.JobsPoolName -PhysicalPath $deferredJobsContext.JobsSitePath -Port 18099 -RecycleTime '23:30:00'
         Start-WebAppPool -Name $deferredJobsContext.JobsPoolName -ErrorAction Continue
         Start-Website -Name $deferredJobsContext.JobsSiteName -ErrorAction Continue
         Write-DeployStep "Started isolated single-instance jobs slot '$($deferredJobsContext.JobsSiteName)' after single-writer migrations completed."
