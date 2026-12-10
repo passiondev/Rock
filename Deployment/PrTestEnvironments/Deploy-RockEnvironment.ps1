@@ -1382,6 +1382,10 @@ function Set-WarmSiteSettings {
     # or a recycle. AlwaysRunning has WAS start it immediately instead of leaving
     # the cost for whoever browses to the site first. IIS WebAdministration can
     # return either 'AlwaysRunning' or its numeric enum '1'.
+    $currentAutoStart = & $readIisValue $poolPath 'autoStart'
+    if ($currentAutoStart -ne $true -and ([string]$currentAutoStart -ine 'true')) {
+        Set-ItemProperty $poolPath -Name autoStart -Value $true
+    }
     $currentStartMode = [string](& $readIisValue $poolPath 'startMode')
     if ($currentStartMode -ne 'AlwaysRunning' -and $currentStartMode -ne '1') {
         Set-ItemProperty $poolPath -Name startMode -Value "AlwaysRunning"
@@ -1411,6 +1415,10 @@ function Set-WarmSiteSettings {
     # up without it should serve a slow first request, not fail the deploy.
     try {
         $siteIisPath = "IIS:\Sites\$SiteName"
+        $currentServerAutoStart = & $readIisValue $siteIisPath 'serverAutoStart'
+        if ($currentServerAutoStart -ne $true -and ([string]$currentServerAutoStart -ine 'true')) {
+            Set-ItemProperty $siteIisPath -Name serverAutoStart -Value $true
+        }
         if ((& $readIisValue $siteIisPath 'applicationDefaults.preloadEnabled') -ne $true) {
             Set-ItemProperty $siteIisPath -Name applicationDefaults.preloadEnabled -Value $true
         }
@@ -5190,6 +5198,10 @@ function Ensure-IisLoopbackSlotSite {
     if ((& $readIisValue $poolPath 'processModel.idleTimeout') -ne ([TimeSpan]::Zero)) {
         Set-ItemProperty $poolPath -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
     }
+    $currentAutoStart = & $readIisValue $poolPath 'autoStart'
+    if ($currentAutoStart -ne $true -and ([string]$currentAutoStart -ine 'true')) {
+        Set-ItemProperty $poolPath -Name autoStart -Value $true
+    }
     $currentStartMode = [string](& $readIisValue $poolPath 'startMode')
     if ($currentStartMode -ne 'AlwaysRunning' -and $currentStartMode -ne '1') {
         Set-ItemProperty $poolPath -Name startMode -Value "AlwaysRunning"
@@ -5218,11 +5230,67 @@ function Ensure-IisLoopbackSlotSite {
         }
     }
     try {
+        $currentServerAutoStart = & $readIisValue $sitePath 'serverAutoStart'
+        if ($currentServerAutoStart -ne $true -and ([string]$currentServerAutoStart -ine 'true')) {
+            Set-ItemProperty $sitePath -Name serverAutoStart -Value $true
+        }
         $currentPreload = & $readIisValue $sitePath 'applicationDefaults.preloadEnabled'
         if ($currentPreload -ne $true -and ([string]$currentPreload -ine 'true')) {
             Set-ItemProperty $sitePath -Name applicationDefaults.preloadEnabled -Value $true
         }
     } catch { }
+}
+
+function Disable-IisStandbySlotAutoStart {
+    <#
+    .SYNOPSIS
+        Prevent a drained/stopped Blue/Green standby slot from booting on OS restart.
+
+    .DESCRIPTION
+        Stopping a Blue/Green pool after cutover leaves its IIS autoStart,
+        serverAutoStart, and preloadEnabled flags set to True from when it was
+        active. On the next Windows Server reboot IIS would boot both Blue and
+        Green simultaneously alongside the jobs slot, wasting RAM and starving
+        the active slot during cold start. Ensure-IisLoopbackSlotSite re-enables
+        these flags when the slot is promoted on a future deploy.
+    #>
+    param([Parameter(Mandatory = $true)][string]$SlotName)
+
+    $readIisValue = {
+        param([string]$IisPath, [string]$PropertyName)
+        try {
+            $raw = Get-ItemProperty -Path $IisPath -Name $PropertyName -ErrorAction SilentlyContinue
+            if ($null -eq $raw) { return $null }
+            $valProp = $raw.PSObject.Properties['Value']
+            if ($null -ne $valProp) { return $valProp.Value }
+            return $raw
+        }
+        catch {
+            return $null
+        }
+    }
+
+    $poolPath = "IIS:\AppPools\$SlotName"
+    if (Test-Path $poolPath) {
+        $curAutoStart = & $readIisValue $poolPath 'autoStart'
+        if ($curAutoStart -ne $false -and ([string]$curAutoStart -ine 'false')) {
+            Set-ItemProperty $poolPath -Name autoStart -Value $false
+        }
+    }
+
+    $sitePath = "IIS:\Sites\$SlotName"
+    if (Test-Path $sitePath) {
+        $curSiteAutoStart = & $readIisValue $sitePath 'serverAutoStart'
+        if ($curSiteAutoStart -ne $false -and ([string]$curSiteAutoStart -ine 'false')) {
+            Set-ItemProperty $sitePath -Name serverAutoStart -Value $false
+        }
+        try {
+            $curPreload = & $readIisValue $sitePath 'applicationDefaults.preloadEnabled'
+            if ($curPreload -ne $false -and ([string]$curPreload -ine 'false')) {
+                Set-ItemProperty $sitePath -Name applicationDefaults.preloadEnabled -Value $false
+            }
+        } catch { }
+    }
 }
 
 function Ensure-IisProxyAppPool {
@@ -5916,7 +5984,8 @@ try {
         Write-DeployStep "Draining in-flight connections on previous pool '$oldPoolToDrain' for 15s before stopping it."
         Start-Sleep -Seconds 15
         Stop-EnvironmentAppPool -Name $oldPoolToDrain
-        Write-DeployStep "Stopped drained previous pool '$oldPoolToDrain'."
+        Disable-IisStandbySlotAutoStart -SlotName $oldPoolToDrain
+        Write-DeployStep "Stopped drained previous pool '$oldPoolToDrain' and disabled auto-start on standby slot."
     }
 
     if (($effectiveStrategy -eq 'AtomicRelease' -or $effectiveStrategy -eq 'BlueGreen') -and $null -ne $atomicLayout -and $null -ne $preparedAtomic) {

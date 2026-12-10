@@ -261,6 +261,30 @@ class HotSwapGuardTests(unittest.TestCase):
         self.assertIn("App_Data/*", body)
         self.assertIn("App_Data\\*", body)
 
+    def test_blue_green_disables_autostart_on_retired_standby_slot_and_reenables_on_active(self):
+        """Stopping a drained Blue/Green pool leaves IIS autoStart/serverAutoStart/preloadEnabled
+        set to True, causing Windows reboots to cold-boot both Blue and Green alongside the jobs
+        slot. Deploy and rollback must both disable auto-start on the retired standby slot and
+        re-enable it when promoting a slot."""
+        deploy_text = harness.strip_powershell_comments(DEPLOY_SCRIPT.read_text())
+        self.assertIn("function Disable-IisStandbySlotAutoStart", deploy_text)
+        self.assertIn("Disable-IisStandbySlotAutoStart -SlotName $oldPoolToDrain", deploy_text)
+
+        disable_fn = re.search(r"function Disable-IisStandbySlotAutoStart\s*\{.*?\n\}", deploy_text, re.DOTALL)
+        self.assertIsNotNone(disable_fn, "Disable-IisStandbySlotAutoStart not found")
+        for prop in ("autoStart", "serverAutoStart", "applicationDefaults.preloadEnabled"):
+            self.assertIn(prop, disable_fn.group(0), f"Disable-IisStandbySlotAutoStart must disable {prop}")
+
+        slot_fn = re.search(r"function Ensure-IisLoopbackSlotSite\s*\{.*?\n\}", deploy_text, re.DOTALL)
+        self.assertIsNotNone(slot_fn, "Ensure-IisLoopbackSlotSite not found")
+        for prop in ("autoStart", "serverAutoStart", "applicationDefaults.preloadEnabled"):
+            self.assertIn(prop, slot_fn.group(0), f"Ensure-IisLoopbackSlotSite must re-enable {prop}")
+
+        rollback_text = harness.strip_powershell_comments(ROLLBACK_SCRIPT.read_text())
+        self.assertIn("function Set-RollbackSlotAutoStart", rollback_text)
+        self.assertIn("Set-RollbackSlotAutoStart -SlotName $slotSiteName -Enabled $true", rollback_text)
+        self.assertIn("Set-RollbackSlotAutoStart -SlotName $previousSlotPoolToDrain -Enabled $false", rollback_text)
+
 
 if __name__ == "__main__":
     unittest.main()

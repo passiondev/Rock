@@ -178,6 +178,51 @@ function Stop-RollbackAppPool {
     }
 }
 
+function Set-RollbackSlotAutoStart {
+    param(
+        [Parameter(Mandatory = $true)][string]$SlotName,
+        [Parameter(Mandatory = $true)][bool]$Enabled
+    )
+
+    $readIisValue = {
+        param([string]$IisPath, [string]$PropertyName)
+        try {
+            $raw = Get-ItemProperty -Path $IisPath -Name $PropertyName -ErrorAction SilentlyContinue
+            if ($null -eq $raw) { return $null }
+            $valProp = $raw.PSObject.Properties['Value']
+            if ($null -ne $valProp) { return $valProp.Value }
+            return $raw
+        }
+        catch {
+            return $null
+        }
+    }
+
+    $expectedText = if ($Enabled) { 'true' } else { 'false' }
+
+    $poolPath = "IIS:\AppPools\$SlotName"
+    if (Test-Path $poolPath) {
+        $curAutoStart = & $readIisValue $poolPath 'autoStart'
+        if ($curAutoStart -ne $Enabled -and ([string]$curAutoStart -ine $expectedText)) {
+            Set-ItemProperty $poolPath -Name autoStart -Value $Enabled
+        }
+    }
+
+    $sitePath = "IIS:\Sites\$SlotName"
+    if (Test-Path $sitePath) {
+        $curSiteAutoStart = & $readIisValue $sitePath 'serverAutoStart'
+        if ($curSiteAutoStart -ne $Enabled -and ([string]$curSiteAutoStart -ine $expectedText)) {
+            Set-ItemProperty $sitePath -Name serverAutoStart -Value $Enabled
+        }
+        try {
+            $curPreload = & $readIisValue $sitePath 'applicationDefaults.preloadEnabled'
+            if ($curPreload -ne $Enabled -and ([string]$curPreload -ine $expectedText)) {
+                Set-ItemProperty $sitePath -Name applicationDefaults.preloadEnabled -Value $Enabled
+            }
+        } catch { }
+    }
+}
+
 function Invoke-RollbackProbe {
     param(
         [Parameter(Mandatory = $true)][string]$Url,
@@ -440,6 +485,7 @@ try {
         if (Test-Path "IIS:\Sites\$slotSiteName") {
             Set-ItemProperty "IIS:\Sites\$slotSiteName" -Name physicalPath -Value $target.TargetPath
         }
+        Set-RollbackSlotAutoStart -SlotName $slotSiteName -Enabled $true
         if (Test-Path "IIS:\AppPools\$slotPoolName") {
             if ((Get-WebAppPoolState -Name $slotPoolName).Value -ne 'Started') {
                 Write-RollbackStep "Starting rollback slot $slotPoolName before flipping live traffic."
@@ -549,6 +595,8 @@ try {
         Write-RollbackStep "Draining in-flight connections on rolled-back slot '$previousSlotPoolToDrain' for 15s before stopping it."
         Start-Sleep -Seconds 15
         Stop-RollbackAppPool -Name $previousSlotPoolToDrain
+        Set-RollbackSlotAutoStart -SlotName $previousSlotPoolToDrain -Enabled $false
+        Write-RollbackStep "Stopped drained rolled-back slot '$previousSlotPoolToDrain' and disabled auto-start on standby slot."
     }
 
     Write-RollbackStep "Done. Rolled back $EnvironmentName to $($target.TargetPath)."
