@@ -64,9 +64,9 @@ namespace Rock.Tests.Lava.Blocks
         }
 
         [TestMethod]
-        public void NestedEntityBlock_DoesNotWrapInnerExceptionInAggregateException()
+        public void EntityBlock_LavaInterruptException_HaltsRenderWithoutWrappingInAggregateException()
         {
-            var template = "{% campus where:'IsActive == true' securityenabled:'false' %}{% for c in campusItems %}{% group where:'CampusId == {{ c.Id }}' securityenabled:'false' %}{% break %}{% endgroup %}{% endfor %}{% endcampus %}";
+            var template = "{% campus where:'IsActive == true' securityenabled:'false' %}before{% return %}after{% endcampus %}tail";
 
             using ( var rockApp = TestHelper.CreateScopedRockAppWithMockDatabase() )
             {
@@ -79,11 +79,13 @@ namespace Rock.Tests.Lava.Blocks
 
                 foreach ( var engine in engines )
                 {
+                    engine.RegisterTag( "return", ( tagName ) => new Rock.Lava.Blocks.ReturnTag() );
                     LavaService.SetCurrentEngine( engine );
                     var result = template.ResolveMergeFields( new Dictionary<string, object>(), "all" );
 
+                    Assert.AreEqual( "before", result );
                     Assert.IsFalse( result.Contains( "One or more errors occurred" ), result );
-                    Assert.IsFalse( result.Contains( "Where expression is incomplete" ), result );
+                    Assert.IsFalse( result.Contains( "Lava Error" ), result );
                 }
             }
         }
