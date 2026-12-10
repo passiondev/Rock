@@ -1282,8 +1282,10 @@ function Set-WarmSiteSettings {
 
     # With no idle shutdown, something still has to start the pool after a reboot
     # or a recycle. AlwaysRunning has WAS start it immediately instead of leaving
-    # the cost for whoever browses to the site first.
-    if ([string](& $readIisValue $poolPath 'startMode') -ne 'AlwaysRunning') {
+    # the cost for whoever browses to the site first. IIS WebAdministration can
+    # return either 'AlwaysRunning' or its numeric enum '1'.
+    $currentStartMode = [string](& $readIisValue $poolPath 'startMode')
+    if ($currentStartMode -ne 'AlwaysRunning' -and $currentStartMode -ne '1') {
         Set-ItemProperty $poolPath -Name startMode -Value "AlwaysRunning"
     }
 
@@ -3572,9 +3574,10 @@ function Sync-SharedStateJunctions {
             }
         }
 
-        if ($relativeDir -ieq 'App_Data') {
-            $cleanMarker = Join-Path $sharedTarget '.atomic-clean-v1'
-            if (-not (Test-Path -LiteralPath $cleanMarker)) {
+        if ($relativeDir -ieq 'App_Data' -or $relativeDir -ilike 'App_Data\*' -or $relativeDir -ilike 'App_Data/*') {
+            $appDataSharedRoot = Join-Path $SharedRoot 'App_Data'
+            $cleanMarker = Join-Path $appDataSharedRoot '.atomic-clean-v1'
+            if ((Test-Path -LiteralPath $appDataSharedRoot) -and -not (Test-Path -LiteralPath $cleanMarker)) {
                 try { [System.IO.File]::WriteAllText($cleanMarker, (Get-Date).ToUniversalTime().ToString('o')) } catch { }
             }
         }
@@ -3796,12 +3799,21 @@ function Invoke-PreDeployDiskCleanup {
         $sharedAppData = Join-Path $SharedRoot 'App_Data'
         $cleanMarker = Join-Path $sharedAppData '.atomic-clean-v1'
         if ((Test-Path -LiteralPath $sharedAppData) -and -not (Test-Path -LiteralPath $cleanMarker)) {
-            try {
-                Remove-DirectoryFast -Path $sharedAppData
-                Write-DeployStep "Reclaimed unverified shared App_Data directory at $sharedAppData."
+            $entries = @(Get-ChildItem -LiteralPath $sharedAppData -Force -ErrorAction SilentlyContinue)
+            $knownCleanBlueGreenDirs = @('Files', 'Avatar', 'Geolocation', '.atomic-clean-v1')
+            $onlyCleanBlueGreen = ($entries.Count -gt 0) -and (@($entries | Where-Object { $knownCleanBlueGreenDirs -notcontains $_.Name }).Count -eq 0)
+            if ($onlyCleanBlueGreen) {
+                try { [System.IO.File]::WriteAllText($cleanMarker, (Get-Date).ToUniversalTime().ToString('o')) } catch { }
+                Write-DeployStep "Verified existing Blue/Green shared App_Data at $sharedAppData and stamped clean marker."
             }
-            catch {
-                Write-DeployStep "Partial cleanup of ${sharedAppData}: $($_.Exception.Message)"
+            else {
+                try {
+                    Remove-DirectoryFast -Path $sharedAppData
+                    Write-DeployStep "Reclaimed unverified shared App_Data directory at $sharedAppData."
+                }
+                catch {
+                    Write-DeployStep "Partial cleanup of ${sharedAppData}: $($_.Exception.Message)"
+                }
             }
         }
     }

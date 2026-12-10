@@ -409,4 +409,35 @@ Describe 'Invoke-PreDeployDiskCleanup (online zero-downtime guarantee)' {
         $script:StoppedPools.Count | Should -Be 0
         (Test-Path -LiteralPath $sharedAppData) | Should -BeFalse
     }
+
+    It 'preserves Blue/Green shared App_Data (Files/Avatar/Geolocation) and stamps .atomic-clean-v1' {
+        $envDir = Join-Path $TestDrive 'bg-preserve-env'
+        $sharedDir = Join-Path $envDir 'shared'
+        $filesDir = Join-Path $sharedDir 'App_Data/Files'
+        New-Item -ItemType Directory -Path $filesDir -Force | Out-Null
+        $userUpload = Join-Path $filesDir 'important-upload.pdf'
+        Set-Content -LiteralPath $userUpload -Value 'keep-me'
+
+        Invoke-PreDeployDiskCleanup `
+            -EnvironmentPath $envDir `
+            -SharedRoot $sharedDir `
+            -AppPoolName 'rock-production-proxy'
+
+        (Test-Path -LiteralPath $userUpload) | Should -BeTrue
+        (Test-Path -LiteralPath (Join-Path $sharedDir 'App_Data/.atomic-clean-v1')) | Should -BeTrue
+    }
+
+    It 'Sync-SharedStateJunctions stamps shared App_Data/.atomic-clean-v1 for Blue/Green App_Data subpaths' {
+        $root = Join-Path $TestDrive 'bg-subpath-marker'
+        $releaseDir = Join-Path $root 'release'
+        $sharedDir = Join-Path $root 'shared'
+        New-Item -ItemType Directory -Path (Join-Path $releaseDir 'App_Data') -Force | Out-Null
+
+        Sync-SharedStateJunctions `
+            -ReleasePath $releaseDir `
+            -SharedRoot $sharedDir `
+            -DirectoryNames @('App_Data/Files', 'App_Data/Avatar', 'App_Data/Geolocation')
+
+        (Test-Path -LiteralPath (Join-Path $sharedDir 'App_Data/.atomic-clean-v1')) | Should -BeTrue
+    }
 }
