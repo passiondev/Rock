@@ -21,10 +21,10 @@ class LabelTriggeredDeployWorkflowTests(unittest.TestCase):
         text = WORKFLOW_PATH.read_text()
         workflow = yaml.safe_load(text)
 
-        self.assertIn("pull_request_target", workflow["on"])
-        self.assertIn("labeled", workflow["on"]["pull_request_target"]["types"])
+        self.assertIn("pull_request", workflow["on"])
+        self.assertIn("labeled", workflow["on"]["pull_request"]["types"])
         self.assertIn("rock:start", text)
-        self.assertIn("head.repo.full_name !== context.payload.repository.full_name", text)
+        self.assertIn("head.repo?.full_name !== context.payload.repository.full_name", text)
         self.assertIn("Skipping forked PR", text)
 
     def test_workflow_builds_artifact_then_queues_deploy_command(self):
@@ -106,7 +106,7 @@ class StateTransitionTests(unittest.TestCase):
             "prepare",
             ["rock:start", "rock:deployed", "rock:auto"],
             context={
-                "eventName": "pull_request_target",
+                "eventName": "pull_request",
                 "payload": {
                     "action": "labeled",
                     "label": {"name": "rock:start"},
@@ -165,13 +165,14 @@ class StatusModuleCheckoutTests(unittest.TestCase):
     """`require` reads the module from the workspace, so each job that loads it
     checks it out first -- and checks out the right commit.
 
-    This workflow runs on `pull_request_target` with a token that can write to the
-    pull request. A checkout with no `ref` takes the base branch's commit, the same
-    trusted commit the workflow file itself came from, and under
-    `workflow_dispatch` the dispatched ref, which again is where the workflow came
-    from. A `ref` or `repository` here would be the one way to hand that token to
-    JavaScript the pull request wrote. The build reads the PR head deliberately,
-    but in pr-test-artifact.yml, which runs no `require` of this module."""
+    This workflow runs on `pull_request` (which withholds secrets and grants a
+    read-only token on forked PRs, and `prepare` refuses forks before any job
+    acts) and on `workflow_dispatch`. A checkout with no `ref` takes the commit
+    the workflow file itself came from -- the PR merge commit on `pull_request`,
+    or the dispatched ref on `workflow_dispatch`. A `ref` or `repository` here
+    would risk pulling arbitrary unreviewed external code. The build reads the PR
+    head deliberately, in pr-test-artifact.yml, which runs no `require` of this
+    module."""
 
     JOBS = ("prepare", "mark-building", "mark-deploying", "finalize")
 
