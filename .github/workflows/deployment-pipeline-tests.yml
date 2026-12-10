@@ -95,6 +95,9 @@ name: Deployment Pipeline Tests
       - 'Rock/Model/CMS/Theme/ThemeService.cs'
       # Guarded by test_observability_otlp_guard.py so OTLP 1.12+ never crashes net472 startup on Grpc.
       - 'Rock/Observability/ObservabilityHelper.cs'
+      # Guarded by test_workflow_bulk_delete_guard.py so WorkflowTypeDetail never regresses to row-by-row EF deletes.
+      - 'Rock/Model/Workflow/WorkflowAction/WorkflowActionService.cs'
+      - 'Rock/Model/Workflow/WorkflowActivity/WorkflowActivityService.cs'
       # Guarded by test_rock_cleanup_guards.py so CleanUpWorkflows stays bounded and set-based.
       - 'Rock/Jobs/RockCleanup.cs'
       - 'Rock/Model/Workflow/Workflow/WorkflowService.cs'
@@ -158,6 +161,9 @@ name: Deployment Pipeline Tests
       - 'Rock/Model/CMS/Theme/ThemeService.cs'
       # Guarded by test_observability_otlp_guard.py so OTLP 1.12+ never crashes net472 startup on Grpc.
       - 'Rock/Observability/ObservabilityHelper.cs'
+      # Guarded by test_workflow_bulk_delete_guard.py so WorkflowTypeDetail never regresses to row-by-row EF deletes.
+      - 'Rock/Model/Workflow/WorkflowAction/WorkflowActionService.cs'
+      - 'Rock/Model/Workflow/WorkflowActivity/WorkflowActivityService.cs'
       # Guarded by test_rock_cleanup_guards.py so CleanUpWorkflows stays bounded and set-based.
       - 'Rock/Jobs/RockCleanup.cs'
       - 'Rock/Model/Workflow/Workflow/WorkflowService.cs'
