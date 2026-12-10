@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Encodings.Web;
@@ -190,6 +191,19 @@ namespace Rock.Lava
             {
                 // Re-throw the LavaInterruptionException so the Lava engine can catch it.
                 throw liex;
+            }
+            catch ( AggregateException aex )
+            {
+                var inner = aex.Flatten().InnerExceptions;
+                var interrupt = inner.OfType<LavaInterruptException>().FirstOrDefault();
+
+                if ( interrupt != null )
+                {
+                    throw interrupt;
+                }
+
+                var first = inner.FirstOrDefault() ?? aex;
+                throw new Exception( $"(Block: {this.InternalElementName}) {first.Message}", first );
             }
             catch ( Exception ex )
             {                

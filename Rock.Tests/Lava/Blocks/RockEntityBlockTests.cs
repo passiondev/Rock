@@ -62,5 +62,32 @@ namespace Rock.Tests.Lava.Blocks
                 }
             }
         }
+
+        [TestMethod]
+        public void EntityBlock_LavaInterruptException_HaltsRenderWithoutWrappingInAggregateException()
+        {
+            var template = "{% campus where:'IsActive == true' securityenabled:'false' %}before{% return %}after{% endcampus %}tail";
+
+            using ( var rockApp = TestHelper.CreateScopedRockAppWithMockDatabase() )
+            {
+                var rockContext = rockApp.App.CreateRockContext();
+
+                EntityTypeCache.Get<Campus>( true, rockContext );
+                rockContext.Set<Campus>().Add( new Campus { Id = 1, IsActive = true, Name = "Test Campus" } );
+
+                var engines = LavaUnitTestHelper.CurrentInstance.CreateActiveTestEngines();
+
+                foreach ( var engine in engines )
+                {
+                    engine.RegisterTag( "return", ( tagName ) => new Rock.Lava.Blocks.ReturnTag() );
+                    LavaService.SetCurrentEngine( engine );
+                    var result = template.ResolveMergeFields( new Dictionary<string, object>(), "all" );
+
+                    Assert.AreEqual( "before", result );
+                    Assert.IsFalse( result.Contains( "One or more errors occurred" ), result );
+                    Assert.IsFalse( result.Contains( "Lava Error" ), result );
+                }
+            }
+        }
     }
 }
