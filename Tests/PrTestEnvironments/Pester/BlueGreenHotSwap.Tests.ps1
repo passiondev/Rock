@@ -31,6 +31,8 @@ BeforeAll {
         'Get-BlueGreenProxyWebConfig',
         'Write-BlueGreenProxyWebConfig',
         'Ensure-IisProxyAppPool',
+        'Set-IisAppPoolRecycleSchedule',
+        'Ensure-IisLoopbackSlotSite',
         'Get-VolumeFreeGb',
         'Invoke-PreDeployDiskCleanup'
     ) -Supplied @('Write-DeployStep'))
@@ -439,5 +441,106 @@ Describe 'Invoke-PreDeployDiskCleanup (online zero-downtime guarantee)' {
             -DirectoryNames @('App_Data/Files', 'App_Data/Avatar', 'App_Data/Geolocation')
 
         (Test-Path -LiteralPath (Join-Path $sharedDir 'App_Data/.atomic-clean-v1')) | Should -BeTrue
+    }
+}
+
+Describe 'Ensure-IisLoopbackSlotSite and Set-IisAppPoolRecycleSchedule (recycle validation & jobs isolation)' {
+    BeforeAll {
+        foreach ($cmdName in @('New-WebAppPool', 'New-Website', 'Get-WebBinding', 'New-WebBinding')) {
+            if (-not (Get-Command $cmdName -ErrorAction SilentlyContinue)) {
+                Set-Item -Path "Function:script:$cmdName" -Value { param() }
+            }
+        }
+    }
+
+    It 'rejects invalid, negative, >=24h, non-canonical, and DST-window RecycleTime BEFORE touching IIS' {
+        $script:IisMutated = $false
+        Mock Test-Path { return $true }
+        Mock New-WebAppPool { $script:IisMutated = $true }
+        Mock Set-ItemProperty { $script:IisMutated = $true }
+        Mock Clear-ItemProperty { $script:IisMutated = $true }
+        Mock New-ItemProperty { $script:IisMutated = $true }
+
+        foreach ($bad in @('', '  ', '-01:00:00', '24:00:00', '25:00:00', '1.00:00:00', '04:00', '4:00:00', '04:00:00.500', '01:00:00', '02:30:00', 'not-a-time')) {
+            { Ensure-IisLoopbackSlotSite -SlotSiteName 'rock-prod-jobs' -SlotPoolName 'rock-prod-jobs' -PhysicalPath 'C:\inetpub\jobs-site' -Port 18099 -RecycleTime $bad } | Should -Throw
+        }
+        $script:IisMutated | Should -BeFalse
+    }
+
+    It 'configures 23:30:00 recycle and disallowOverlappingRotation=$true for the jobs pool' {
+        $script:Applied = @{}
+        $script:NewSchedules = @()
+        $script:ClearedSchedules = 0
+        Mock Test-Path { return $true }
+        Mock Get-ItemProperty { return $null }
+        Mock Set-ItemProperty { $script:Applied[$Name] = $Value }
+        Mock Clear-ItemProperty { $script:ClearedSchedules++ }
+        Mock New-ItemProperty { $script:NewSchedules += $Value.value }
+        Mock Get-WebBinding { return @([pscustomobject]@{ bindingInformation = '127.0.0.1:18099:' }) }
+
+        Ensure-IisLoopbackSlotSite -SlotSiteName 'rock-prod-jobs' -SlotPoolName 'rock-prod-jobs' -PhysicalPath 'C:\inetpub\jobs-site' -Port 18099 -RecycleTime '23:30:00' -DisallowOverlappingRotation $true
+
+        $script:Applied['recycling.periodicRestart.time'] | Should -Be ([TimeSpan]::Zero)
+        $script:Applied['recycling.disallowOverlappingRotation'] | Should -BeTrue
+        $script:ClearedSchedules | Should -Be 1
+        $script:NewSchedules | Should -Be @('23:30:00')
+    }
+
+    It 'is idempotent (zero IIS mutations) when slot properties and schedule already match' {
+        $script:Mutations = @()
+        Mock Test-Path { return $true }
+        Mock Get-ItemProperty {
+            switch ($Name) {
+                'managedRuntimeVersion'                 { return 'v4.0' }
+                'processModel.identityType'             { return '4' }
+                'processModel.idleTimeout'              { return [TimeSpan]::Zero }
+                'startMode'                             { return '1' }
+                'processModel.startupTimeLimit'         { return [TimeSpan]::FromMinutes(5) }
+                'recycling.periodicRestart.time'        { return [TimeSpan]::Zero }
+                'recycling.disallowOverlappingRotation' { return $true }
+                'recycling.periodicRestart.schedule'    { return [pscustomobject]@{ Collection = @([pscustomobject]@{ value = [TimeSpan]::Parse('23:30:00') }) } }
+                'physicalPath'                          { return 'C:\inetpub\jobs-site' }
+                'applicationPool'                       { return 'rock-prod-jobs' }
+                'applicationDefaults.preloadEnabled'    { return $true }
+            }
+        }
+        Mock Set-ItemProperty { $script:Mutations += "set:$Name" }
+        Mock Clear-ItemProperty { $script:Mutations += "clear:$Name" }
+        Mock New-ItemProperty { $script:Mutations += "new:$Name" }
+        Mock Get-WebBinding { return @([pscustomobject]@{ bindingInformation = '127.0.0.1:18099:' }) }
+
+        Ensure-IisLoopbackSlotSite -SlotSiteName 'rock-prod-jobs' -SlotPoolName 'rock-prod-jobs' -PhysicalPath 'C:\inetpub\jobs-site' -Port 18099 -RecycleTime '23:30:00' -DisallowOverlappingRotation $true
+
+        $script:Mutations.Count | Should -Be 0
+    }
+
+    It 'handles null Collection under StrictMode and clears duplicate recycle entries cleanly' {
+        $script:Cleared = 0
+        $script:Added = @()
+        Mock Get-ItemProperty {
+            if ($Name -eq 'recycling.periodicRestart.time') { return [TimeSpan]::Zero }
+            if ($Name -eq 'recycling.periodicRestart.schedule') { return [pscustomobject]@{ Collection = $null } }
+            return $null
+        }
+        Mock Set-ItemProperty {}
+        Mock Clear-ItemProperty { $script:Cleared++ }
+        Mock New-ItemProperty { $script:Added += $Value.value }
+
+        Set-IisAppPoolRecycleSchedule -AppPoolName 'rock-prod-jobs' -RecycleTime '23:30:00'
+        $script:Cleared | Should -Be 1
+        $script:Added | Should -Be @('23:30:00')
+
+        $script:Cleared = 0
+        $script:Added = @()
+        Mock Get-ItemProperty {
+            if ($Name -eq 'recycling.periodicRestart.time') { return [TimeSpan]::Zero }
+            if ($Name -eq 'recycling.periodicRestart.schedule') {
+                return [pscustomobject]@{ Collection = @([pscustomobject]@{ value = '23:30:00' }, [pscustomobject]@{ value = '23:30:00' }) }
+            }
+            return $null
+        }
+        Set-IisAppPoolRecycleSchedule -AppPoolName 'rock-prod-jobs' -RecycleTime '23:30:00'
+        $script:Cleared | Should -Be 1
+        $script:Added | Should -Be @('23:30:00')
     }
 }

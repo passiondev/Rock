@@ -1214,6 +1214,94 @@ function Ensure-AppPool {
     Set-ItemProperty "IIS:\AppPools\$Name" -Name processModel.identityType -Value "ApplicationPoolIdentity"
 }
 
+function Set-IisAppPoolRecycleSchedule {
+    <#
+    .SYNOPSIS
+        Applies a validated, idempotent fixed-time daily recycle schedule to an IIS AppPool.
+    .DESCRIPTION
+        Rejects malformed, negative, >=24h, and 01:00-03:00 DST-repeat recycle times at
+        the parameter boundary before touching IIS configuration. Optionally sets
+        recycling.disallowOverlappingRotation for single-instance scheduler pools so
+        two Quartz workers never overlap and double-fire scheduled jobs during recycle.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$AppPoolName,
+        [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$')]
+        [ValidateScript({
+            $parsed = [TimeSpan]::ParseExact($_, 'c', [System.Globalization.CultureInfo]::InvariantCulture)
+            if ($parsed -ge [TimeSpan]::FromHours(1) -and $parsed -lt [TimeSpan]::FromHours(3)) {
+                throw "RecycleTime '$_' falls inside the 01:00-03:00 daylight saving repeat window."
+            }
+            $true
+        })]
+        [string]$RecycleTime = '04:00:00',
+        [bool]$DisallowOverlappingRotation = $false
+    )
+
+    $expectedRecycleSpan = [TimeSpan]::ParseExact($RecycleTime, 'c', [System.Globalization.CultureInfo]::InvariantCulture)
+    $canonicalRecycleTime = $expectedRecycleSpan.ToString('hh\:mm\:ss')
+    $poolPath = "IIS:\AppPools\$AppPoolName"
+
+    $readIisValue = {
+        param([string]$IisPath, [string]$PropertyName)
+        try {
+            $raw = Get-ItemProperty -Path $IisPath -Name $PropertyName -ErrorAction SilentlyContinue
+            if ($null -eq $raw) { return $null }
+            $valProp = $raw.PSObject.Properties['Value']
+            if ($null -ne $valProp) { return $valProp.Value }
+            return $raw
+        }
+        catch {
+            return $null
+        }
+    }
+
+    # The stock recycle is a rolling 29-hour timer counted from the last start, so
+    # the daily restart walks around the clock and eventually lands in the middle of
+    # a Sunday service. Zero turns the rolling timer off; the schedule below puts a
+    # fixed time in its place.
+    if ((& $readIisValue $poolPath 'recycling.periodicRestart.time') -ne ([TimeSpan]::Zero)) {
+        Set-ItemProperty $poolPath -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    }
+
+    if ($DisallowOverlappingRotation) {
+        $currentDisallow = & $readIisValue $poolPath 'recycling.disallowOverlappingRotation'
+        if ($currentDisallow -ne $true -and ([string]$currentDisallow -ine 'true')) {
+            Set-ItemProperty $poolPath -Name recycling.disallowOverlappingRotation -Value $true
+        }
+    }
+
+    # Cleared first because this is a collection and not a value. New-ItemProperty
+    # appends, so without the clear every deploy would add another entry.
+    $scheduleMatches = $false
+    try {
+        $sched = Get-ItemProperty -Path $poolPath -Name recycling.periodicRestart.schedule -ErrorAction SilentlyContinue
+        if ($null -ne $sched -and $null -ne $sched.PSObject.Properties['Collection'] -and $null -ne $sched.Collection) {
+            $items = @($sched.Collection)
+            if ($items.Count -eq 1 -and $null -ne $items[0]) {
+                $existingVal = $items[0].value
+                if ($existingVal -is [TimeSpan]) {
+                    $scheduleMatches = ($expectedRecycleSpan -eq $existingVal)
+                }
+                elseif ($null -ne $existingVal) {
+                    $parsedExisting = [TimeSpan]::Zero
+                    if ([TimeSpan]::TryParse([string]$existingVal, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsedExisting)) {
+                        $scheduleMatches = ($expectedRecycleSpan -eq $parsedExisting -and ([string]$existingVal -eq $canonicalRecycleTime))
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        Write-Warning "Could not read existing recycle schedule for '$AppPoolName': $($_.Exception.Message)"
+    }
+
+    if (-not $scheduleMatches) {
+        Clear-ItemProperty $poolPath -Name recycling.periodicRestart.schedule
+        New-ItemProperty $poolPath -Name recycling.periodicRestart.schedule -Value @{ value = $canonicalRecycleTime } | Out-Null
+    }
+}
+
 function Set-WarmSiteSettings {
     <#
     .SYNOPSIS
@@ -1249,7 +1337,17 @@ function Set-WarmSiteSettings {
     #>
     param(
         [Parameter(Mandatory = $true)][string]$AppPoolName,
-        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$SiteName = ''
+        [Parameter(Mandatory = $false)][AllowEmptyString()][string]$SiteName = '',
+        [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$')]
+        [ValidateScript({
+            $parsed = [TimeSpan]::ParseExact($_, 'c', [System.Globalization.CultureInfo]::InvariantCulture)
+            if ($parsed -ge [TimeSpan]::FromHours(1) -and $parsed -lt [TimeSpan]::FromHours(3)) {
+                throw "RecycleTime '$_' falls inside the 01:00-03:00 daylight saving repeat window."
+            }
+            $true
+        })]
+        [string]$RecycleTime = '04:00:00',
+        [bool]$DisallowOverlappingRotation = $false
     )
 
     if (!(Test-Path "IIS:\AppPools\$AppPoolName")) {
@@ -1297,36 +1395,7 @@ function Set-WarmSiteSettings {
         Set-ItemProperty $poolPath -Name processModel.startupTimeLimit -Value ([TimeSpan]::FromMinutes(5))
     }
 
-    # The stock recycle is a rolling 29-hour timer counted from the last start, so
-    # the daily restart walks around the clock and eventually lands in the middle of
-    # a Sunday service. Zero turns the rolling timer off; the schedule below puts a
-    # fixed time in its place.
-    if ((& $readIisValue $poolPath 'recycling.periodicRestart.time') -ne ([TimeSpan]::Zero)) {
-        Set-ItemProperty $poolPath -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
-    }
-
-    # 04:00 and not 03:00, because Rock warns that a restart inside the hour
-    # daylight saving repeats can run a scheduled job twice.
-    #
-    # Cleared first because this is a collection and not a value. New-ItemProperty
-    # appends, so without the clear every deploy would add another 04:00 entry --
-    # harmless to IIS, and baffling to whoever opens Advanced Settings next.
-    $scheduleMatches = $false
-    try {
-        $sched = Get-ItemProperty -Path $poolPath -Name recycling.periodicRestart.schedule -ErrorAction SilentlyContinue
-        if ($null -ne $sched -and $null -ne $sched.PSObject.Properties['Collection']) {
-            $items = @($sched.Collection)
-            if ($items.Count -eq 1 -and ([string]$items[0].value -eq '04:00:00' -or $items[0].value -eq ([TimeSpan]::FromHours(4)))) {
-                $scheduleMatches = $true
-            }
-        }
-    }
-    catch { }
-
-    if (-not $scheduleMatches) {
-        Clear-ItemProperty $poolPath -Name recycling.periodicRestart.schedule
-        New-ItemProperty $poolPath -Name recycling.periodicRestart.schedule -Value @{ value = "04:00:00" } | Out-Null
-    }
+    Set-IisAppPoolRecycleSchedule -AppPoolName $AppPoolName -RecycleTime $RecycleTime -DisallowOverlappingRotation $DisallowOverlappingRotation
 
     if ([string]::IsNullOrWhiteSpace($SiteName)) {
         return
@@ -5077,47 +5146,83 @@ function Ensure-IisLoopbackSlotSite {
         [Parameter(Mandatory = $true)][string]$SlotSiteName,
         [Parameter(Mandatory = $true)][string]$SlotPoolName,
         [Parameter(Mandatory = $true)][string]$PhysicalPath,
-        [Parameter(Mandatory = $true)][int]$Port
+        [Parameter(Mandatory = $true)][int]$Port,
+        # Web slots recycle at 04:00 (after DST repeat window, before morning traffic).
+        # The dedicated jobs slot overrides this to 23:30 so nightly Rock Cleanup (01:00)
+        # and Update Persisted Attribute Values (05:15) are never hard-killed mid-run.
+        [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$')]
+        [ValidateScript({
+            $parsed = [TimeSpan]::ParseExact($_, 'c', [System.Globalization.CultureInfo]::InvariantCulture)
+            if ($parsed -ge [TimeSpan]::FromHours(1) -and $parsed -lt [TimeSpan]::FromHours(3)) {
+                throw "RecycleTime '$_' falls inside the 01:00-03:00 daylight saving repeat window."
+            }
+            $true
+        })]
+        [string]$RecycleTime = '04:00:00',
+        [bool]$DisallowOverlappingRotation = $false
     )
 
-    if (-not (Test-Path "IIS:\AppPools\$SlotPoolName")) {
-        New-WebAppPool -Name $SlotPoolName | Out-Null
-    }
-    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name managedRuntimeVersion -Value "v4.0"
-    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name processModel.identityType -Value "ApplicationPoolIdentity"
-    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
-    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name startMode -Value "AlwaysRunning"
-    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name processModel.startupTimeLimit -Value ([TimeSpan]::FromMinutes(5))
-    Set-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
-    $scheduleMatches = $false
-    try {
-        $sched = Get-ItemProperty -Path "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule -ErrorAction SilentlyContinue
-        if ($null -ne $sched -and $null -ne $sched.PSObject.Properties['Collection']) {
-            $items = @($sched.Collection)
-            if ($items.Count -eq 1 -and ([string]$items[0].value -eq '04:00:00' -or $items[0].value -eq ([TimeSpan]::FromHours(4)))) {
-                $scheduleMatches = $true
-            }
+    $poolPath = "IIS:\AppPools\$SlotPoolName"
+    $readIisValue = {
+        param([string]$IisPath, [string]$PropertyName)
+        try {
+            $raw = Get-ItemProperty -Path $IisPath -Name $PropertyName -ErrorAction SilentlyContinue
+            if ($null -eq $raw) { return $null }
+            $valProp = $raw.PSObject.Properties['Value']
+            if ($null -ne $valProp) { return $valProp.Value }
+            return $raw
+        }
+        catch {
+            return $null
         }
     }
-    catch { }
-    if (-not $scheduleMatches) {
-        Clear-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule
-        New-ItemProperty "IIS:\AppPools\$SlotPoolName" -Name recycling.periodicRestart.schedule -Value @{ value = "04:00:00" } | Out-Null
+
+    if (-not (Test-Path $poolPath)) {
+        New-WebAppPool -Name $SlotPoolName | Out-Null
+    }
+    if (([string](& $readIisValue $poolPath 'managedRuntimeVersion')) -ne 'v4.0') {
+        Set-ItemProperty $poolPath -Name managedRuntimeVersion -Value "v4.0"
+    }
+    $currentIdentity = [string](& $readIisValue $poolPath 'processModel.identityType')
+    if ($currentIdentity -ne 'ApplicationPoolIdentity' -and $currentIdentity -ne '4') {
+        Set-ItemProperty $poolPath -Name processModel.identityType -Value "ApplicationPoolIdentity"
+    }
+    if ((& $readIisValue $poolPath 'processModel.idleTimeout') -ne ([TimeSpan]::Zero)) {
+        Set-ItemProperty $poolPath -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
+    }
+    $currentStartMode = [string](& $readIisValue $poolPath 'startMode')
+    if ($currentStartMode -ne 'AlwaysRunning' -and $currentStartMode -ne '1') {
+        Set-ItemProperty $poolPath -Name startMode -Value "AlwaysRunning"
+    }
+    if ((& $readIisValue $poolPath 'processModel.startupTimeLimit') -ne ([TimeSpan]::FromMinutes(5))) {
+        Set-ItemProperty $poolPath -Name processModel.startupTimeLimit -Value ([TimeSpan]::FromMinutes(5))
     }
 
-    if (-not (Test-Path "IIS:\Sites\$SlotSiteName")) {
+    Set-IisAppPoolRecycleSchedule -AppPoolName $SlotPoolName -RecycleTime $RecycleTime -DisallowOverlappingRotation $DisallowOverlappingRotation
+
+    $sitePath = "IIS:\Sites\$SlotSiteName"
+    if (-not (Test-Path $sitePath)) {
         New-Website -Name $SlotSiteName -PhysicalPath $PhysicalPath -ApplicationPool $SlotPoolName -IPAddress '127.0.0.1' -Port $Port | Out-Null
     }
     else {
-        Set-ItemProperty "IIS:\Sites\$SlotSiteName" -Name physicalPath -Value $PhysicalPath
-        Set-ItemProperty "IIS:\Sites\$SlotSiteName" -Name applicationPool -Value $SlotPoolName
+        if (([string](& $readIisValue $sitePath 'physicalPath')) -ine $PhysicalPath) {
+            Set-ItemProperty $sitePath -Name physicalPath -Value $PhysicalPath
+        }
+        if (([string](& $readIisValue $sitePath 'applicationPool')) -ine $SlotPoolName) {
+            Set-ItemProperty $sitePath -Name applicationPool -Value $SlotPoolName
+        }
         $binding = Get-WebBinding -Name $SlotSiteName -Protocol http -ErrorAction SilentlyContinue |
             Where-Object { $_.bindingInformation -eq "127.0.0.1:${Port}:" }
         if (-not $binding) {
             New-WebBinding -Name $SlotSiteName -Protocol http -IPAddress '127.0.0.1' -Port $Port | Out-Null
         }
     }
-    try { Set-ItemProperty "IIS:\Sites\$SlotSiteName" -Name applicationDefaults.preloadEnabled -Value $true } catch { }
+    try {
+        $currentPreload = & $readIisValue $sitePath 'applicationDefaults.preloadEnabled'
+        if ($currentPreload -ne $true -and ([string]$currentPreload -ine 'true')) {
+            Set-ItemProperty $sitePath -Name applicationDefaults.preloadEnabled -Value $true
+        }
+    } catch { }
 }
 
 function Ensure-IisProxyAppPool {
@@ -5632,7 +5737,7 @@ try {
             # Start dedicated single-instance jobs slot ONLY if this environment runs RockJobs.
             if ($shouldRunJobs) {
                 Sync-JobsSlotDirectory -JobsSitePath $jobsSiteRoot -ReleasePath $preparedAtomic.ReleasePath -SharedRoot $atomicLayout.SharedRoot -JobsPoolName $jobsPoolName
-                Ensure-IisLoopbackSlotSite -SlotSiteName $jobsSiteName -SlotPoolName $jobsPoolName -PhysicalPath $jobsSiteRoot -Port 18099
+                Ensure-IisLoopbackSlotSite -SlotSiteName $jobsSiteName -SlotPoolName $jobsPoolName -PhysicalPath $jobsSiteRoot -Port 18099 -RecycleTime '23:30:00' -DisallowOverlappingRotation $true
                 Start-WebAppPool -Name $jobsPoolName -ErrorAction Continue
                 Start-Website -Name $jobsSiteName -ErrorAction Continue
                 try {
@@ -5752,8 +5857,17 @@ try {
             -Sha $Sha -ArtifactGcsPath $ArtifactGcsPath -HostName $HostName -EnvironmentPath $EnvironmentPath
     }
 
-    Write-DeployStep "Holding $AppPoolName resident: no idle timeout, AlwaysRunning, 5 minute startup limit, recycle at 04:00. Preloading site $warmSiteName."
-    Set-WarmSiteSettings -AppPoolName $AppPoolName -SiteName $warmSiteName
+    $warmRecycleTime = '04:00:00'
+    $warmDisallowOverlap = $false
+    # Only apply jobs-pool recycle settings to the primary pool when this deploy is NOT
+    # running a dedicated isolated jobs slot (neither immediate hot-swap nor deferred post-migration jobs slot).
+    $hasDeferredJobsSlot = (Get-Variable -Name 'startJobsAfterHealth' -Scope Local -ErrorAction SilentlyContinue) -and $startJobsAfterHealth
+    if (-not $blueGreenHotSwapped -and -not $hasDeferredJobsSlot -and (Get-Variable -Name 'shouldRunJobs' -Scope Local -ErrorAction SilentlyContinue) -and $shouldRunJobs) {
+        $warmRecycleTime = '23:30:00'
+        $warmDisallowOverlap = $true
+    }
+    Write-DeployStep "Holding $AppPoolName resident: no idle timeout, AlwaysRunning, 5 minute startup limit, recycle at $warmRecycleTime. Preloading site $warmSiteName."
+    Set-WarmSiteSettings -AppPoolName $AppPoolName -SiteName $warmSiteName -RecycleTime $warmRecycleTime -DisallowOverlappingRotation $warmDisallowOverlap
 
     if (-not $blueGreenHotSwapped) {
         Write-DeployStep "Starting app pool $AppPoolName and site $warmSiteName."
@@ -5792,7 +5906,7 @@ try {
 
     if ($startJobsAfterHealth -and $null -ne $deferredJobsContext) {
         Sync-JobsSlotDirectory -JobsSitePath $deferredJobsContext.JobsSitePath -ReleasePath $deferredJobsContext.ReleasePath -SharedRoot $deferredJobsContext.SharedRoot -JobsPoolName $deferredJobsContext.JobsPoolName
-        Ensure-IisLoopbackSlotSite -SlotSiteName $deferredJobsContext.JobsSiteName -SlotPoolName $deferredJobsContext.JobsPoolName -PhysicalPath $deferredJobsContext.JobsSitePath -Port 18099
+        Ensure-IisLoopbackSlotSite -SlotSiteName $deferredJobsContext.JobsSiteName -SlotPoolName $deferredJobsContext.JobsPoolName -PhysicalPath $deferredJobsContext.JobsSitePath -Port 18099 -RecycleTime '23:30:00' -DisallowOverlappingRotation $true
         Start-WebAppPool -Name $deferredJobsContext.JobsPoolName -ErrorAction Continue
         Start-Website -Name $deferredJobsContext.JobsSiteName -ErrorAction Continue
         Write-DeployStep "Started isolated single-instance jobs slot '$($deferredJobsContext.JobsSiteName)' after single-writer migrations completed."

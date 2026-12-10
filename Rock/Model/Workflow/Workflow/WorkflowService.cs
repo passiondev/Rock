@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Data.SqlTypes;
 using System.Linq;
 
 using Rock.Data;
@@ -67,6 +68,67 @@ namespace Rock.Model
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Computes a SQL Server <c>datetime</c>-safe retention cutoff (<c>&gt;= SqlDateTime.MinValue</c>).
+        /// Returns <c>false</c> for negative retention periods or cutoffs before <c>1753-01-01</c>.
+        /// </summary>
+        internal static bool TryGetSqlRetentionCutoff( DateTime now, int retentionDays, out DateTime retentionCutoff )
+        {
+            retentionCutoff = default( DateTime );
+
+            if ( retentionDays < 0 )
+            {
+                return false;
+            }
+
+            var sqlMin = SqlDateTime.MinValue.Value;
+            if ( now <= sqlMin || ( now - sqlMin ).TotalDays < retentionDays )
+            {
+                return false;
+            }
+
+            var candidate = now.AddDays( -retentionDays );
+            if ( candidate < sqlMin )
+            {
+                return false;
+            }
+
+            retentionCutoff = candidate;
+            return true;
+        }
+
+        /// <summary>
+        /// Builds a SARGable, set-based query of expired <see cref="Workflow"/> IDs for a single
+        /// <see cref="WorkflowType"/> that match <see cref="IsEligibleForDelete"/> without per-row N+1 checks.
+        /// Keeps <see cref="GroupMemberRequirement.DoesNotMeetWorkflowId"/> and
+        /// <see cref="GroupMemberRequirement.WarningWorkflowId"/> in separate anti-semi-joins so SQL Server
+        /// can seek each FK index independently, and preserves the custom <see cref="ConnectionRequestWorkflow"/>
+        /// retention rule (SK: 01-08-2025).
+        /// </summary>
+        internal static IQueryable<int> GetExpiredDeletableWorkflowIdsQuery(
+            IQueryable<Workflow> workflows,
+            IQueryable<ConnectionRequestWorkflow> connectionRequestWorkflows,
+            IQueryable<GroupMemberRequirement> groupMemberRequirements,
+            int workflowTypeId,
+            DateTime retentionCutoff,
+            int lastWorkflowId )
+        {
+            return workflows
+                .Where( w =>
+                    w.WorkflowTypeId == workflowTypeId
+                    && w.Id > lastWorkflowId
+                    && w.CompletedDateTime.HasValue
+                    && w.ModifiedDateTime < retentionCutoff
+                    && !groupMemberRequirements.Any( gmr => gmr.DoesNotMeetWorkflowId == w.Id )
+                    && !groupMemberRequirements.Any( gmr => gmr.WarningWorkflowId == w.Id )
+                    && (
+                        w.CompletedDateTime < retentionCutoff
+                        || !connectionRequestWorkflows.Any( crw => crw.WorkflowId == w.Id )
+                    ) )
+                .OrderBy( w => w.Id )
+                .Select( w => w.Id );
         }
 
         /// <summary>

@@ -98,6 +98,10 @@ name: Deployment Pipeline Tests
       # Guarded by test_workflow_bulk_delete_guard.py so WorkflowTypeDetail never regresses to row-by-row EF deletes.
       - 'Rock/Model/Workflow/WorkflowAction/WorkflowActionService.cs'
       - 'Rock/Model/Workflow/WorkflowActivity/WorkflowActivityService.cs'
+      # Guarded by test_rock_cleanup_guards.py so CleanUpWorkflows stays bounded and set-based.
+      - 'Rock/Jobs/RockCleanup.cs'
+      - 'Rock/Model/Workflow/Workflow/WorkflowService.cs'
+      - 'Rock/Model/CodeGenerated/WorkflowService.CodeGenerated.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The
@@ -160,6 +164,10 @@ name: Deployment Pipeline Tests
       # Guarded by test_workflow_bulk_delete_guard.py so WorkflowTypeDetail never regresses to row-by-row EF deletes.
       - 'Rock/Model/Workflow/WorkflowAction/WorkflowActionService.cs'
       - 'Rock/Model/Workflow/WorkflowActivity/WorkflowActivityService.cs'
+      # Guarded by test_rock_cleanup_guards.py so CleanUpWorkflows stays bounded and set-based.
+      - 'Rock/Jobs/RockCleanup.cs'
+      - 'Rock/Model/Workflow/Workflow/WorkflowService.cs'
+      - 'Rock/Model/CodeGenerated/WorkflowService.CodeGenerated.cs'
       # Where the front-end builds write inside RockWeb. ArtifactPlan.Tests.ps1
       # reads each output path from these and checks that artifact-paths.json
       # classes it as build, so a new bundle cannot be repackaged as source. The
