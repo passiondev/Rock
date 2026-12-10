@@ -249,6 +249,18 @@ class HotSwapGuardTests(unittest.TestCase):
             "Blue/Green hot-swap PATH A must never stop the live proxy app pool",
         )
 
+    def test_sync_shared_state_stamps_clean_marker_for_blue_green_app_data_subpaths(self):
+        """Blue/Green passes App_Data/Files, App_Data/Avatar, and App_Data/Geolocation
+        rather than bare App_Data. Sync-SharedStateJunctions must stamp
+        $SharedRoot/App_Data/.atomic-clean-v1 for App_Data/* subpaths so
+        Invoke-PreDeployDiskCleanup never wipes shared uploads on the next deploy."""
+        text = harness.strip_powershell_comments(DEPLOY_SCRIPT.read_text())
+        match = re.search(r"function Sync-SharedStateJunctions\s*\{.*?\n\}", text, re.DOTALL)
+        self.assertIsNotNone(match, "Sync-SharedStateJunctions not found")
+        body = match.group(0)
+        self.assertIn("App_Data/*", body)
+        self.assertIn("App_Data\\*", body)
+
 
 if __name__ == "__main__":
     unittest.main()
