@@ -66,7 +66,7 @@ BeforeAll {
     # has stopped calling fails here rather than going on passing.
     . (Import-ScriptFunction -Path $script:DeployScript -Name `
             'Invoke-DedicatedSiteReplace', 'Get-InPlaceOverlayPlan', 'Invoke-InPlaceOverlay', `
-            'Write-InPlaceOverlayPlan', 'Ensure-Directory', 'Remove-DirectoryFast', 'Move-DirectoryWithRetry', 'ConvertTo-NativePath', `
+            'Write-InPlaceOverlayPlan', 'Ensure-Directory', 'Move-DirectoryWithRetry', 'ConvertTo-NativePath', `
             'Get-ServerOwnedWebConfigSettings' `
         -Supplied `
             'Write-DeployStep', 'Resolve-SharedAssetSource', 'Sync-SharedSiteAssets', `
@@ -74,7 +74,7 @@ BeforeAll {
             'Remove-PluginBuildArtifacts', 'Write-PluginAssemblyReport', `
             'Write-RuntimeConfiguration', 'Ensure-AppPool', 'Ensure-Website', `
             'Get-MigrationFingerprint', 'Invoke-OrphanedAssemblyReconciliation', `
-            'Write-OrphanedBlockReport', 'Assert-DeployedCoreVersion')
+            'Write-OrphanedBlockReport', 'Assert-DeployedCoreVersion', 'Remove-DirectoryFast')
 
     # Recorded rather than mocked. Pester's Should -Invoke can say a mock was
     # called and how often; it cannot say it was called after another one, and
@@ -292,6 +292,22 @@ BeforeAll {
     function Script:Assert-DeployedCoreVersion {
         param($SiteRoot, $ArtifactRoot)
         Script:Record -Name 'Assert-DeployedCoreVersion' -Detail @{ SiteRoot = $SiteRoot; ArtifactRoot = $ArtifactRoot }
+    }
+
+    # Remove-DirectoryFast -Async launches a detached background cmd.exe /c rd
+    # /s /q on Windows. Inside Pester's $TestDrive, that detached process races
+    # Pester's Clear-TestDrive teardown ("The system cannot find the file
+    # specified") and aborts the container. Delete synchronously here;
+    # DeploySpeedHelpers.Tests.ps1 tests the real -Async path and polls until
+    # deletion completes before returning.
+    function Script:Remove-DirectoryFast {
+        param(
+            [Parameter(Mandatory = $true)][string]$Path,
+            [Parameter(Mandatory = $false)][switch]$Async
+        )
+        if (Test-Path -LiteralPath $Path) {
+            Remove-Item -LiteralPath $Path -Recurse -Force
+        }
     }
 }
 
