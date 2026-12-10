@@ -30,7 +30,9 @@ BeforeAll {
         'Resolve-NextBlueGreenSlot',
         'Get-BlueGreenProxyWebConfig',
         'Write-BlueGreenProxyWebConfig',
-        'Ensure-IisProxyAppPool'
+        'Ensure-IisProxyAppPool',
+        'Get-VolumeFreeGb',
+        'Invoke-PreDeployDiskCleanup'
     ) -Supplied @('Write-DeployStep'))
 
     . (Import-ScriptFunction -Path $script:RollbackScript -Name @(
@@ -384,5 +386,27 @@ Describe 'Ensure-IisProxyAppPool (zero-churn idempotent cutover)' {
         Ensure-IisProxyAppPool -ProxyPoolName 'rock-production-proxy'
 
         $script:SetCalls | Should -Be @('managedRuntimeVersion', 'processModel.idleTimeout')
+    }
+}
+
+Describe 'Invoke-PreDeployDiskCleanup (online zero-downtime guarantee)' {
+    It 'reclaims unverified shared App_Data without stopping the live proxy app pool' {
+        $envDir = Join-Path $TestDrive 'bg-cleanup-env'
+        $sharedDir = Join-Path $envDir 'shared'
+        $sharedAppData = Join-Path $sharedDir 'App_Data'
+        New-Item -ItemType Directory -Path $sharedAppData -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $sharedAppData 'stale.tmp') -Value 'old'
+
+        $script:StoppedPools = @()
+        function Stop-EnvironmentAppPool { param([string]$Name) $script:StoppedPools += $Name }
+        function Stop-WebAppPool { param([string]$Name) $script:StoppedPools += $Name }
+
+        Invoke-PreDeployDiskCleanup `
+            -EnvironmentPath $envDir `
+            -SharedRoot $sharedDir `
+            -AppPoolName 'rock-production-proxy'
+
+        $script:StoppedPools.Count | Should -Be 0
+        (Test-Path -LiteralPath $sharedAppData) | Should -BeFalse
     }
 }

@@ -216,6 +216,39 @@ class HotSwapGuardTests(unittest.TestCase):
                         offenders.append(f"{wf_path.name}::{job_name}::{step.get('name')}")
         self.assertEqual([], offenders, "Steps writing orphan table rows to GITHUB_STEP_SUMMARY break Markdown rendering")
 
+    def test_pre_deploy_cleanup_never_stops_any_app_pool(self):
+        """Invoke-PreDeployDiskCleanup runs before artifact download and standby
+        warmup. In Blue/Green mode $AppPoolName is the live front-door ARR proxy
+        pool (rock-<env>-proxy); stopping it during cleanup caused a 221.6s prod
+        HTTP 503 outage on 2026-12-09. Cleanup must stay strictly online."""
+        text = harness.strip_powershell_comments(DEPLOY_SCRIPT.read_text())
+        match = re.search(r"function Invoke-PreDeployDiskCleanup\s*\{.*?\n\}", text, re.DOTALL)
+        self.assertIsNotNone(match, "Invoke-PreDeployDiskCleanup not found")
+        body = match.group(0)
+        self.assertNotIn(
+            "Stop-EnvironmentAppPool",
+            body,
+            "Invoke-PreDeployDiskCleanup must never stop an app pool before cutover",
+        )
+        self.assertNotIn(
+            "Stop-WebAppPool",
+            body,
+            "Invoke-PreDeployDiskCleanup must never call Stop-WebAppPool directly",
+        )
+
+    def test_blue_green_hot_swap_path_never_stops_live_proxy_pool(self):
+        """On the zero-downtime Blue/Green hot-swap path (PATH A), neither
+        $AppPoolName nor $proxyPoolName may ever be stopped."""
+        text = harness.strip_powershell_comments(DEPLOY_SCRIPT.read_text())
+        path_a_idx = text.index("Enable-IisArrProxyConfiguration")
+        cutover_idx = text.index("Ensure-IisProxyAppPool -ProxyPoolName $proxyPoolName", path_a_idx)
+        path_a = text[path_a_idx:cutover_idx]
+        self.assertNotRegex(
+            path_a,
+            r"Stop-(Environment|Web)AppPool\s+-Name\s+\$(AppPoolName|proxyPoolName)\b",
+            "Blue/Green hot-swap PATH A must never stop the live proxy app pool",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
