@@ -8,6 +8,10 @@
 
         <div class="sms-cost-estimate-line">{{ perRecipientText }}</div>
 
+        <div v-if="carrierDeliveryRiskText" class="sms-cost-estimate-line">
+            <strong>High delivery risk:</strong> {{ carrierDeliveryRiskText }}
+        </div>
+
         <div v-if="unicodeWarningText" class="sms-cost-estimate-line">{{ unicodeWarningText }}</div>
 
         <div v-if="estimate.isLargeSend" class="sms-cost-estimate-line">{{ cautionText }}</div>
@@ -30,7 +34,7 @@
 
 <script setup lang="ts">
     import { computed, PropType } from "vue";
-    import { getSmsSendEstimate, mmsMessageCost, SmsSendEstimate, smsSegmentCost } from "./smsSegmentCalculator.partial";
+    import { carrierDeliveryRiskSegmentLimit, getSmsSendEstimate, mmsMessageCost, SmsSendEstimate, smsSegmentCost } from "./smsSegmentCalculator.partial";
     import { renderSmsCostCautionText } from "./smsCostCautionText.partial";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
@@ -100,11 +104,19 @@
         });
     });
 
-    /** A warning when the send costs more than it needs to, otherwise info. */
+    /** Danger when the message exceeds carrier segment limits, warning when it costs more than needed, otherwise info. */
     const alertType = computed<AlertType>(() => {
         const value = estimate.value;
-        const isWarning = !!value
-            && (value.encoding === "UCS-2" || value.mmsMessagesPerRecipient > 0 || value.isLargeSend);
+
+        if (!value) {
+            return AlertType.Info;
+        }
+
+        if (value.hasCarrierDeliveryRisk) {
+            return AlertType.Danger;
+        }
+
+        const isWarning = value.encoding === "UCS-2" || value.mmsMessagesPerRecipient > 0 || value.isLargeSend;
 
         return isWarning ? AlertType.Warning : AlertType.Info;
     });
@@ -163,6 +175,26 @@
         const remainingText = formatCount(value.remainingInSegment ?? 0, "character", "characters");
 
         return `${segmentsText} per recipient (${value.encoding}, ${remainingText} left in this segment)${separateTextsSuffix}.`;
+    });
+
+    /** Plain-language warning when a text exceeds the 10-segment carrier delivery threshold. */
+    const carrierDeliveryRiskText = computed<string>(() => {
+        const value = estimate.value;
+
+        if (!value || !value.hasCarrierDeliveryRisk) {
+            return "";
+        }
+
+        const segmentText = formatCount(value.maxSmsSegmentsInSingleText, "segment", "segments");
+        const limitText = formatCount(carrierDeliveryRiskSegmentLimit, "segment", "segments");
+        const base = `This message is ${segmentText} long. Cell carriers (especially AT&T) often block or flag texts over ${limitText} as spam or over their size limit.`;
+
+        const segmentsWithoutUnicode = value.smsSegmentsPerRecipientWithoutUnicode;
+        if (segmentsWithoutUnicode !== null && segmentsWithoutUnicode <= carrierDeliveryRiskSegmentLimit) {
+            return `${base} Removing the emojis/Unicode characters below brings it down to ${formatCount(segmentsWithoutUnicode, "segment", "segments")}.`;
+        }
+
+        return `${base} Shorten the message to ${limitText} or fewer to avoid carrier rejections.`;
     });
 
     /** The characters that force Unicode, and what removing them saves. */

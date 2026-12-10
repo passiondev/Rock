@@ -29,6 +29,22 @@ RECIPIENT_DETAILS_OBS = (
     / "CommunicationDetail"
     / "recipientDetails.partial.obs"
 )
+SMS_SEGMENT_CALCULATOR = (
+    harness.REPO_ROOT
+    / "Rock.JavaScript.Obsidian.Blocks"
+    / "src"
+    / "Communication"
+    / "CommunicationEntryWizard"
+    / "smsSegmentCalculator.partial.ts"
+)
+SMS_COST_ESTIMATE_OBS = (
+    harness.REPO_ROOT
+    / "Rock.JavaScript.Obsidian.Blocks"
+    / "src"
+    / "Communication"
+    / "CommunicationEntryWizard"
+    / "smsCostEstimate.partial.obs"
+)
 
 
 class TwilioDeliveryErrorVisibilityGuardTests(harness.HarnessAssertions, unittest.TestCase):
@@ -73,6 +89,14 @@ class TwilioDeliveryErrorVisibilityGuardTests(harness.HarnessAssertions, unittes
         self.assertIn('field="statusNote"', obs)
         self.assertIn(':tooltip="getDeliveredTooltip"', obs)
         self.assertIn("hasStatusNotes", obs)
+
+    def test_sms_editor_warns_when_message_exceeds_carrier_segment_limit(self):
+        calc = SMS_SEGMENT_CALCULATOR.read_text(encoding="utf-8")
+        obs = SMS_COST_ESTIMATE_OBS.read_text(encoding="utf-8")
+        self.assertIn("carrierDeliveryRiskSegmentLimit = 10", calc)
+        self.assertIn("hasCarrierDeliveryRisk", calc)
+        self.assertIn("AlertType.Danger", obs)
+        self.assertIn("carrierDeliveryRiskText", obs)
 
 
 if __name__ == "__main__":

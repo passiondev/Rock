@@ -1,6 +1,6 @@
 // This file is this fork's addition (PTP-18775) and is not in upstream Rock.
 // It checks the SMS segment and cost math that smsCostEstimate.partial.obs shows.
-import { getSmsSegmentInfo, getSmsSendEstimate } from "../../src/Communication/CommunicationEntryWizard/smsSegmentCalculator.partial";
+import { carrierDeliveryRiskSegmentLimit, getSmsSegmentInfo, getSmsSendEstimate } from "../../src/Communication/CommunicationEntryWizard/smsSegmentCalculator.partial";
 
 /** An emoji outside the Basic Multilingual Plane, so it is a surrogate pair. */
 const emoji = "\u{1F600}";
@@ -83,5 +83,48 @@ describe("getSmsSendEstimate", () => {
         expect(estimate.encoding).toBe("UCS-2");
         expect(estimate.unicodeCharacters).toEqual([emoji]);
         expect(estimate.smsSegmentsPerRecipientWithoutUnicode).toBe(0);
+    });
+
+    test("flags carrier delivery risk above 10 segments in a single SMS text", () => {
+        // 10 UCS-2 segments (670 code units) is at the limit: no carrier delivery risk flag.
+        const atLimit = getSmsSendEstimate({
+            message: emoji + "a".repeat(668),
+            recipientCount: 194,
+            hasAttachment: false,
+            cautionAmount: 25
+        });
+        expect(atLimit.maxSmsSegmentsInSingleText).toBe(carrierDeliveryRiskSegmentLimit);
+        expect(atLimit.hasCarrierDeliveryRisk).toBe(false);
+
+        // 11 UCS-2 segments (684 code units, matching the real Door Holders text) crosses the limit.
+        const overLimitUnicode = getSmsSendEstimate({
+            message: emoji + "a".repeat(682),
+            recipientCount: 194,
+            hasAttachment: false,
+            cautionAmount: 25
+        });
+        expect(overLimitUnicode.maxSmsSegmentsInSingleText).toBe(11);
+        expect(overLimitUnicode.hasCarrierDeliveryRisk).toBe(true);
+        expect(overLimitUnicode.smsSegmentsPerRecipientWithoutUnicode).toBe(5);
+
+        // 11 GSM-7 segments (1,531 septets) also crosses the limit.
+        const overLimitGsm = getSmsSendEstimate({
+            message: "a".repeat(1531),
+            recipientCount: 10,
+            hasAttachment: false,
+            cautionAmount: null
+        });
+        expect(overLimitGsm.maxSmsSegmentsInSingleText).toBe(11);
+        expect(overLimitGsm.hasCarrierDeliveryRisk).toBe(true);
+
+        // Attachment-only MMS has no SMS segments and does not trigger the SMS segment risk alert.
+        const mmsOnly = getSmsSendEstimate({
+            message: emoji + "a".repeat(682),
+            recipientCount: 10,
+            hasAttachment: true,
+            cautionAmount: null
+        });
+        expect(mmsOnly.maxSmsSegmentsInSingleText).toBe(0);
+        expect(mmsOnly.hasCarrierDeliveryRisk).toBe(false);
     });
 });

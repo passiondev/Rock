@@ -31,6 +31,13 @@ export const smsSegmentCost = 0.0106;
 /** All-in cost in US dollars of one outbound MMS message, refreshed the same way. */
 export const mmsMessageCost = 0.0251;
 
+/**
+ * Maximum segments in a single outbound SMS text before US carriers (notably AT&T)
+ * begin rejecting messages for exceeding carrier size limits (Twilio 30019) or
+ * flagging long multi-segment texts as spam (Twilio 30007).
+ */
+export const carrierDeliveryRiskSegmentLimit = 10;
+
 // #endregion Rates
 
 // #region Types
@@ -111,6 +118,15 @@ export type SmsSendEstimate = {
 
     /** True when a caution amount is set and the total cost reaches it. */
     isLargeSend: boolean;
+
+    /** The highest segment count of any single SMS text chunk in this send. */
+    maxSmsSegmentsInSingleText: number;
+
+    /**
+     * True when any single SMS text chunk exceeds {@link carrierDeliveryRiskSegmentLimit}
+     * segments, where carriers commonly block or spam-filter delivery.
+     */
+    hasCarrierDeliveryRisk: boolean;
 };
 
 // #endregion Types
@@ -383,6 +399,7 @@ export function getSmsSendEstimate(options: SmsSendEstimateOptions): SmsSendEsti
     const smsChunkInfos = getSmsChunkInfos(chunks, options.hasAttachment);
 
     const smsSegmentsPerRecipient = smsChunkInfos.reduce((total, info) => total + info.segmentCount, 0);
+    const maxSmsSegmentsInSingleText = smsChunkInfos.reduce((max, info) => Math.max(max, info.segmentCount), 0);
     const mmsMessagesPerRecipient = options.hasAttachment ? 1 : 0;
 
     // Read the characters from the whole SMS text rather than from each chunk,
@@ -431,7 +448,9 @@ export function getSmsSendEstimate(options: SmsSendEstimateOptions): SmsSendEsti
         totalSegments: smsSegmentsPerRecipient * recipientCount,
         totalMmsMessages: mmsMessagesPerRecipient * recipientCount,
         totalCost,
-        isLargeSend: cautionAmount > 0 && totalCost >= cautionAmount
+        isLargeSend: cautionAmount > 0 && totalCost >= cautionAmount,
+        maxSmsSegmentsInSingleText,
+        hasCarrierDeliveryRisk: maxSmsSegmentsInSingleText > carrierDeliveryRiskSegmentLimit
     };
 }
 
