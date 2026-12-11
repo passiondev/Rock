@@ -1413,7 +1413,12 @@
   function render() {
     state.ctx = getLiveContext();
     const fenced = isFencedRoute(state.ctx.route);
-    shadow.getElementById("ctx-label").textContent = screenLabel(state.ctx);
+    const ctxLabelEl = shadow.getElementById("ctx-label");
+    ctxLabelEl.textContent = screenLabel(state.ctx);
+    const cachedIdx = window.__HEARTH_DRIVER__?.getCachedIndex?.();
+    if (cachedIdx?.summary) {
+      ctxLabelEl.parentElement.title = `${cachedIdx.url} — ${cachedIdx.summary.buttons} action(s), ${cachedIdx.summary.links} link(s), ${cachedIdx.summary.inputs} input(s)`;
+    }
     shadow.getElementById("ctx-dot").classList.toggle("fenced", fenced);
     shadow.getElementById("ctx-role").textContent = state.staff?.roleLabel || "Rock Session";
     shadow.getElementById("head-flame").classList.toggle("busy", state.busy);
@@ -1585,7 +1590,31 @@
     render();
 
     try {
-      const domSnapshot = window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.inspectPage() : null;
+      // Zero-LLM deterministic fast path for page inventory, URL/context lookup, direct navigation, and window controls
+      const localRes = window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean);
+      if (localRes && localRes.handled) {
+        const localMsg = {
+          role: "hearth",
+          tier: "Instant",
+          thinking: "off",
+          text: localRes.reply || "Done.",
+          fenced: !!localRes.fenced,
+          cobrowseLog: [],
+        };
+        state.messages.push(localMsg);
+        state.messages = state.messages.slice(-40);
+        saveStoredMessages(state.messages);
+        render();
+
+        if (localRes.domPlan && window.__HEARTH_DRIVER__) {
+          const exec = await window.__HEARTH_DRIVER__.runPlan(localRes.domPlan);
+          localMsg.cobrowseLog = exec.log || [];
+          saveStoredMessages(state.messages);
+        }
+        return;
+      }
+
+      const domSnapshot = window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.indexPage() : null;
       const ctx = getLiveContext();
       // Exclude local welcome banner so history always starts cleanly on a real user turn
       const historyPayload = state.messages
@@ -1753,8 +1782,13 @@
     }
   });
 
-  window.addEventListener("hearth:dom-updated", () => {
+  window.addEventListener("hearth:dom-updated", (e) => {
     const nextCtx = getLiveContext();
+    const idx = e?.detail || window.__HEARTH_DRIVER__?.getCachedIndex?.();
+    const ctxLabelEl = shadow.getElementById("ctx-label");
+    if (ctxLabelEl && idx?.summary) {
+      ctxLabelEl.parentElement.title = `${idx.url} — ${idx.summary.buttons} action(s), ${idx.summary.links} link(s), ${idx.summary.inputs} input(s)`;
+    }
     if (nextCtx.route !== state.ctx.route || nextCtx.pageId !== state.ctx.pageId) {
       state.ctx = nextCtx;
       if (state.open) render();

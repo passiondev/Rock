@@ -73,6 +73,10 @@ def main() -> int:
                     status=200,
                     content_type="text/html",
                     body="""<!doctype html><html><body style="margin:0;height:100vh;font-family:sans-serif">
+                      <nav aria-label="breadcrumb"><ol class="breadcrumb"><li><a href="/staff/home">Home</a></li><li>People</li></ol></nav>
+                      <h1>Person Profile</h1>
+                      <ul class="nav-tabs"><li class="active"><a href="/Person/42" role="tab" aria-selected="true">Overview</a></li><li><a href="/Person/42/Groups" role="tab">Groups</a></li></ul>
+                      <a href="/staff/workflows" id="lnkWorkflows">Active Workflows</a>
                       <form id="rockForm" onsubmit="window.__formSubmitted=true; return false;">
                         <button id="ctl00_main_btnSave" type="button" onclick="window.__btnSaveClicked=true">Confirm Changes</button>
                         <button id="implicitSubmit" onclick="window.__implicitClicked=true"><i id="childIcon">Save</i></button>
@@ -80,7 +84,7 @@ def main() -> int:
                         <input id="apiKeyInput" name="apiKey" type="text" value="secret-val" />
                         <input id="cbOptIn" type="checkbox" />
                         <select id="ddlCampus"><option value="1">515</option><option value="2">Cumberland</option></select>
-                        <input id="tbNote" type="text" onchange="window.__changeCount=(window.__changeCount||0)+1" />
+                        <input id="tbNote" type="text" required onchange="window.__changeCount=(window.__changeCount||0)+1" />
                       </form>
                     </body></html>""",
                 )
@@ -114,6 +118,7 @@ def main() -> int:
                     }),
                 )
             elif url.endswith("/api/Hearth/Chat"):
+                chat_mode["calls"] = chat_mode.get("calls", 0) + 1
                 if chat_mode["kind"] == "html_502":
                     route.fulfill(status=502, content_type="text/html", body="<html><body>502 Bad Gateway</body></html>")
                     return
@@ -145,7 +150,7 @@ def main() -> int:
                 route.abort()
 
         page.route("https://hearth-fuzz.test/**", route_handler)
-        page.goto("https://hearth-fuzz.test/Person/42?personid=42&pageid=314")
+        page.goto("https://hearth-fuzz.test/Person/42?personid=42&pageid=314&rckipid=SECRET_TOKEN_99&GroupId=77")
         page.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
         page.add_script_tag(content=DRIVER_JS)
         page.add_script_tag(content=DRAWER_JS)
@@ -336,6 +341,75 @@ def main() -> int:
         }""")
         if not (dismiss_check["chipsHidden"] and dismiss_check["hadRing"] and not dismiss_check["ringAfterMin"]):
             failures.append(f"FAIL [dismiss-helpers-and-chips]: {dismiss_check}")
+
+        # Check 8: Deterministic Page Indexer (URL, redacted query params, links, tabs, select options) + Mechanical auto-stop-before-submit
+        garden_idx = page.evaluate("""async () => {
+            const d = window.__HEARTH_DRIVER__;
+            d.setGuidedMotionEnabled(false);
+            const idx = d.indexPage();
+            const campusFld = idx.inputs.find(i => i.id === 'ddlCampus');
+            const autoStopRes = await d.runPlan({ steps: [{ type: 'fill', target: '#tbNote', value: 'auto stop check' }] });
+            const hasSubmitRing = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            d.dismissAllHelpers();
+            return {
+                hasUrl: typeof idx.url === 'string' && idx.url.includes('/Person/42'),
+                groupId: idx.groupId,
+                tokenRedacted: idx.queryParams?.rckipid === '[REDACTED]',
+                tabsCount: idx.tabs?.length || 0,
+                hasWorkflowLink: (idx.links || []).some(l => l.href === '/staff/workflows'),
+                selectOpts: campusFld?.options || [],
+                autoStopped: autoStopRes.stoppedBeforeSubmit === true && hasSubmitRing,
+            };
+        }""")
+        if not (
+            garden_idx["hasUrl"]
+            and garden_idx["groupId"] == 77
+            and garden_idx["tokenRedacted"]
+            and garden_idx["tabsCount"] >= 2
+            and garden_idx["hasWorkflowLink"]
+            and garden_idx["selectOpts"] == ["515", "Cumberland"]
+            and garden_idx["autoStopped"]
+        ):
+            failures.append(f"FAIL [deterministic-indexer-and-autostop]: {garden_idx}")
+
+        # Check 9: Zero-LLM Deterministic Fast-Path Router (must NOT call /api/Hearth/Chat)
+        calls_before = chat_mode.get("calls", 0)
+        page.evaluate("() => document.getElementById('hearth-root').shadowRoot.getElementById('hearth-fab').click()")
+        page.wait_for_timeout(150)
+        fast_check = page.evaluate("""async () => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const send = (txt) => {
+                const inp = sr.getElementById('hearth-input');
+                inp.value = txt;
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                sr.getElementById('hearth-send').click();
+            };
+            send('What buttons, links, and form fields are on this Rock page right now?');
+            await new Promise(r => setTimeout(r, 120));
+            send('What URL am I on?');
+            await new Promise(r => setTimeout(r, 120));
+            send('open /giving/batches');
+            await new Promise(r => setTimeout(r, 120));
+            const msgs = [...sr.querySelectorAll('.msg.hearth')].slice(-3).map(m => ({
+                badge: m.querySelector('.msg-badge')?.textContent?.trim() || '',
+                text: m.querySelector('.md-body')?.textContent || '',
+                fenced: m.classList.contains('fenced'),
+            }));
+            return { msgs };
+        }""")
+        calls_after = chat_mode.get("calls", 0)
+        if calls_after != calls_before:
+            failures.append(f"FAIL [zero-llm-fast-path]: Expected 0 /Chat calls for deterministic queries, got {calls_after - calls_before}")
+        msgs3 = fast_check["msgs"]
+        if (
+            len(msgs3) != 3
+            or not all("Instant" in m["badge"] for m in msgs3)
+            or "Active Workflows" not in msgs3[0]["text"]
+            or "Cumberland" not in msgs3[0]["text"]
+            or "[REDACTED]" not in msgs3[1]["text"]
+            or not msgs3[2]["fenced"]
+        ):
+            failures.append(f"FAIL [zero-llm-fast-path-output]: Unexpected local replies: {msgs3}")
 
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")
