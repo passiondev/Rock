@@ -12,6 +12,7 @@
   const STORAGE_RECT_KEY = "passion.hearth.windowRect.v1";
   const STORAGE_TIER_KEY = "passion.hearth.tier.v2";
   const STORAGE_THINK_KEY = "passion.hearth.thinking.v1";
+  const STORAGE_CHIPS_HIDDEN_KEY = "passion.hearth.chipsHidden.v1";
 
   const FALLBACK_TIERS = [
     { id: "B", label: "B", description: "Fast" },
@@ -158,6 +159,7 @@
     view: "chat", // "chat" | "settings"
     settingsPage: "model", // "model" | "experience" | "safety" | "admin"
     popOpen: false,
+    chipsDismissed: (() => { try { return sessionStorage.getItem(STORAGE_CHIPS_HIDDEN_KEY) === "1"; } catch { return false; } })(),
     ctx: getLiveContext(),
     configured: true,
     userTierOverride: loadStoredChoice(STORAGE_TIER_KEY, ["B", "A", "S", "S+"]),
@@ -695,7 +697,16 @@
 
       /* Composer Dock + Quick Model Pop-Out */
       .dock { position: relative; padding: 6px 14px 13px; display: flex; flex-direction: column; gap: 8px; }
-      .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .chips-row { display: flex; align-items: flex-start; gap: 6px; }
+      .chips-row.hidden { display: none; }
+      .chips { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+      .chips-dismiss {
+        flex: none; width: 22px; height: 22px; border: 0; border-radius: 999px;
+        background: transparent; color: var(--ink-3); font-size: 14px; line-height: 1;
+        display: inline-grid; place-items: center; cursor: pointer;
+        transition: background-color 150ms ease, color 150ms ease;
+      }
+      .chips-dismiss:hover { background: var(--wash-strong); color: var(--ink); }
       .chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--hairline-strong); background: var(--surface); color: var(--ink); font: 550 11.5px/1.2 var(--font); cursor: pointer; transition: transform 240ms var(--spring), border-color 160ms ease, background-color 160ms ease; }
       .chip:hover { transform: translateY(-1px); border-color: var(--ink-3); background: var(--surface-strong); }
 
@@ -836,7 +847,10 @@
           <div class="body" id="hearth-body"></div>
           <footer class="dock" id="hearth-dock">
             <div class="pop" id="quick-pop" role="dialog" aria-label="Quick reasoning & thinking controls"></div>
-            <div class="chips" id="hearth-chips"></div>
+            <div class="chips-row" id="hearth-chips-row">
+              <div class="chips" id="hearth-chips"></div>
+              <button type="button" class="chips-dismiss" id="btn-dismiss-chips" title="Dismiss suggestions" aria-label="Dismiss suggestions">&times;</button>
+            </div>
             <div class="composer">
               <textarea id="hearth-input" rows="1" placeholder="Ask Hearth about this Rock page…"></textarea>
               <div class="dock-row">
@@ -1027,7 +1041,10 @@
   function setOpen(val) {
     if (!state.enabled && val) return;
     state.open = val;
-    if (!val) state.popOpen = false;
+    if (!val) {
+      state.popOpen = false;
+      window.__HEARTH_DRIVER__?.dismissAllHelpers?.();
+    }
     saveStoredOpen(val);
     drawer.classList.toggle("closed", !val);
     fab.classList.toggle("hidden", val);
@@ -1206,6 +1223,14 @@
           <span class="label">Window &amp; Session</span>
           <div class="card">
             <div class="row">
+              <div><strong>Show Action Suggestions</strong><span>Quick prompt chips above the chat box</span></div>
+              <button type="button" class="switch" role="switch" aria-checked="${!state.chipsDismissed}" aria-label="Show Action Suggestions" data-action="toggle-chips"></button>
+            </div>
+            <div class="row">
+              <div><strong>Dismiss On-Screen Helpers</strong><span>Clears active cursor &amp; highlights (Esc)</span></div>
+              <button type="button" class="btn" data-action="dismiss-helpers">Clear</button>
+            </div>
+            <div class="row">
               <div><strong>Reset Window Position</strong><span>Snap Hearth back to the right edge</span></div>
               <button type="button" class="btn" data-action="reset-window">Reset</button>
             </div>
@@ -1217,6 +1242,14 @@
         </div>
       `;
       bindTierAndThinkingControls(settingsPagesEl);
+      settingsPagesEl.querySelector("[data-action='toggle-chips']")?.addEventListener("click", () => {
+        state.chipsDismissed = !state.chipsDismissed;
+        try { sessionStorage.setItem(STORAGE_CHIPS_HIDDEN_KEY, state.chipsDismissed ? "1" : "0"); } catch {}
+        renderSettingsView();
+      });
+      settingsPagesEl.querySelector("[data-action='dismiss-helpers']")?.addEventListener("click", () => {
+        window.__HEARTH_DRIVER__?.dismissAllHelpers?.();
+      });
       settingsPagesEl.querySelector("[data-action='reset-window']")?.addEventListener("click", () => {
         savedRectBeforeDodge = null;
         applyWindowRect(defaultWindowRect(), true);
@@ -1527,7 +1560,9 @@
       });
     });
 
+    const chipsRow = shadow.getElementById("hearth-chips-row");
     const chips = chipsForContext(state.ctx);
+    if (chipsRow) chipsRow.classList.toggle("hidden", state.chipsDismissed || !chips.length);
     chipsEl.innerHTML = chips.map((c, i) => `<button type="button" class="chip" data-chip-idx="${i}">${esc(c.label)}</button>`).join("");
     chipsEl.querySelectorAll(".chip").forEach((b) => {
       b.addEventListener("click", () => {
@@ -1628,6 +1663,11 @@
 
   fab.addEventListener("click", () => setOpen(true));
   shadow.getElementById("btn-close").addEventListener("click", () => setOpen(false));
+  shadow.getElementById("btn-dismiss-chips").addEventListener("click", () => {
+    state.chipsDismissed = true;
+    try { sessionStorage.setItem(STORAGE_CHIPS_HIDDEN_KEY, "1"); } catch {}
+    render();
+  });
   settingsBtn.addEventListener("click", () => {
     state.popOpen = false;
     state.view = state.view === "settings" ? "chat" : "settings";
