@@ -93,6 +93,8 @@ def check_cs(src: str) -> list[str]:
             errs.append("CS:ValidateCsrfRequest [csrf-fail-open] Must fail closed when Origin and Referer are missing/null")
         if "Uri.TryCreate" in c_src and "!Uri.TryCreate" not in c_src:
             errs.append("CS:ValidateCsrfRequest [csrf-fail-open] Must fail closed when Origin/Referer fails Uri.TryCreate (e.g. Origin: null)")
+        if "expectedUri.Port" in c_src or "RequestUri.Port" in c_src:
+            errs.append("CS:ValidateCsrfRequest [reverse-proxy-port-mismatch] Never compare internal IIS BlueGreen slot RequestUri.Port against browser Origin.Port; use ResolveExternalHost + HTTPS scheme check")
 
     # 10. SanitizeHtml must block dangerous HTML tags AND dangerous Lava commands
     san_m = re.search(r"private static string SanitizeHtml\([\s\S]*?\n        private ", src)
