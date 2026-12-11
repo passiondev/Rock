@@ -48,7 +48,9 @@ namespace Rock.Rest.Controllers
         private const string SETTING_API_KEY = "Passion.Hearth.AnthropicApiKey";
         private const string SETTING_MODEL = "Passion.Hearth.Model";
         private const string SETTING_DAILY_CAP_USD = "Passion.Hearth.DailyUserCapUsd";
-        private const string DEFAULT_MODEL = "claude-sonnet-4-5-20250929";
+        private const string SETTING_ENABLED = "Passion.Hearth.Enabled";
+        private const string PILOT_ROLE_NAME = "Hearth Pilot";
+        private const string DEFAULT_MODEL = "claude-sonnet-5-5";
         private const decimal DEFAULT_DAILY_CAP_USD = 5.00m;
         private const string ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
         private const int MAX_TOOL_ROUNDS = 6;
@@ -113,12 +115,24 @@ namespace Rock.Rest.Controllers
                 }
 
                 var isAdmin = IsRockAdmin( person );
+                var enabled = IsHearthGloballyEnabled() && IsHearthPilotOrAdmin( person, rockContext );
                 var hasKey = !string.IsNullOrWhiteSpace( ResolveAnthropicApiKey() );
                 var model = ResolveModel();
+
+                if ( !enabled )
+                {
+                    return Ok( new
+                    {
+                        ok = true,
+                        enabled = false,
+                        version = "1.0.0-staging"
+                    } );
+                }
 
                 return Ok( new
                 {
                     ok = true,
+                    enabled = true,
                     version = "1.0.0-staging",
                     configured = hasKey,
                     model = model,
@@ -128,7 +142,7 @@ namespace Rock.Rest.Controllers
                         name = person.FullName,
                         email = person.Email,
                         isAdmin = isAdmin,
-                        roleLabel = isAdmin ? "Rock Admin" : "Passion Staff"
+                        roleLabel = isAdmin ? "Rock Admin" : "Hearth Pilot"
                     },
                     usage = GetUsageSummary( person.Id ),
                     tools = BuildToolManifest( person, rockContext ),
@@ -232,6 +246,12 @@ namespace Rock.Rest.Controllers
                 }
 
                 var isAdmin = IsRockAdmin( person );
+                if ( !IsHearthGloballyEnabled() || !IsHearthPilotOrAdmin( person, rockContext ) )
+                {
+                    RecordAudit( person, "hearth.chat", "DENIED", "User not in Hearth Pilot role or Hearth disabled." );
+                    return Content( HttpStatusCode.Forbidden, new { ok = false, error = "Hearth is enabled for the Hearth Pilot security role and Rock Admins." } );
+                }
+
                 var prompt = ( request?.Prompt ?? string.Empty ).Trim();
                 var route = ( request?.Context?.Route ?? "/" ).Trim();
 
@@ -1694,6 +1714,45 @@ namespace Rock.Rest.Controllers
 
             var adminRole = RoleCache.Get( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid() );
             return adminRole != null && adminRole.IsPersonInRole( person.Guid );
+        }
+
+        private static bool IsHearthGloballyEnabled()
+        {
+            var raw = SystemSettings.GetValue( SETTING_ENABLED );
+            if ( string.IsNullOrWhiteSpace( raw ) )
+            {
+                return true;
+            }
+
+            return !string.Equals( raw.Trim(), "false", StringComparison.OrdinalIgnoreCase ) &&
+                   !string.Equals( raw.Trim(), "0", StringComparison.Ordinal );
+        }
+
+        private static bool IsHearthPilotOrAdmin( Person person, RockContext rockContext )
+        {
+            if ( person == null )
+            {
+                return false;
+            }
+
+            if ( IsRockAdmin( person ) )
+            {
+                return true;
+            }
+
+            var roleId = new GroupService( rockContext ).Queryable()
+                .AsNoTracking()
+                .Where( g => g.IsActive && g.IsSecurityRole && g.Name == PILOT_ROLE_NAME )
+                .Select( g => ( int? ) g.Id )
+                .FirstOrDefault();
+
+            if ( !roleId.HasValue )
+            {
+                return false;
+            }
+
+            var pilotRole = RoleCache.Get( roleId.Value );
+            return pilotRole != null && pilotRole.IsPersonInRole( person.Guid );
         }
 
         private static bool IsFencedRoute( string route )
