@@ -8,6 +8,39 @@
   const API_BASE = (cfg.apiBase || "/api/Hearth").replace(/\/+$/, "");
   const STORAGE_OPEN_KEY = "passion.hearth.open.v1";
   const STORAGE_MSGS_KEY = "passion.hearth.messages.v1";
+  const STORAGE_RECT_KEY = "passion.hearth.windowRect.v1";
+
+  function defaultWindowRect() {
+    const w = Math.min(430, Math.max(320, window.innerWidth - 24));
+    const h = Math.max(420, window.innerHeight - 24);
+    return { left: Math.max(12, window.innerWidth - w - 12), top: 12, width: w, height: h };
+  }
+
+  function clampWindowRect(r) {
+    const minW = 320;
+    const minH = 360;
+    const maxW = Math.max(minW, window.innerWidth - 24);
+    const maxH = Math.max(minH, window.innerHeight - 24);
+    const width = Math.min(maxW, Math.max(minW, Number(r.width) || 430));
+    const height = Math.min(maxH, Math.max(minH, Number(r.height) || (window.innerHeight - 24)));
+    const left = Math.min(Math.max(12, window.innerWidth - width - 12), Math.max(12, Number(r.left) || 12));
+    const top = Math.min(Math.max(12, window.innerHeight - height - 12), Math.max(12, Number(r.top) || 12));
+    return { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
+  }
+
+  function loadStoredRect() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_RECT_KEY);
+      if (raw) return clampWindowRect(JSON.parse(raw));
+    } catch {}
+    return defaultWindowRect();
+  }
+
+  function saveStoredRect(rect) {
+    try {
+      sessionStorage.setItem(STORAGE_RECT_KEY, JSON.stringify(rect));
+    } catch {}
+  }
 
   const host = document.createElement("div");
   host.id = "hearth-root";
@@ -100,6 +133,146 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function renderInlineMd(raw) {
+    let s = esc(raw);
+    const codeSlots = [];
+    s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = codeSlots.length;
+      codeSlots.push(`<code>${code}</code>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
+    // Safe markdown links: relative paths (/...) or https:// only
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
+      const cleanHref = href.replace(/&amp;/g, "&");
+      if (/^\/(?!\/)/.test(cleanHref) || /^https:\/\//i.test(cleanHref)) {
+        const target = /^https:\/\//i.test(cleanHref) ? ' target="_blank" rel="noopener noreferrer"' : "";
+        return `<a class="md-link" href="${esc(cleanHref)}"${target}>${label}</a>`;
+      }
+      return label;
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+    s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeSlots[Number(i)] || "");
+    return s;
+  }
+
+  function isTableSep(line) {
+    return /^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(line);
+  }
+
+  function splitTableRow(line) {
+    let trimmed = line.trim();
+    if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
+    return trimmed.split("|").map((c) => c.trim());
+  }
+
+  function renderMarkdown(text) {
+    const src = String(text ?? "").replace(/\r\n/g, "\n");
+    const lines = src.split("\n");
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      // Fenced code block
+      if (/^\s*```/.test(line)) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        out.push(`<pre class="md-pre"><code>${esc(codeLines.join("\n"))}</code></pre>`);
+        continue;
+      }
+
+      // Blank line
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+        out.push(`<hr class="md-hr" />`);
+        i++;
+        continue;
+      }
+
+      // Heading
+      const hMatch = line.match(/^\s*(#{1,3})\s+(.+)$/);
+      if (hMatch) {
+        const lvl = hMatch[1].length;
+        out.push(`<div class="md-h md-h${lvl}">${renderInlineMd(hMatch[2].trim())}</div>`);
+        i++;
+        continue;
+      }
+
+      // GFM Table
+      if (line.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        const headers = splitTableRow(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+          rows.push(splitTableRow(lines[i]));
+          i++;
+        }
+        out.push(
+          `<div class="md-table-wrap"><table class="md-table"><thead><tr>${headers
+            .map((h) => `<th>${renderInlineMd(h)}</th>`)
+            .join("")}</tr></thead><tbody>${rows
+            .map((r) => `<tr>${headers.map((_, ci) => `<td>${renderInlineMd(r[ci] ?? "")}</td>`).join("")}</tr>`)
+            .join("")}</tbody></table></div>`
+        );
+        continue;
+      }
+
+      // Unordered list
+      if (/^\s*[-*•]\s+/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*[-*•]\s+/, ""));
+          i++;
+        }
+        out.push(`<ul class="md-list">${items.map((it) => `<li>${renderInlineMd(it)}</li>`).join("")}</ul>`);
+        continue;
+      }
+
+      // Ordered list
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*\d+\.\s+/, ""));
+          i++;
+        }
+        out.push(`<ol class="md-list md-ol">${items.map((it) => `<li>${renderInlineMd(it)}</li>`).join("")}</ol>`);
+        continue;
+      }
+
+      // Paragraph (collect consecutive plain lines)
+      const para = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^\s*```/.test(lines[i]) &&
+        !/^\s*(#{1,3})\s+/.test(lines[i]) &&
+        !/^\s*([-*_])\1{2,}\s*$/.test(lines[i]) &&
+        !/^\s*[-*•]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i]) &&
+        !(lines[i].includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1]))
+      ) {
+        para.push(renderInlineMd(lines[i]));
+        i++;
+      }
+      out.push(`<p class="md-p">${para.join("<br />")}</p>`);
+    }
+
+    return out.join("");
   }
 
   function isFencedRoute(route) {
@@ -335,14 +508,16 @@
       }
       .flame.busy { animation: emberBreathe 2.4s ease-in-out infinite; }
 
-      /* ---------- Drawer shell ---------- */
+      /* ---------- Floating Movable / Resizable Window ---------- */
       .drawer {
         position: fixed;
         top: 12px;
+        left: auto;
         right: 12px;
-        bottom: 12px;
         width: 430px;
+        height: calc(100vh - 24px);
         max-width: calc(100vw - 24px);
+        max-height: calc(100vh - 24px);
         z-index: 100000;
         display: flex;
         flex-direction: column;
@@ -360,12 +535,21 @@
           var(--ambient);
         overflow: hidden;
         visibility: visible;
-        transform: translateX(0);
+        transform: scale(1) translateY(0);
         opacity: 1;
         transition:
-          transform 460ms var(--spring),
-          opacity 240ms ease,
+          transform 360ms var(--spring),
+          left 380ms var(--spring),
+          top 380ms var(--spring),
+          width 340ms var(--spring),
+          height 340ms var(--spring),
+          opacity 220ms ease,
           visibility 0s linear 0s;
+      }
+      .drawer.interacting {
+        transition: none !important;
+        user-select: none;
+        -webkit-user-select: none;
       }
       .drawer::before {
         content: "";
@@ -390,24 +574,55 @@
         pointer-events: none;
       }
       .drawer.closed {
-        transform: translateX(calc(100% + 24px));
+        transform: scale(0.94) translateY(16px);
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
         transition:
-          transform 380ms var(--spring),
-          opacity 200ms ease,
-          visibility 0s linear 380ms;
+          transform 260ms var(--spring),
+          opacity 180ms ease,
+          visibility 0s linear 260ms;
       }
 
-      /* ---------- Header ---------- */
+      /* 4 Corner Resize Handles */
+      .resize-handle {
+        position: absolute;
+        width: 16px;
+        height: 16px;
+        z-index: 12;
+        touch-action: none;
+      }
+      .resize-handle.nw { top: 0; left: 0; cursor: nwse-resize; }
+      .resize-handle.ne { top: 0; right: 0; cursor: nesw-resize; }
+      .resize-handle.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+      .resize-handle.se { bottom: 0; right: 0; cursor: nwse-resize; }
+      .resize-handle.se::after {
+        content: "";
+        position: absolute;
+        right: 5px;
+        bottom: 5px;
+        width: 7px;
+        height: 7px;
+        border-right: 1.5px solid var(--hairline-strong);
+        border-bottom: 1.5px solid var(--hairline-strong);
+        border-radius: 0 0 2px 0;
+        pointer-events: none;
+      }
+
+      /* ---------- Header (Drag Handle) ---------- */
       .head {
         padding: 13px 12px 11px 16px;
         display: flex;
         align-items: center;
         gap: 8px;
         border-bottom: 1px solid var(--hairline);
+        cursor: grab;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
       }
+      .head:active { cursor: grabbing; }
+      .head button { cursor: pointer; }
       .head-title {
         font-size: 14.5px;
         font-weight: 650;
@@ -584,10 +799,99 @@
         border-radius: 16px;
         font-size: 13px;
         line-height: 1.52;
-        white-space: pre-wrap;
         overflow-wrap: anywhere;
         animation: enterUp 420ms var(--spring) both;
       }
+      .msg.user {
+        white-space: pre-wrap;
+      }
+      /* Rich Markdown inside Hearth replies */
+      .md-body { display: flex; flex-direction: column; gap: 7px; }
+      .md-p { margin: 0; }
+      .md-h { font-weight: 680; letter-spacing: -0.015em; color: var(--ink); margin: 4px 0 1px; }
+      .md-h1 { font-size: 14.5px; }
+      .md-h2 { font-size: 13.5px; }
+      .md-h3 { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }
+      .md-hr { border: 0; height: 1px; background: var(--hairline); margin: 4px 0; }
+      .md-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+      .md-list li { padding-left: 2px; }
+      .md-body code {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--wash-strong);
+        border: 1px solid var(--hairline);
+        color: var(--ink);
+      }
+      .md-pre {
+        margin: 0;
+        padding: 9px 11px;
+        border-radius: 10px;
+        background: var(--wash-strong);
+        border: 1px solid var(--hairline);
+        overflow-x: auto;
+        font-family: var(--mono);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+      .md-pre code { padding: 0; border: 0; background: transparent; font-size: inherit; }
+      .md-link {
+        color: var(--cyan-edge);
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .md-link:hover { color: var(--ink); }
+      .md-table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        border-radius: 10px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface-strong);
+      }
+      .md-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11.5px;
+        line-height: 1.4;
+        font-variant-numeric: tabular-nums;
+      }
+      .md-table th,
+      .md-table td {
+        padding: 6px 8px;
+        text-align: left;
+        border-bottom: 1px solid var(--hairline);
+        vertical-align: top;
+      }
+      .md-table th {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--ink-3);
+        background: var(--wash);
+        white-space: nowrap;
+      }
+      .md-table tr:last-child td { border-bottom: 0; }
+      .motion-pill {
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 999px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+        color: var(--ink-2);
+        font: 650 10px/1 var(--font);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+      }
+      .motion-pill:hover { color: var(--ink); border-color: var(--ink-3); background: var(--surface-strong); }
+      .motion-pill.fast { border-color: var(--cyan-edge); color: #06141a; background: rgb(0 206 255 / 0.16); }
       .msg.hearth {
         background: var(--surface);
         border: 1px solid var(--hairline);
@@ -1009,7 +1313,11 @@
     </button>
 
     <aside class="drawer ${state.open ? "" : "closed"}" id="hearth-drawer" role="complementary" aria-label="Hearth Assistant">
-      <header class="head">
+      <div class="resize-handle nw" data-resize="nw" aria-hidden="true"></div>
+      <div class="resize-handle ne" data-resize="ne" aria-hidden="true"></div>
+      <div class="resize-handle sw" data-resize="sw" aria-hidden="true"></div>
+      <div class="resize-handle se" data-resize="se" aria-hidden="true"></div>
+      <header class="head" id="hearth-head" title="Drag to move Hearth">
         <span class="flame" id="head-flame">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
         </span>
@@ -1019,7 +1327,8 @@
           <button class="head-tab" data-tab="inspector">Under the Hood</button>
         </div>
         <span class="spacer"></span>
-        <button class="icon-close" id="btn-close" title="Minimize (⌘K)" aria-label="Close Hearth">&times;</button>
+        <button class="motion-pill" id="btn-motion-mode" title="Toggle guided cursor & animations vs instant fast mode">Guided</button>
+        <button class="icon-close" id="btn-close" title="Minimize to pill (⌘K) — session keeps running" aria-label="Minimize Hearth">&minus;</button>
       </header>
       <div class="ctx-strip">
         <span class="ctx-pill"><span class="ctx-dot" id="ctx-dot"></span><span id="ctx-label">CONNECT</span></span>
@@ -1041,11 +1350,106 @@
 
   const fab = shadow.getElementById("hearth-fab");
   const drawer = shadow.getElementById("hearth-drawer");
+  const headEl = shadow.getElementById("hearth-head");
   const bodyEl = shadow.getElementById("hearth-body");
   const dockEl = shadow.getElementById("hearth-dock");
   const chipsEl = shadow.getElementById("hearth-chips");
   const inputEl = shadow.getElementById("hearth-input");
   const sendBtn = shadow.getElementById("hearth-send");
+
+  let winRect = loadStoredRect();
+  let savedRectBeforeDodge = null;
+
+  function applyWindowRect(rect, persist = true) {
+    winRect = clampWindowRect(rect);
+    drawer.style.left = `${winRect.left}px`;
+    drawer.style.top = `${winRect.top}px`;
+    drawer.style.right = "auto";
+    drawer.style.bottom = "auto";
+    drawer.style.width = `${winRect.width}px`;
+    drawer.style.height = `${winRect.height}px`;
+    if (persist) saveStoredRect(winRect);
+  }
+
+  applyWindowRect(winRect, false);
+
+  // Drag header to move Hearth freely
+  headEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button, input, a")) return;
+    e.preventDefault();
+    savedRectBeforeDodge = null;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = { ...winRect };
+    drawer.classList.add("interacting");
+
+    const onMove = (ev) => {
+      applyWindowRect({
+        ...orig,
+        left: orig.left + (ev.clientX - startX),
+        top: orig.top + (ev.clientY - startY),
+      }, false);
+    };
+    const onUp = () => {
+      drawer.classList.remove("interacting");
+      saveStoredRect(winRect);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
+
+  // Drag any of the 4 corners (nw, ne, sw, se) to resize Hearth freely
+  shadow.querySelectorAll(".resize-handle").forEach((handle) => {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      savedRectBeforeDodge = null;
+      const dir = handle.dataset.resize;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const orig = { ...winRect };
+      const minW = 320;
+      const minH = 360;
+      drawer.classList.add("interacting");
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        let { left, top, width, height } = orig;
+
+        if (dir.includes("e")) {
+          width = Math.max(minW, orig.width + dx);
+        }
+        if (dir.includes("s")) {
+          height = Math.max(minH, orig.height + dy);
+        }
+        if (dir.includes("w")) {
+          const nextW = Math.max(minW, orig.width - dx);
+          left = orig.left + (orig.width - nextW);
+          width = nextW;
+        }
+        if (dir.includes("n")) {
+          const nextH = Math.max(minH, orig.height - dy);
+          top = orig.top + (orig.height - nextH);
+          height = nextH;
+        }
+        applyWindowRect({ left, top, width, height }, false);
+      };
+      const onUp = () => {
+        drawer.classList.remove("interacting");
+        saveStoredRect(winRect);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  });
+
+  window.addEventListener("resize", () => applyWindowRect(winRect, false));
 
   function hearthHeaders() {
     return {
@@ -1103,6 +1507,21 @@
     }
   }
 
+  function isGuidedMotion() {
+    return window.__HEARTH_DRIVER__?.isGuidedMotionEnabled ? window.__HEARTH_DRIVER__.isGuidedMotionEnabled() : true;
+  }
+
+  function syncMotionUi() {
+    const btn = shadow.getElementById("btn-motion-mode");
+    if (!btn) return;
+    const guided = isGuidedMotion();
+    btn.textContent = guided ? "Guided" : "Fast";
+    btn.classList.toggle("fast", !guided);
+    btn.title = guided
+      ? "Guided Cursor ON: Hearth moves its cursor, clicks fields, and highlights controls. Click for Instant Fast Mode."
+      : "Fast Mode ON: skips cursor & typing animations for instant actions. Click for Guided Cursor Mode.";
+  }
+
   function render() {
     state.ctx = getLiveContext();
     const fenced = isFencedRoute(state.ctx.route);
@@ -1111,6 +1530,7 @@
     shadow.getElementById("ctx-role").textContent = state.staff?.roleLabel || "Rock Session";
     shadow.getElementById("head-flame").classList.toggle("busy", state.busy);
     shadow.getElementById("fab-flame").classList.toggle("busy", state.busy);
+    syncMotionUi();
 
     shadow.querySelectorAll(".head-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
 
@@ -1172,7 +1592,22 @@
         `
         : "";
 
+      const guided = isGuidedMotion();
+      const prefsHtml = `
+        <div class="insp-section">
+          <div class="insp-title">Co-Browse Preferences</div>
+          <div class="tool-row">
+            <span><strong>Guided Cursor &amp; Animations</strong><br/><span style="font-size:11px;color:var(--ink-3)">${guided ? "Shows Hearth's cursor gliding, clicking inputs, and dodging the drawer." : "Fast Mode: skips cursor movement and typing animations for instant execution."}</span></span>
+            <button class="btn ${guided ? "primary" : ""}" id="btn-insp-motion">${guided ? "Guided" : "Fast"}</button>
+          </div>
+          <div class="card-actions" style="margin-top:8px">
+            <button class="btn ghost" id="btn-clear-chat">Reset Chat Session</button>
+          </div>
+        </div>
+      `;
+
       bodyEl.innerHTML = `
+        ${prefsHtml}
         ${usageHtml}
         ${adminConfigHtml}
         <div class="insp-section">
@@ -1258,6 +1693,14 @@
         });
       }
 
+      const inspMotionBtn = shadow.getElementById("btn-insp-motion");
+      if (inspMotionBtn) {
+        inspMotionBtn.addEventListener("click", () => {
+          window.__HEARTH_DRIVER__?.setGuidedMotionEnabled(!isGuidedMotion());
+          render();
+        });
+      }
+
       const clearBtn = shadow.getElementById("btn-clear-chat");
       if (clearBtn) {
         clearBtn.addEventListener("click", () => {
@@ -1339,7 +1782,7 @@
       msgsHtml.push(`
         <div class="msg hearth ${m.fenced ? "fenced" : ""}">
           <div class="msg-badge">Hearth · Level 1</div>
-          <div>${esc(m.text)}</div>
+          <div class="md-body">${renderMarkdown(m.text)}</div>
           ${extra}
         </div>
       `);
@@ -1463,6 +1906,14 @@
       if (data.audit) state.audit = data.audit;
       if (data.needsConfiguration) state.configured = false;
 
+      const plannedLabels = (data.domPlan?.steps || []).map((s) => {
+        if (s.type === "navigate") return `Opening ${s.route}…`;
+        if (s.type === "back") return "Going back…";
+        if (s.type === "click") return `Clicking "${s.target}"…`;
+        if (s.type === "fill") return `Filling "${s.target}"…`;
+        if (s.type === "stop_before_submit") return `Stopping before "${s.target}" for review`;
+        return s.type;
+      });
       const msgObj = {
         role: "hearth",
         text: data.reply || data.error || data.Message || "Done.",
@@ -1470,7 +1921,7 @@
         securityBanner: data.securityBanner || null,
         copyText: data.copyText || null,
         approval: data.approval || null,
-        cobrowseLog: [],
+        cobrowseLog: plannedLabels.length ? plannedLabels : [],
       };
       state.messages.push(msgObj);
       saveStoredMessages(state.messages);
@@ -1492,6 +1943,48 @@
 
   fab.addEventListener("click", () => setOpen(true));
   shadow.getElementById("btn-close").addEventListener("click", () => setOpen(false));
+  shadow.getElementById("btn-motion-mode").addEventListener("click", () => {
+    window.__HEARTH_DRIVER__?.setGuidedMotionEnabled(!isGuidedMotion());
+    render();
+  });
+  window.addEventListener("hearth:dock-side", (e) => {
+    const reason = e.detail?.reason || "";
+    if (reason === "auto-dodge") {
+      if (!savedRectBeforeDodge) savedRectBeforeDodge = { ...winRect };
+      const side = e.detail?.side === "left" ? "left" : "right";
+      const nextLeft = side === "left" ? 12 : Math.max(12, window.innerWidth - winRect.width - 12);
+      applyWindowRect({ ...winRect, left: nextLeft }, false);
+    } else if (reason === "restore" && savedRectBeforeDodge) {
+      const prev = savedRectBeforeDodge;
+      savedRectBeforeDodge = null;
+      applyWindowRect(prev, false);
+    }
+  });
+  window.addEventListener("hearth:window-control", (e) => {
+    const d = e.detail || {};
+    if (d.action === "minimize") {
+      setOpen(false);
+    } else if (d.action === "restore") {
+      setOpen(true);
+    } else if (d.action === "compact") {
+      setOpen(true);
+      applyWindowRect({ ...winRect, width: 350, height: Math.min(winRect.height, 480) }, true);
+    } else if (d.action === "reset") {
+      setOpen(true);
+      applyWindowRect(defaultWindowRect(), true);
+    } else if (d.action === "move" || d.action === "resize") {
+      setOpen(true);
+      const next = { ...winRect };
+      if (d.side === "left") next.left = 12;
+      if (d.side === "right") next.left = Math.max(12, window.innerWidth - (Number(d.width) || next.width) - 12);
+      if (Number.isFinite(Number(d.x))) next.left = Number(d.x);
+      if (Number.isFinite(Number(d.y))) next.top = Number(d.y);
+      if (Number.isFinite(Number(d.width))) next.width = Number(d.width);
+      if (Number.isFinite(Number(d.height))) next.height = Number(d.height);
+      applyWindowRect(next, true);
+    }
+  });
+  window.addEventListener("hearth:motion-changed", () => syncMotionUi());
   shadow.querySelectorAll(".head-tab").forEach((b) => {
     b.addEventListener("click", () => {
       state.tab = b.dataset.tab;
