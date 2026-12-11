@@ -135,6 +135,18 @@ def check_cs(src: str) -> list[str]:
     if "HttpRequestException" not in src or "CancellationToken" not in src:
         errs.append("CS:CallAnthropicAsync [httpclient-resilience] Must pass CancellationToken and catch HttpRequestException/OperationCanceledException")
 
+    # 16. /garden prompt-bloat budget & typed tool schema enums
+    sys_m = re.search(r"private string BuildSystemPrompt\([\s\S]*?\n        \}", src)
+    if sys_m and len(sys_m.group(0).encode("utf-8")) > 1750:
+        errs.append(f"CS:BuildSystemPrompt [prompt-bloat-budget] System prompt grew to {len(sys_m.group(0).encode('utf-8'))}B (max 1750B); keep mechanical rules in code/schemas")
+    tools_m = re.search(r"private JArray BuildAnthropicToolSchemas\([\s\S]*?\n        \}", src)
+    if tools_m:
+        t_src = tools_m.group(0)
+        if '"inspect_current_page_dom"' in t_src:
+            errs.append("CS:BuildAnthropicToolSchemas [no-redundant-dom-tool] Do not expose inspect_current_page_dom; deterministic PageIndex is auto-attached every turn")
+        if '["enum"]' not in t_src or '"FutureFollowUp"' not in t_src:
+            errs.append("CS:BuildAnthropicToolSchemas [tool-schema-enums] Must enforce typed JSON Schema enum constraints on step.type, step.action, and connectionState")
+
     return errs
 
 
@@ -155,6 +167,12 @@ def check_driver(src: str) -> list[str]:
         errs.append("DRIVER [navigate-fenced-route] navigate step must block fenced routes (/giving, /finance, /checkin)")
     if "new URL(" not in src:
         errs.append("DRIVER [navigate-open-redirect] navigate step must validate same-origin URL via new URL(..., location.origin)")
+    if "function indexPage(" not in src or "function tryDeterministicCommand(" not in src:
+        errs.append("DRIVER [deterministic-page-indexer] Must provide indexPage() and tryDeterministicCommand() zero-LLM fast paths")
+    if "SENSITIVE_QUERY_PARAM_RE" not in src:
+        errs.append("DRIVER [sensitive-query-param-redaction] Must redact sensitive query parameters (token/key/secret/rckipid) in page index")
+    if "findNearestSubmitControl" not in src:
+        errs.append("DRIVER [mechanical-auto-stop-submit] runPlan must mechanically auto-spotlight nearest submit control after fill steps")
 
     return errs
 
@@ -205,6 +223,10 @@ def check_drawer(src: str) -> list[str]:
     # 9. Tier catalog must use B / A / S / S+ (not S-)
     if '"S-"' in src:
         errs.append("DRAWER [tier-naming] Tier picker must use B / A / S / S+ (not S-)")
+
+    # 10. Drawer must check deterministic zero-LLM fast path before calling /Chat
+    if "tryDeterministicCommand" not in src:
+        errs.append("DRAWER [zero-llm-fast-path] sendPrompt must check tryDeterministicCommand() before calling /api/Hearth/Chat")
 
     return errs
 

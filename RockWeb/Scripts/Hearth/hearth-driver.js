@@ -10,8 +10,10 @@
   const POSTBACK_SUBMIT_RE = /__doPostBack\s*\(\s*['"][^'"]{0,200}(save|submit|send|delete|remove|approve|confirm|publish|merge|finish|complete)/i;
   const WEBFORMS_SUBMIT_ID_RE = /(^|[_\-$])(btn|lb|lnk)(Save|Submit|Send|Delete|Remove|Approve|Confirm|Publish|Merge)/i;
   const SENSITIVE_FIELD_RE = /(password|passwd|secret|apikey|api_key|token|ssn|social\s*security|routing|account\s*number|card\s*number|cvv|giving|tithe|donation|contribution|bgc|background\s*check|pastoral|counseling|benevolence|salary)/i;
+  const SENSITIVE_QUERY_PARAM_RE = /(token|key|secret|password|passwd|auth|sig|signature|code|session|cookie|ssn|rckipid)/i;
   const STORAGE_GUIDED_KEY = "passion.hearth.guidedMotion.v1";
   let fencedRoutePrefixes = ["/giving", "/finance", "/checkin", "/check-in"];
+  let cachedPageIndex = null;
 
   function setFencedRoutes(prefixes) {
     if (Array.isArray(prefixes) && prefixes.length) {
@@ -607,6 +609,17 @@
     return null;
   }
 
+  function extractSafeQueryParams(qs) {
+    const out = {};
+    let count = 0;
+    for (const [k, v] of qs.entries()) {
+      if (count >= 16) break;
+      out[k] = SENSITIVE_QUERY_PARAM_RE.test(k) ? "[REDACTED]" : String(v || "").slice(0, 120);
+      count++;
+    }
+    return out;
+  }
+
   function extractRockContext() {
     const path = location.pathname + location.search;
     const qs = new URLSearchParams(location.search);
@@ -619,6 +632,7 @@
     const personMatch = location.pathname.match(/\/person\/(\d+)/i);
     const connMatch = location.pathname.match(/\/connections?\/(?:request\/)?(\d+)/i);
     const wfMatch = location.pathname.match(/\/workflow\/(\d+)/i);
+    const grpMatch = location.pathname.match(/\/groups?\/(\d+)/i);
 
     const pageId =
       num(getQueryParamCI(qs, "PageId")) ||
@@ -630,35 +644,125 @@
     const personId = num(getQueryParamCI(qs, "PersonId")) || num(personMatch?.[1]) || null;
     const connectionRequestId = num(getQueryParamCI(qs, "ConnectionRequestId")) || num(connMatch?.[1]) || null;
     const workflowId = num(getQueryParamCI(qs, "WorkflowId")) || num(wfMatch?.[1]) || null;
+    const groupId = num(getQueryParamCI(qs, "GroupId")) || num(grpMatch?.[1]) || null;
+    const blockId = num(getQueryParamCI(qs, "BlockId")) || null;
+
+    const headingEl = [...document.querySelectorAll("h1, .page-title, .panel-title")].find((h) => isVisible(h));
+    const heading = headingEl ? headingEl.textContent.replace(/\s+/g, " ").trim().slice(0, 100) : "";
+
+    const breadcrumbs = [...document.querySelectorAll(".breadcrumb a, .breadcrumb li, nav[aria-label='breadcrumb'] li")]
+      .filter((el) => isVisible(el))
+      .map((el) => el.textContent.replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .filter((v, idx, arr) => arr.indexOf(v) === idx)
+      .slice(0, 8);
+
+    const modalEl = [...document.querySelectorAll(".modal.in, .modal.show, [role='dialog']")].find((m) => isVisible(m));
+    const activeModal = modalEl
+      ? (modalEl.querySelector(".modal-title, h1, h2, h3, h4")?.textContent || "Open dialog").replace(/\s+/g, " ").trim().slice(0, 80)
+      : null;
 
     return {
+      url: location.href,
+      origin: location.origin,
+      pathname: location.pathname,
+      search: location.search,
+      hash: location.hash,
+      queryParams: extractSafeQueryParams(qs),
       route: path,
       title: document.title,
+      heading,
+      breadcrumbs,
+      activeModal,
       pageId,
       personId,
       connectionRequestId,
       workflowId,
+      groupId,
+      blockId,
     };
   }
 
-  function inspectPage() {
+  function classifyControlSection(el) {
+    if (!el) return "page";
+    if (el.closest(".modal, [role='dialog']")) return "modal";
+    if (el.closest(".breadcrumb, nav[aria-label='breadcrumb']")) return "breadcrumb";
+    if (el.matches(".nav-tabs a, [role='tab']") || el.closest(".nav-tabs, [role='tablist']")) return "tab";
+    if (el.closest(".rock-admin-bar, #cms-admin-footer, .page-admin-bar, .navbar, header, .panel-heading")) return "toolbar";
+    if (el.closest("nav, aside, .sidebar, .zone-navigation")) return "nav";
+    return "page";
+  }
+
+  function normalizeHrefForIndex(el) {
+    const raw = (el.getAttribute("href") || "").trim();
+    if (!raw || raw === "#" || /^javascript:/i.test(raw) || /^mailto:/i.test(raw)) return null;
+    try {
+      const u = new URL(raw, location.origin);
+      if (u.origin === location.origin) return (u.pathname + u.search + u.hash).slice(0, 160);
+      if (u.protocol === "https:") return `${u.origin}${u.pathname}`.slice(0, 160);
+    } catch {}
+    return null;
+  }
+
+  function indexPage() {
     const buttons = [];
+    const links = [];
     const inputs = [];
+    const tabs = [];
     const refWrites = [];
+    const seenButtons = new Set();
     let refCounter = 1;
 
-    const btnNodes = document.querySelectorAll("button, a.btn, input[type='submit'], input[type='button'], [role='button']");
+    const btnNodes = document.querySelectorAll("button, a.btn, input[type='submit'], input[type='button'], [role='button'], .nav-tabs a, [role='tab']");
     for (const el of btnNodes) {
-      if (buttons.length >= 40) break;
+      if (buttons.length >= 45) break;
       if (!isVisible(el)) continue;
       const label = elementLabel(el);
       if (!label) continue;
+      seenButtons.add(el);
       const ref = `btn-${refCounter++}`;
+      const section = classifyControlSection(el);
+      const href = el.tagName === "A" ? normalizeHrefForIndex(el) : null;
+      const submitGuarded = isSubmitGuarded(el);
       refWrites.push([el, ref]);
-      buttons.push({
+      const item = {
         ref,
         id: el.id || null,
         label,
+        section,
+        submitGuarded,
+      };
+      if (href) item.href = href;
+      buttons.push(item);
+
+      if (section === "tab") {
+        const isActive =
+          el.getAttribute("aria-selected") === "true" ||
+          el.classList.contains("active") ||
+          !!el.closest("li.active");
+        tabs.push({ ref, label, active: isActive, href });
+      }
+    }
+
+    const linkNodes = document.querySelectorAll("a[href]");
+    const seenLinkKeys = new Set();
+    for (const el of linkNodes) {
+      if (links.length >= 30) break;
+      if (seenButtons.has(el) || !isVisible(el)) continue;
+      const href = normalizeHrefForIndex(el);
+      if (!href) continue;
+      const label = elementLabel(el);
+      if (!label) continue;
+      const dedupeKey = `${label.toLowerCase()}|${href}`;
+      if (seenLinkKeys.has(dedupeKey)) continue;
+      seenLinkKeys.add(dedupeKey);
+      const ref = `lnk-${refCounter++}`;
+      refWrites.push([el, ref]);
+      links.push({
+        ref,
+        label,
+        href,
+        section: classifyControlSection(el),
         submitGuarded: isSubmitGuarded(el),
       });
     }
@@ -671,7 +775,7 @@
       if (isSensitiveField(el, label)) continue;
       const ref = `fld-${refCounter++}`;
       refWrites.push([el, ref]);
-      inputs.push({
+      const entry = {
         ref,
         id: el.id || null,
         tag: el.tagName.toLowerCase(),
@@ -679,7 +783,15 @@
         label,
         value: el.type === "checkbox" || el.type === "radio" ? String(!!el.checked) : (el.value || "").slice(0, 120),
         placeholder: el.placeholder || "",
-      });
+        required: !!(el.required || el.getAttribute("aria-required") === "true"),
+      };
+      if (el.tagName === "SELECT") {
+        entry.options = [...el.options]
+          .map((o) => o.textContent.replace(/\s+/g, " ").trim())
+          .filter(Boolean)
+          .slice(0, 12);
+      }
+      inputs.push(entry);
     }
 
     // Batch dataset writes after layout reads to prevent layout thrashing
@@ -687,13 +799,34 @@
       el.dataset.hearthRef = ref;
     }
 
-    return {
-      ...extractRockContext(),
+    const ctx = extractRockContext();
+    cachedPageIndex = {
+      ...ctx,
+      indexedAt: Date.now(),
       canGoBack: history.length > 1,
       guidedMotion: isGuidedMotionEnabled(),
+      summary: {
+        buttons: buttons.length,
+        submitGuarded: buttons.filter((b) => b.submitGuarded).length,
+        links: links.length,
+        inputs: inputs.length,
+        tabs: tabs.length,
+        hasModal: !!ctx.activeModal,
+      },
+      tabs,
       buttons,
+      links,
       inputs,
     };
+    return cachedPageIndex;
+  }
+
+  function inspectPage() {
+    return indexPage();
+  }
+
+  function getCachedIndex() {
+    return cachedPageIndex || indexPage();
   }
 
   function sleep(ms) {
@@ -713,7 +846,7 @@
     if (byRef && isVisible(byRef)) return byRef;
 
     const lower = query.toLowerCase();
-    const candidates = [...document.querySelectorAll("button, a.btn, input, textarea, select, [role='button']")].filter(isVisible);
+    const candidates = [...document.querySelectorAll("button, a.btn, a[href], input, textarea, select, [role='button'], [role='tab']")].filter(isVisible);
     return (
       candidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
       candidates.find((el) => elementLabel(el).toLowerCase().includes(lower)) ||
@@ -856,11 +989,26 @@
     }
   }
 
+  function findNearestSubmitControl(filledEl) {
+    const scope = filledEl?.closest("form, .modal, .panel") || document;
+    const candidates = [...scope.querySelectorAll("button, a.btn, input[type='submit'], input[type='button'], [role='button']")].filter(
+      (el) => isVisible(el) && isSubmitGuarded(el)
+    );
+    if (candidates.length) return candidates[0];
+    if (scope !== document) {
+      return [...document.querySelectorAll("button, a.btn, input[type='submit'], input[type='button'], [role='button']")].find(
+        (el) => isVisible(el) && isSubmitGuarded(el)
+      ) || null;
+    }
+    return null;
+  }
+
   async function runPlan(plan) {
     const log = [];
     cursorPos = null;
     clearTimeout(dodgeRestoreTimer);
     let stoppedOnSubmit = false;
+    let lastFilledEl = null;
     try {
       for (const step of plan?.steps || []) {
         if (step.type === "navigate" && step.route) {
@@ -886,7 +1034,9 @@
             return { ok: true, stoppedBeforeSubmit: true, log };
           }
         } else if (step.type === "fill") {
+          const elBefore = findElement(step.target);
           const res = await fillField(step.target, step.value);
+          if (res.ok && elBefore) lastFilledEl = elBefore;
           log.push(res.ok ? `Filled "${res.label}"` : res.error);
         } else if (step.type === "window") {
           const action = String(step.action || "compact").toLowerCase();
@@ -914,6 +1064,25 @@
           return { ok: true, stoppedBeforeSubmit: true, submitLabel: label, log };
         }
       }
+
+      // Mechanical invariant: if form fields were filled without an explicit stop_before_submit step,
+      // automatically spotlight the form's submit-guarded button so the human always reviews before saving.
+      if (lastFilledEl && !stoppedOnSubmit) {
+        const submitEl = findNearestSubmitControl(lastFilledEl);
+        if (submitEl) {
+          const label = elementLabel(submitEl);
+          await ensureElementUnobstructed(submitEl);
+          const r = submitEl.getBoundingClientRect();
+          if (isGuidedMotionEnabled()) {
+            await glideCursorTo(Math.max(12, r.left - 8), r.top + r.height / 2, `Review & click "${label}"`, { submitStop: true });
+          }
+          showSpotlight(submitEl, `Ready for your review — click "${label}"`, { submitStop: true });
+          log.push(`Auto-stopped before "${label}" for human review`);
+          stoppedOnSubmit = true;
+          return { ok: true, stoppedBeforeSubmit: true, submitLabel: label, log };
+        }
+      }
+
       hideCursorSoon(900);
       return { ok: true, stoppedBeforeSubmit: false, log };
     } finally {
@@ -924,11 +1093,203 @@
     }
   }
 
+  function escapeMdCell(s) {
+    return String(s ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
+  }
+
+  function formatPageIndexMarkdown(idx) {
+    const lines = [];
+    const ids = [];
+    if (idx.pageId) ids.push(`Page \`#${idx.pageId}\``);
+    if (idx.personId) ids.push(`Person \`#${idx.personId}\``);
+    if (idx.connectionRequestId) ids.push(`Connection \`#${idx.connectionRequestId}\``);
+    if (idx.workflowId) ids.push(`Workflow \`#${idx.workflowId}\``);
+    if (idx.groupId) ids.push(`Group \`#${idx.groupId}\``);
+    if (idx.blockId) ids.push(`Block \`#${idx.blockId}\``);
+
+    lines.push(`**Current Page:** ${idx.heading || idx.title || idx.pathname}`);
+    lines.push(`- **URL:** \`${idx.url}\``);
+    if (ids.length) lines.push(`- **Rock Context:** ${ids.join(" · ")}`);
+    if (idx.breadcrumbs?.length) lines.push(`- **Path:** ${idx.breadcrumbs.join(" > ")}`);
+    if (idx.activeModal) lines.push(`- **Open Dialog:** ${idx.activeModal}`);
+    lines.push(
+      `- **Indexed Controls:** ${idx.summary.buttons} action(s) (${idx.summary.submitGuarded} submit-guarded), ${idx.summary.links} link(s), ${idx.summary.inputs} input(s)${idx.summary.tabs ? `, ${idx.summary.tabs} tab(s)` : ""}`
+    );
+
+    if (idx.buttons.length) {
+      lines.push("", "**Actions & Buttons**", "", "| Ref | Label | Area | Guard |", "|---|---|---|---|");
+      for (const b of idx.buttons.slice(0, 24)) {
+        lines.push(`| \`${b.ref}\` | ${escapeMdCell(b.label)} | ${b.section} | ${b.submitGuarded ? "Stop-before-submit" : "Safe"} |`);
+      }
+      if (idx.buttons.length > 24) {
+        lines.push(`*Showing 24 of ${idx.buttons.length} actions.*`);
+      }
+    }
+
+    if (idx.inputs.length) {
+      lines.push("", "**Form Inputs**", "", "| Ref | Label | Type | Current / Options |", "|---|---|---|---|");
+      for (const f of idx.inputs.slice(0, 20)) {
+        const typeDesc = f.tag === "select" ? "select" : f.tag === "textarea" ? "textarea" : f.type || "text";
+        const detail = f.options?.length
+          ? `options: ${f.options.slice(0, 6).join(", ")}${f.options.length > 6 ? "…" : ""}`
+          : f.value
+          ? `\`${f.value.slice(0, 48)}\``
+          : f.placeholder
+          ? `placeholder: ${f.placeholder.slice(0, 48)}`
+          : "(empty)";
+        lines.push(`| \`${f.ref}\` | ${escapeMdCell(f.label)}${f.required ? " *" : ""} | ${typeDesc} | ${escapeMdCell(detail)} |`);
+      }
+    }
+
+    if (idx.links.length) {
+      lines.push("", "**Visible Links**", "", "| Ref | Label | Destination |", "|---|---|---|");
+      for (const l of idx.links.slice(0, 16)) {
+        lines.push(`| \`${l.ref}\` | ${escapeMdCell(l.label)} | \`${escapeMdCell(l.href)}\` |`);
+      }
+      if (idx.links.length > 16) {
+        lines.push(`*Showing 16 of ${idx.links.length} links.*`);
+      }
+    }
+
+    if (!idx.buttons.length && !idx.inputs.length && !idx.links.length) {
+      lines.push("", "No visible interactive buttons, links, or form inputs were detected on this screen.");
+    }
+
+    return lines.join("\n");
+  }
+
+  function formatLocationMarkdown(idx) {
+    const lines = [
+      `**Location:** ${idx.heading || idx.title || idx.pathname}`,
+      `- **Full URL:** \`${idx.url}\``,
+      `- **Route:** \`${idx.route}\``,
+    ];
+    if (idx.pageId) lines.push(`- **Page ID:** \`${idx.pageId}\``);
+    if (idx.personId) lines.push(`- **Person ID:** \`${idx.personId}\``);
+    if (idx.connectionRequestId) lines.push(`- **Connection Request ID:** \`${idx.connectionRequestId}\``);
+    if (idx.workflowId) lines.push(`- **Workflow ID:** \`${idx.workflowId}\``);
+    if (idx.groupId) lines.push(`- **Group ID:** \`${idx.groupId}\``);
+    if (idx.blockId) lines.push(`- **Block ID:** \`${idx.blockId}\``);
+    const qKeys = Object.keys(idx.queryParams || {});
+    if (qKeys.length) {
+      lines.push(`- **Query Params:** ${qKeys.map((k) => `\`${k}=${idx.queryParams[k]}\``).join(", ")}`);
+    }
+    if (idx.breadcrumbs?.length) lines.push(`- **Breadcrumbs:** ${idx.breadcrumbs.join(" > ")}`);
+    if (idx.activeModal) lines.push(`- **Open Dialog:** ${idx.activeModal}`);
+    return lines.join("\n");
+  }
+
+  function tryDeterministicCommand(rawPrompt) {
+    const text = String(rawPrompt || "").trim();
+    if (!text || text.length > 240) return null;
+
+    const currentRoute = location.pathname + location.search;
+    if (isFencedRoute(currentRoute)) {
+      return {
+        handled: true,
+        local: true,
+        fenced: true,
+        reply: `Hearth is disabled on \`${currentRoute}\` in Phase 1. Giving, Finance, and Sunday Check-In remain strictly isolated.`,
+      };
+    }
+
+    // 1. Direct helper & window controls (zero LLM latency)
+    if (/^(?:clear|dismiss|hide|remove)\s+(?:all\s+)?(?:highlights?|spotlights?|cursor|helpers?|overlays?)\.?$/i.test(text)) {
+      dismissAllHelpers();
+      return { handled: true, local: true, reply: "Cleared all on-screen highlights and cursor helpers." };
+    }
+    if (/^(?:minimize|collapse|hide)\s*(?:hearth|chat|window|yourself)?\.?$/i.test(text)) {
+      return {
+        handled: true,
+        local: true,
+        reply: "Minimizing Hearth to the corner pill. Your session stays active.",
+        domPlan: { steps: [{ type: "window", action: "minimize" }] },
+      };
+    }
+    if (/^(?:compact|shrink)\s*(?:hearth|chat|window|yourself)?\.?$/i.test(text)) {
+      return {
+        handled: true,
+        local: true,
+        reply: "Switched Hearth to compact window size.",
+        domPlan: { steps: [{ type: "window", action: "compact" }] },
+      };
+    }
+    if (/^(?:reset)\s+(?:hearth\s+)?(?:window|position|size)\.?$/i.test(text)) {
+      return {
+        handled: true,
+        local: true,
+        reply: "Reset Hearth window to its default position on the right.",
+        domPlan: { steps: [{ type: "window", action: "reset" }] },
+      };
+    }
+    const moveSide = text.match(/^(?:move|dock|snap)\s+(?:hearth\s+|window\s+)?(?:to\s+(?:the\s+)?)?(left|right)(?:\s+side)?\.?$/i);
+    if (moveSide) {
+      const side = moveSide[1].toLowerCase();
+      return {
+        handled: true,
+        local: true,
+        reply: `Moved Hearth to the ${side} side.`,
+        domPlan: { steps: [{ type: "window", action: "move", side }] },
+      };
+    }
+
+    // 2. Direct browser navigation (`go back`, `open /Person/17009`)
+    if (/^(?:go\s+back|back|previous\s+page|navigate\s+back)\.?$/i.test(text)) {
+      return {
+        handled: true,
+        local: true,
+        reply: "Returning to your previous Rock page.",
+        domPlan: { steps: [{ type: "back" }] },
+      };
+    }
+    const directNav = text.match(/^(?:go\s+to|navigate\s+to|open)\s+(\/[^\s]+)\.?$/i);
+    if (directNav) {
+      const check = validateSameOriginRoute(directNav[1]);
+      if (!check.ok) {
+        return { handled: true, local: true, fenced: true, reply: check.error };
+      }
+      return {
+        handled: true,
+        local: true,
+        reply: `Opening \`${check.href}\`.`,
+        domPlan: { steps: [{ type: "navigate", route: check.href }] },
+      };
+    }
+
+    // 3. Deterministic URL / Rock screen location query
+    if (
+      /^(?:what(?:'s|\s+is)?\s+(?:the\s+|my\s+|this\s+)?(?:current\s+)?(?:url|route|path|page\s*id|screen|location)(?:\s+(?:am\s+i\s+on|is\s+this))?|what\s+(?:url|route|path|page|screen)\s+am\s+i\s+on|where\s+am\s+i)\??$/i.test(
+        text
+      )
+    ) {
+      const idx = indexPage();
+      return { handled: true, local: true, reply: formatLocationMarkdown(idx) };
+    }
+
+    // 4. Deterministic Page Actions / Links / Inputs inventory (strictly read-only queries)
+    const hasMutatingVerb = /\b(click|fill|type|enter|edit|update|change|set|submit|save|create|delete|search|find\s+person|propose|help\s+me)\b/i.test(text);
+    const controlNoun = "(?:buttons|actions|links|controls|inputs|form\\s+fields|form\\s+inputs|fields|elements)";
+    const controlListRe = new RegExp(
+      `^(?:what|list|show(?:\\s+me)?)\\s+(?:are\\s+)?(?:all\\s+)?(?:the\\s+)?(?:currently\\s+)?(?:visible\\s+)?${controlNoun}(?:(?:,\\s*and\\s+|,\\s*|\\s+and\\s+|\\s*\\/\\s*)${controlNoun})*\\s*(?:are\\s+)?(?:currently\\s+)?(?:visible\\s+|available\\s+|can\\s+i\\s+interact\\s+with\\s+)?(?:on\\s+(?:this|the)\\s+(?:rock\\s+)?(?:page|screen))?(?:\\s+right\\s+now)?\\??$`,
+      "i"
+    );
+    const isPageInventory =
+      !hasMutatingVerb &&
+      (/^inspect\s+(?:this\s+|the\s+)?(?:rock\s+)?(?:page|screen)(?:\s+controls)?\.?$/i.test(text) || controlListRe.test(text));
+    if (isPageInventory) {
+      const idx = indexPage();
+      return { handled: true, local: true, reply: formatPageIndexMarkdown(idx) };
+    }
+
+    return null;
+  }
+
   let domNotifyTimer = null;
   function notifyDomChanged() {
     clearTimeout(domNotifyTimer);
     domNotifyTimer = setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("hearth:dom-updated", { detail: extractRockContext() }));
+      const idx = indexPage();
+      window.dispatchEvent(new CustomEvent("hearth:dom-updated", { detail: idx }));
     }, 180);
   }
 
@@ -949,6 +1310,7 @@
   function startDomObserver() {
     if (observerStarted || !document.body) return;
     observerStarted = true;
+    indexPage();
     bindWebFormsHook();
     window.addEventListener("load", bindWebFormsHook);
     window.addEventListener("popstate", notifyDomChanged);
@@ -975,7 +1337,10 @@
 
   window.__HEARTH_DRIVER__ = {
     extractRockContext,
+    indexPage,
     inspectPage,
+    getCachedIndex,
+    tryDeterministicCommand,
     clickSafe,
     fillField,
     runPlan,
