@@ -2064,7 +2064,7 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
             var attributeIdParameter = new SqlParameter( "@AttributeId", attributeId );
             var valueParameter = new SqlParameter( "@Value", ( object ) value ?? DBNull.Value );
 
-            return rockContext.Database.ExecuteSqlCommand( @"
+            return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE [AttributeValue]
 SET [ValueAsBoolean] = @ValueAsBoolean,
     [ValueAsDateTime] = @ValueAsDateTime,
@@ -2126,7 +2126,7 @@ WHERE [AttributeId] = @AttributeId
                 Value = attributeIdsTable
             };
 
-            return rockContext.Database.ExecuteSqlCommand( @"
+            return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE AV
 SET [AV].[ValueAsBoolean] = @ValueAsBoolean,
     [AV].[ValueAsDateTime] = @ValueAsDateTime,
@@ -2139,6 +2139,27 @@ INNER JOIN @ValueId AS [valueId] ON  [valueId].[Id] = [AV].[Id]",
                 valueAsNumericParameter,
                 valueAsPersonIdParameter,
                 valueIdParameter );
+        }
+
+        /// <summary>
+        /// Executes a SQL command and retries a bounded number of times when
+        /// SQL Server picks the command as a deadlock victim (error 1205).
+        /// </summary>
+        private static int ExecuteSqlWithDeadlockRetry( RockContext rockContext, string sql, params object[] parameters )
+        {
+            const int maxAttempts = 3;
+
+            for ( var attempt = 1; ; attempt++ )
+            {
+                try
+                {
+                    return rockContext.Database.ExecuteSqlCommand( sql, parameters );
+                }
+                catch ( SqlException ex ) when ( ex.Number == 1205 && attempt < maxAttempts )
+                {
+                    System.Threading.Thread.Sleep( 200 * attempt );
+                }
+            }
         }
 
         #endregion
@@ -2338,7 +2359,7 @@ INNER JOIN @ValueId AS [valueId] ON  [valueId].[Id] = [AV].[Id]",
             var attributeIdParameter = new SqlParameter( "@AttributeId", attributeId );
             var valueParameter = new SqlParameter( "@Value", ( object ) value ?? DBNull.Value );
 
-            return rockContext.Database.ExecuteSqlCommand( @"
+            return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE [AttributeValue]
 SET [PersistedTextValue] = @TextValue,
     [PersistedHtmlValue] = @HtmlValue,
@@ -2396,7 +2417,7 @@ WHERE [AttributeId] = @AttributeId
                 Value = attributeIdsTable
             };
 
-            return rockContext.Database.ExecuteSqlCommand( @"
+            return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE AV
 SET [AV].[PersistedTextValue] = @TextValue,
     [AV].[PersistedHtmlValue] = @HtmlValue,

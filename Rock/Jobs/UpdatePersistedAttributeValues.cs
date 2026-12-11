@@ -142,7 +142,13 @@ namespace Rock.Jobs
         {
             var migrationHelper = new MigrationHelper( new JobMigration( commandTimeout ) );
 
-            migrationHelper.CreateIndexIfNotExists( "AttributeValue", new[] { nameof( AttributeValue.ValueChecksum ) }, Array.Empty<string>() );
+            // The old single-column index forced scans on the AttributeId filter.
+            migrationHelper.DropIndexIfExists( "AttributeValue", "IX_ValueChecksum" );
+
+            migrationHelper.CreateIndexIfNotExists(
+                "AttributeValue",
+                new[] { nameof( AttributeValue.ValueChecksum ), nameof( AttributeValue.AttributeId ) },
+                new[] { nameof( AttributeValue.IsPersistedValueDirty ) } );
         }
 
         /// <summary>
