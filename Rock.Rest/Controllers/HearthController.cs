@@ -1403,7 +1403,6 @@ namespace Rock.Rest.Controllers
             {
                 ["model"] = model,
                 ["max_tokens"] = 1400,
-                ["temperature"] = 0.2,
                 ["system"] = cachedSystem,
                 ["messages"] = messages
             };
