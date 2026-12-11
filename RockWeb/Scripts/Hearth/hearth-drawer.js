@@ -11,6 +11,7 @@
 
   const host = document.createElement("div");
   host.id = "hearth-root";
+  host.style.display = "none";
   document.body.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
 
@@ -1070,12 +1071,21 @@
         credentials: "include",
         headers: { "X-Hearth-Request": "1" },
       });
+      if (res.status === 401 || res.status === 403) {
+        host.style.display = "none";
+        return false;
+      }
       if (!res.ok) {
         state.statusError = `Hearth API returned HTTP ${res.status}. Sign in to CONNECT and verify HearthController is deployed.`;
         render();
-        return;
+        return false;
       }
       const data = await res.json();
+      if (!data.enabled) {
+        host.style.display = "none";
+        return false;
+      }
+      host.style.display = "";
       state.statusError = null;
       state.configured = !!data.configured;
       state.model = data.model || "";
@@ -1084,9 +1094,10 @@
       state.tools = data.tools || [];
       state.audit = data.audit || [];
       render();
+      return true;
     } catch (err) {
-      state.statusError = `Could not reach ${API_BASE}/Status: ${err}`;
-      render();
+      host.style.display = "none";
+      return false;
     }
   }
 
@@ -1126,7 +1137,7 @@
               Status: <span class="tag ${state.configured ? "ok" : "warn"}">${state.configured ? "Encrypted Key Configured" : "Not Configured Yet"}</span>
             </div>
             <input class="cfg-field" id="cfg-apikey" type="password" placeholder="sk-ant-api03-… (stored encrypted in Rock SystemSettings)" autocomplete="off" />
-            <input class="cfg-field" id="cfg-model" type="text" value="${esc(state.model || "claude-sonnet-4-5-20250929")}" placeholder="Model ID" />
+            <input class="cfg-field" id="cfg-model" type="text" value="${esc(state.model || "claude-sonnet-5-5")}" placeholder="Model ID" />
             <div class="card-actions">
               <button class="btn primary" id="btn-save-cfg">Save Encrypted Key</button>
             </div>
@@ -1468,8 +1479,6 @@
     }
   });
 
-  if (state.open) {
-    void fetchStatus();
-  }
-  render();
+  // Always verify server-side Hearth Pilot / Rock Admin eligibility before revealing the Shadow DOM host.
+  void fetchStatus();
 })();
