@@ -3,7 +3,9 @@ name: PR Test Environment Certificate Renewal
 "on":
   workflow_dispatch:
   schedule:
-    - cron: "0 8 * * 1"
+    # Monday 14:00 UTC (9:00 AM EST / 10:00 AM EDT) — inside the M-F 8a-5p ET
+    # staging awake window so renewal runs without waking a sleeping VM.
+    - cron: "0 14 * * 1"
 
 permissions:
   contents: read
