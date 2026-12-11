@@ -1,0 +1,37 @@
+name: Wake staging environment if asleep
+description: >
+  Ensure the scheduled M-F 8a-5p staging database (connect-restore-test) and
+  staging VM (connect-srv-test) are awake before queueing a non-production
+  command. Fast no-op when already running.
+
+inputs:
+  vm-name:
+    description: Staging GCE instance name to wake if stopped.
+    required: false
+    default: connect-srv-test
+  vm-zone:
+    description: GCP zone of the staging GCE instance.
+    required: false
+    default: us-east1-d
+  sql-instance:
+    description: Staging Cloud SQL instance name to wake if stopped.
+    required: false
+    default: connect-restore-test
+  queue-name:
+    description: Command queue prefix; commands-prod is refused fail-closed.
+    required: false
+    default: commands
+
+runs:
+  using: composite
+  steps:
+    - name: Wake staging DB and VM if stopped
+      shell: pwsh
+      env:
+        WSE_VM_NAME: ${{ inputs.vm-name }}
+        WSE_VM_ZONE: ${{ inputs.vm-zone }}
+        WSE_SQL_INSTANCE: ${{ inputs.sql-instance }}
+        WSE_QUEUE_NAME: ${{ inputs.queue-name }}
+        WSE_INVOKED: "1"
+      run: |
+        & "$env:GITHUB_ACTION_PATH/Wake-StagingEnvironment.ps1"

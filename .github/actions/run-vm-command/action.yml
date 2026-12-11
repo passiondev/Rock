@@ -101,6 +101,15 @@ outputs:
 runs:
   using: composite
   steps:
+    # Staging (connect-srv-test + connect-restore-test) sleeps outside M-F
+    # 8:00 AM - 5:00 PM America/New_York. Waking it here covers every
+    # non-production workflow in one place and strictly skips production.
+    - name: Wake staging environment if asleep
+      if: ${{ inputs.queue-name != 'commands-prod' }}
+      uses: ./.github/actions/wake-staging-environment
+      with:
+        queue-name: ${{ inputs.queue-name }}
+
     - name: Queue the command
       uses: ./.github/actions/queue-vm-command
       with:
