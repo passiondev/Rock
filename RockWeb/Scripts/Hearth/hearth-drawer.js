@@ -9,6 +9,27 @@
   const STORAGE_OPEN_KEY = "passion.hearth.open.v1";
   const STORAGE_MSGS_KEY = "passion.hearth.messages.v1";
   const STORAGE_RECT_KEY = "passion.hearth.windowRect.v1";
+  const STORAGE_TIER_KEY = "passion.hearth.tier.v1";
+  const DEFAULT_TIERS = [
+    { id: "B", label: "B", description: "Fast" },
+    { id: "A", label: "A", description: "Balanced" },
+    { id: "S-", label: "S-", description: "Deep" },
+    { id: "S+", label: "S+", description: "Max" },
+  ];
+
+  function loadStoredTier() {
+    try {
+      const v = localStorage.getItem(STORAGE_TIER_KEY);
+      if (v && DEFAULT_TIERS.some((t) => t.id === v)) return v;
+    } catch {}
+    return "B";
+  }
+
+  function saveStoredTier(tier) {
+    try {
+      localStorage.setItem(STORAGE_TIER_KEY, tier);
+    } catch {}
+  }
 
   function defaultWindowRect() {
     const w = Math.min(430, Math.max(320, window.innerWidth - 24));
@@ -85,6 +106,7 @@
     try {
       const compact = msgs.slice(-14).map((m) => ({
         role: m.role,
+        tier: m.tier || null,
         text: m.text,
         fenced: !!m.fenced,
         securityBanner: m.securityBanner || null,
@@ -115,7 +137,9 @@
     tab: "chat",
     ctx: getLiveContext(),
     configured: true,
-    model: "",
+    tier: loadStoredTier(),
+    defaultTier: "B",
+    tiers: DEFAULT_TIERS,
     flags: null,
     staff: null,
     usage: null,
@@ -1134,6 +1158,41 @@
         flex-direction: column;
         gap: 9px;
       }
+      .dock-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .tier-picker {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 999px;
+        background: var(--wash);
+        box-shadow: inset 0 0 0 1px var(--hairline);
+      }
+      .tier-btn {
+        height: 22px;
+        min-width: 26px;
+        padding: 0 7px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--ink-3);
+        font: 700 10.5px/1 var(--font);
+        letter-spacing: 0.02em;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+      }
+      .tier-btn:hover { color: var(--ink); }
+      .tier-btn.active {
+        background: var(--surface-strong);
+        color: var(--ink);
+        box-shadow: 0 0 0 1px var(--hairline-strong), 0 1px 2px var(--wash-strong);
+      }
       .chips-label {
         font-size: 10px;
         font-weight: 700;
@@ -1336,7 +1395,10 @@
       </div>
       <div class="body" id="hearth-body"></div>
       <div class="dock" id="hearth-dock">
-        <div class="chips-label">Context-Aware Actions</div>
+        <div class="dock-row">
+          <div class="chips-label">Context-Aware Actions</div>
+          <div class="tier-picker" id="hearth-tiers" role="radiogroup" aria-label="Reasoning level"></div>
+        </div>
         <div class="chips" id="hearth-chips"></div>
         <div class="composer-box">
           <textarea id="hearth-input" rows="1" placeholder="Ask Hearth about this Rock page…"></textarea>
@@ -1493,7 +1555,8 @@
       host.style.display = "";
       state.statusError = null;
       state.configured = !!data.configured;
-      state.model = data.model || "";
+      if (data.defaultTier) state.defaultTier = data.defaultTier;
+      if (Array.isArray(data.tiers) && data.tiers.length) state.tiers = data.tiers;
       state.flags = data.flags || null;
       state.staff = data.staff || null;
       state.usage = data.usage || null;
@@ -1540,7 +1603,7 @@
       const usageHtml = u
         ? `
           <div class="insp-section">
-            <div class="insp-title">Claude API Telemetry (${esc(state.model || "Sonnet")})</div>
+            <div class="insp-title">Usage Telemetry (Level ${esc(state.tier)})</div>
             <div class="tool-row"><span>Today's Turns (${esc(u.dayUtc)})</span><strong>${esc(u.turns)}</strong></div>
             <div class="tool-row"><span>Tokens (In / Out / Cached)</span><strong>${esc(u.inputTokens)} / ${esc(u.outputTokens)} / ${esc(u.cacheReadTokens)}</strong></div>
             <div class="tool-row"><span>Estimated Spend / Daily Cap</span><strong>$${Number(u.estimatedUsd || 0).toFixed(4)} / $${Number(u.dailyCapUsd || 5).toFixed(2)}</strong></div>
@@ -1578,14 +1641,16 @@
         ? `
           ${adminFlagsHtml}
           <div class="insp-section">
-            <div class="insp-title">Admin Setup · Passion Claude API Key</div>
+            <div class="insp-title">Admin Setup · API Key &amp; Default Level</div>
             <div style="font-size:11.5px;color:var(--ink-2);margin-bottom:8px">
               Status: <span class="tag ${state.configured ? "ok" : "warn"}">${state.configured ? "Encrypted Key Configured" : "Not Configured Yet"}</span>
             </div>
             <input class="cfg-field" id="cfg-apikey" type="password" placeholder="sk-ant-api03-… (stored encrypted in Rock SystemSettings)" autocomplete="off" />
-            <input class="cfg-field" id="cfg-model" type="text" value="${esc(state.model || "claude-sonnet-5-5")}" placeholder="Model ID" />
+            <select class="cfg-field" id="cfg-default-tier" aria-label="Default reasoning level">
+              ${state.tiers.map((t) => `<option value="${esc(t.id)}" ${t.id === state.defaultTier ? "selected" : ""}>Default Level ${esc(t.label)} (${esc(t.description)})</option>`).join("")}
+            </select>
             <div class="card-actions">
-              <button class="btn primary" id="btn-save-cfg">Save Encrypted Key</button>
+              <button class="btn primary" id="btn-save-cfg">Save Settings</button>
             </div>
             ${state.configNotice ? `<div class="cache-line" style="margin-top:6px;color:var(--ink)">${esc(state.configNotice)}</div>` : ""}
           </div>
@@ -1667,7 +1732,7 @@
       if (saveBtn) {
         saveBtn.addEventListener("click", async () => {
           const apiKey = shadow.getElementById("cfg-apikey")?.value?.trim() || "";
-          const model = shadow.getElementById("cfg-model")?.value?.trim() || "";
+          const defaultTier = shadow.getElementById("cfg-default-tier")?.value?.trim() || "";
           saveBtn.disabled = true;
           state.configNotice = "Saving encrypted setting…";
           render();
@@ -1676,13 +1741,13 @@
               method: "POST",
               credentials: "include",
               headers: hearthHeaders(),
-              body: JSON.stringify({ apiKey: apiKey || null, model: model || null }),
+              body: JSON.stringify({ apiKey: apiKey || null, defaultTier: defaultTier || null }),
             });
             const data = await res.json();
             if (res.ok && data.ok) {
               state.configured = !!data.configured;
-              state.model = data.model || state.model;
-              state.configNotice = "Saved encrypted in Rock SystemSettings.";
+              state.defaultTier = data.defaultTier || state.defaultTier;
+              state.configNotice = "Saved in Rock SystemSettings.";
             } else {
               state.configNotice = `Error: ${data.error || data.Message || res.status}`;
             }
@@ -1781,7 +1846,7 @@
       }
       msgsHtml.push(`
         <div class="msg hearth ${m.fenced ? "fenced" : ""}">
-          <div class="msg-badge">Hearth · Level 1</div>
+          <div class="msg-badge">Hearth${m.tier ? ` · ${esc(m.tier)}` : ""}</div>
           <div class="md-body">${renderMarkdown(m.text)}</div>
           ${extra}
         </div>
@@ -1853,6 +1918,23 @@
       });
     });
 
+    const tiersEl = shadow.getElementById("hearth-tiers");
+    if (tiersEl) {
+      tiersEl.innerHTML = state.tiers
+        .map(
+          (t) =>
+            `<button class="tier-btn ${t.id === state.tier ? "active" : ""}" data-tier-id="${esc(t.id)}" role="radio" aria-checked="${t.id === state.tier}" title="Level ${esc(t.label)} — ${esc(t.description)}">${esc(t.label)}</button>`
+        )
+        .join("");
+      tiersEl.querySelectorAll("[data-tier-id]").forEach((b) => {
+        b.addEventListener("click", () => {
+          state.tier = b.dataset.tierId;
+          saveStoredTier(state.tier);
+          render();
+        });
+      });
+    }
+
     const chips = chipsForContext(state.ctx);
     chipsEl.innerHTML = chips.map((c, i) => `<button class="chip" data-chip-idx="${i}">${esc(c.label)}</button>`).join("");
     chipsEl.querySelectorAll(".chip").forEach((b) => {
@@ -1888,6 +1970,7 @@
         headers: hearthHeaders(),
         body: JSON.stringify({
           prompt: clean,
+          tier: state.tier,
           history: historyPayload,
           context: {
             route: ctx.route,
@@ -1916,6 +1999,7 @@
       });
       const msgObj = {
         role: "hearth",
+        tier: data.tier || state.tier,
         text: data.reply || data.error || data.Message || "Done.",
         fenced: !!data.fenced || !res.ok,
         securityBanner: data.securityBanner || null,

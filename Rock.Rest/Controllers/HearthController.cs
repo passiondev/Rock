@@ -48,14 +48,24 @@ namespace Rock.Rest.Controllers
     {
         private const string SETTING_API_KEY = "Passion.Hearth.AnthropicApiKey";
         private const string SETTING_MODEL = "Passion.Hearth.Model";
+        private const string SETTING_DEFAULT_TIER = "Passion.Hearth.DefaultTier";
         private const string SETTING_DAILY_CAP_USD = "Passion.Hearth.DailyUserCapUsd";
         private const string SETTING_ENABLED = "Passion.Hearth.Enabled";
         private const string SETTING_FLAG_COBROWSE = "Passion.Hearth.Flag.CoBrowse";
         private const string SETTING_FLAG_WRITE_APPROVALS = "Passion.Hearth.Flag.WriteApprovals";
         private const string SETTING_FLAG_ALLOW_ADMINS = "Passion.Hearth.Flag.AllowAdmins";
         private const string PILOT_ROLE_NAME = "Hearth Pilot";
-        private const string DEFAULT_MODEL = "claude-sonnet-5-5";
+        private const string DEFAULT_TIER = "B";
+        private const string DEFAULT_MODEL = "claude-haiku-5-5";
         private const decimal DEFAULT_DAILY_CAP_USD = 5.00m;
+
+        private static readonly List<TierDefinition> _tierCatalog = new List<TierDefinition>
+        {
+            new TierDefinition { Id = "B", Label = "B", Description = "Fast", ModelId = "claude-haiku-5-5", InputUsdPer1M = 0.10m, OutputUsdPer1M = 0.50m },
+            new TierDefinition { Id = "A", Label = "A", Description = "Balanced", ModelId = "claude-sonnet-5-5", InputUsdPer1M = 3.00m, OutputUsdPer1M = 15.00m },
+            new TierDefinition { Id = "S-", Label = "S-", Description = "Deep", ModelId = "claude-opus-5-5", InputUsdPer1M = 4.00m, OutputUsdPer1M = 20.00m },
+            new TierDefinition { Id = "S+", Label = "S+", Description = "Max", ModelId = "claude-fable-5-2", InputUsdPer1M = 8.00m, OutputUsdPer1M = 40.00m }
+        };
         private const string ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
         private const int MAX_TOOL_ROUNDS = 6;
 
@@ -122,7 +132,7 @@ namespace Rock.Rest.Controllers
                 var flags = ResolveFeatureFlags();
                 var enabled = flags.Enabled && IsHearthEligible( person, rockContext, flags );
                 var hasKey = !string.IsNullOrWhiteSpace( ResolveAnthropicApiKey() );
-                var model = ResolveModel();
+                var defaultTier = ResolveDefaultTier();
 
                 if ( !enabled )
                 {
@@ -142,7 +152,8 @@ namespace Rock.Rest.Controllers
                     flags = flags,
                     version = "1.0.0-staging",
                     configured = hasKey,
-                    model = model,
+                    defaultTier = defaultTier.Id,
+                    tiers = GetPublicTiers(),
                     staff = new
                     {
                         id = person.Id,
@@ -207,6 +218,18 @@ namespace Rock.Rest.Controllers
                     RecordAudit( person, "hearth.configure", "APPLIED", "Stored encrypted Anthropic API key in Rock SystemSettings." );
                 }
 
+                if ( !string.IsNullOrWhiteSpace( request.DefaultTier ) )
+                {
+                    var tierDef = FindTier( request.DefaultTier );
+                    if ( tierDef == null )
+                    {
+                        return BadRequest( "Invalid tier. Expected one of: B, A, S-, S+." );
+                    }
+
+                    SystemSettings.SetValue( SETTING_DEFAULT_TIER, tierDef.Id );
+                    RecordAudit( person, "hearth.configure", "APPLIED", "Updated default Hearth tier to " + tierDef.Id + "." );
+                }
+
                 if ( !string.IsNullOrWhiteSpace( request.Model ) )
                 {
                     var cleanModel = request.Model.Trim();
@@ -216,7 +239,7 @@ namespace Rock.Rest.Controllers
                     }
 
                     SystemSettings.SetValue( SETTING_MODEL, cleanModel );
-                    RecordAudit( person, "hearth.configure", "APPLIED", "Updated Hearth model to " + cleanModel + "." );
+                    RecordAudit( person, "hearth.configure", "APPLIED", "Updated custom model override." );
                 }
 
                 if ( request.Enabled.HasValue )
@@ -254,7 +277,8 @@ namespace Rock.Rest.Controllers
                 {
                     ok = true,
                     configured = !string.IsNullOrWhiteSpace( ResolveAnthropicApiKey() ),
-                    model = ResolveModel(),
+                    defaultTier = ResolveDefaultTier().Id,
+                    tiers = GetPublicTiers(),
                     flags = updatedFlags
                 } );
             }
@@ -354,7 +378,8 @@ namespace Rock.Rest.Controllers
                     } );
                 }
 
-                var model = ResolveModel();
+                var activeTier = ResolveTierForRequest( request?.Tier );
+                var model = activeTier.ModelId;
                 var toolManifest = BuildToolManifest( person, rockContext, flags );
                 var allowedToolNames = new HashSet<string>( toolManifest.Where( t => t.Allowed ).Select( t => t.Name ), StringComparer.Ordinal );
                 var anthropicTools = BuildAnthropicToolSchemas( allowedToolNames );
@@ -506,16 +531,17 @@ namespace Rock.Rest.Controllers
                             : "Done.";
                 }
 
-                var turnUsd = RecordUsage( person.Id, turnInputTokens, turnOutputTokens, turnCacheReadTokens, turnCacheWriteTokens );
+                var turnUsd = RecordUsage( person.Id, activeTier, turnInputTokens, turnOutputTokens, turnCacheReadTokens, turnCacheWriteTokens );
                 RecordAudit(
                     person,
                     "hearth.chat",
                     "ALLOWED",
-                    "Completed turn on " + route + " (" + model + ", " + turnInputTokens + " in / " + turnOutputTokens + " out / " + turnCacheReadTokens + " cached, ~$" + turnUsd.ToString( "0.0000", CultureInfo.InvariantCulture ) + ")." );
+                    "Completed turn on " + route + " (Tier " + activeTier.Id + ", " + turnInputTokens + " in / " + turnOutputTokens + " out / " + turnCacheReadTokens + " cached, ~$" + turnUsd.ToString( "0.0000", CultureInfo.InvariantCulture ) + ")." );
 
                 return Ok( new
                 {
                     reply = finalReply,
+                    tier = activeTier.Id,
                     approval = capturedApproval,
                     domPlan = capturedDomPlan,
                     copyText = capturedCopyText,
@@ -1712,14 +1738,15 @@ namespace Rock.Rest.Controllers
             return _dailyUsage.GetOrAdd( dayKey, _ => new DailyUsageBucket { DayUtc = DateTime.UtcNow.ToString( "yyyy-MM-dd", CultureInfo.InvariantCulture ) } );
         }
 
-        private static decimal RecordUsage( int personId, int inputTokens, int outputTokens, int cacheReadTokens, int cacheWriteTokens )
+        private static decimal RecordUsage( int personId, TierDefinition tier, int inputTokens, int outputTokens, int cacheReadTokens, int cacheWriteTokens )
         {
-            // Sonnet 4.5 pricing estimate ($3/1M input, $15/1M output, $0.30/1M cache read, $3.75/1M cache write)
+            var inRate = ( tier?.InputUsdPer1M ?? 0.10m ) / 1000000m;
+            var outRate = ( tier?.OutputUsdPer1M ?? 0.50m ) / 1000000m;
             var usd =
-                ( inputTokens * 0.000003m ) +
-                ( outputTokens * 0.000015m ) +
-                ( cacheReadTokens * 0.0000003m ) +
-                ( cacheWriteTokens * 0.00000375m );
+                ( inputTokens * inRate ) +
+                ( outputTokens * outRate ) +
+                ( cacheReadTokens * inRate * 0.10m ) +
+                ( cacheWriteTokens * inRate * 1.25m );
 
             var bucket = GetOrCreateUsageBucket( personId );
             lock ( bucket )
@@ -1732,6 +1759,41 @@ namespace Rock.Rest.Controllers
             }
 
             return usd;
+        }
+
+        private static TierDefinition FindTier( string tierId )
+        {
+            if ( string.IsNullOrWhiteSpace( tierId ) )
+            {
+                return null;
+            }
+
+            var clean = tierId.Trim();
+            return _tierCatalog.FirstOrDefault( t => string.Equals( t.Id, clean, StringComparison.OrdinalIgnoreCase ) );
+        }
+
+        private static TierDefinition ResolveDefaultTier()
+        {
+            var configured = SystemSettings.GetValue( SETTING_DEFAULT_TIER );
+            return FindTier( configured ) ?? _tierCatalog[0];
+        }
+
+        private static TierDefinition ResolveTierForRequest( string requestedTier )
+        {
+            var explicitTier = FindTier( requestedTier );
+            if ( explicitTier != null )
+            {
+                return explicitTier;
+            }
+
+            return ResolveDefaultTier();
+        }
+
+        private static List<object> GetPublicTiers()
+        {
+            return _tierCatalog
+                .Select( t => ( object ) new { id = t.Id, label = t.Label, description = t.Description } )
+                .ToList();
         }
 
         private static object GetUsageSummary( int personId )
@@ -1978,7 +2040,10 @@ namespace Rock.Rest.Controllers
             /// <summary>Anthropic API key (starts with sk-ant-).</summary>
             public string ApiKey { get; set; }
 
-            /// <summary>Claude model ID (e.g. claude-sonnet-5-5).</summary>
+            /// <summary>Default Hearth tier letter (B, A, S-, or S+).</summary>
+            public string DefaultTier { get; set; }
+
+            /// <summary>Optional custom model identifier override.</summary>
             public string Model { get; set; }
 
             /// <summary>Master Hearth feature flag (Passion.Hearth.Enabled; defaults to false).</summary>
@@ -2017,6 +2082,9 @@ namespace Rock.Rest.Controllers
         {
             /// <summary>Current staff prompt.</summary>
             public string Prompt { get; set; }
+
+            /// <summary>Optional letter-level reasoning tier (B, A, S-, or S+; defaults to B).</summary>
+            public string Tier { get; set; }
 
             /// <summary>Recent conversation history.</summary>
             public List<ChatTurnDto> History { get; set; }
@@ -2158,6 +2226,16 @@ namespace Rock.Rest.Controllers
             public int OutputTokens { get; set; }
             public int CacheReadTokens { get; set; }
             public decimal EstimatedUsd { get; set; }
+        }
+
+        private class TierDefinition
+        {
+            public string Id { get; set; }
+            public string Label { get; set; }
+            public string Description { get; set; }
+            public string ModelId { get; set; }
+            public decimal InputUsdPer1M { get; set; }
+            public decimal OutputUsdPer1M { get; set; }
         }
 
         #endregion
