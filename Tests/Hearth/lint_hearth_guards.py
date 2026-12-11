@@ -179,6 +179,10 @@ def check_driver(src: str) -> list[str]:
         errs.append("DRIVER [mechanical-auto-stop-submit] runPlan must mechanically auto-spotlight nearest submit control after fill steps")
     if "isContentEditableControl" not in src or "setContentEditableValue" not in src:
         errs.append("DRIVER [contenteditable-support] Must index, locate, and fill contenteditable/role=textbox editors (e.g., Rock Obsidian Notes)")
+    if "getVisualTarget" not in src or "fillAntSelect" not in src or "getCodeEditorKind" not in src or "a.picker-label" not in src:
+        errs.append("DRIVER [rock-custom-controls] Must support visually-hidden Rock checkboxes/radios/switches, Chosen/Select2, AntSelect, Pickers, and Ace/Monaco/CodeMirror editors")
+    if "ti-trash" not in src:
+        errs.append("DRIVER [icon-delete-submit-guard] isSubmitGuarded must block icon-only delete/trash buttons (.ti-trash/.fa-trash)")
 
     return errs
 
