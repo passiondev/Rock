@@ -147,6 +147,10 @@ def check_cs(src: str) -> list[str]:
         if '["enum"]' not in t_src or '"FutureFollowUp"' not in t_src:
             errs.append("CS:BuildAnthropicToolSchemas [tool-schema-enums] Must enforce typed JSON Schema enum constraints on step.type, step.action, and connectionState")
 
+    # 17. Terminal browser navigation plans must short-circuit the LLM loop (no wasted extra round-trip before location.assign)
+    if "HasTerminalNavigationStep" not in src:
+        errs.append("CS:Chat [nav-roundtrip-shortcircuit] Must short-circuit tool loop via HasTerminalNavigationStep when navigate/back is queued")
+
     return errs
 
 
@@ -173,6 +177,8 @@ def check_driver(src: str) -> list[str]:
         errs.append("DRIVER [sensitive-query-param-redaction] Must redact sensitive query parameters (token/key/secret/rckipid) in page index")
     if "findNearestSubmitControl" not in src:
         errs.append("DRIVER [mechanical-auto-stop-submit] runPlan must mechanically auto-spotlight nearest submit control after fill steps")
+    if "isContentEditableControl" not in src or "setContentEditableValue" not in src:
+        errs.append("DRIVER [contenteditable-support] Must index, locate, and fill contenteditable/role=textbox editors (e.g., Rock Obsidian Notes)")
 
     return errs
 

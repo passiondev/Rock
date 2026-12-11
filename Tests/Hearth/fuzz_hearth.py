@@ -85,6 +85,7 @@ def main() -> int:
                         <input id="cbOptIn" type="checkbox" />
                         <select id="ddlCampus"><option value="1">515</option><option value="2">Cumberland</option></select>
                         <input id="tbNote" type="text" required onchange="window.__changeCount=(window.__changeCount||0)+1" />
+                        <div id="obsNote" class="note-text form-control" contenteditable="true" placeholder="Write a note..." oninput="window.__ceInputCount=(window.__ceInputCount||0)+1"></div>
                       </form>
                     </body></html>""",
                 )
@@ -348,6 +349,9 @@ def main() -> int:
             d.setGuidedMotionEnabled(false);
             const idx = d.indexPage();
             const campusFld = idx.inputs.find(i => i.id === 'ddlCampus');
+            const ceFld = idx.inputs.find(i => i.id === 'obsNote');
+            const ceFill = await d.fillField('Write a note...', 'Coolest coworker ever');
+            const ceText = document.getElementById('obsNote').textContent;
             const autoStopRes = await d.runPlan({ steps: [{ type: 'fill', target: '#tbNote', value: 'auto stop check' }] });
             const hasSubmitRing = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
             d.dismissAllHelpers();
@@ -358,6 +362,8 @@ def main() -> int:
                 tabsCount: idx.tabs?.length || 0,
                 hasWorkflowLink: (idx.links || []).some(l => l.href === '/staff/workflows'),
                 selectOpts: campusFld?.options || [],
+                ceIndexed: ceFld?.label === 'Write a note...' && ceFld?.tag === 'contenteditable',
+                ceFilled: ceFill.ok === true && ceText === 'Coolest coworker ever' && (window.__ceInputCount || 0) >= 1,
                 autoStopped: autoStopRes.stoppedBeforeSubmit === true && hasSubmitRing,
             };
         }""")
@@ -368,6 +374,8 @@ def main() -> int:
             and garden_idx["tabsCount"] >= 2
             and garden_idx["hasWorkflowLink"]
             and garden_idx["selectOpts"] == ["515", "Cumberland"]
+            and garden_idx["ceIndexed"]
+            and garden_idx["ceFilled"]
             and garden_idx["autoStopped"]
         ):
             failures.append(f"FAIL [deterministic-indexer-and-autostop]: {garden_idx}")
