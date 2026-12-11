@@ -322,6 +322,21 @@ def main() -> int:
         ):
             failures.append(f"FAIL [settings-popout-and-pages]: Unexpected settings state: {settings_check}")
 
+        # Check 7: Dismissible suggestion chips + minimizing dismisses all on-screen spotlights/cursor
+        dismiss_check = page.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            sr.getElementById('btn-dismiss-chips')?.click();
+            const chipsHidden = sr.getElementById('hearth-chips-row')?.classList.contains('hidden');
+            const target = document.getElementById('tbNote');
+            window.__HEARTH_DRIVER__.showSpotlight(target, 'Test highlight', { submitStop: true });
+            const hadRing = !!document.querySelector('.hearth-spotlight-ring');
+            sr.getElementById('btn-close').click();
+            const ringAfterMin = !!document.querySelector('.hearth-spotlight-ring');
+            return { chipsHidden, hadRing, ringAfterMin };
+        }""")
+        if not (dismiss_check["chipsHidden"] and dismiss_check["hadRing"] and not dismiss_check["ringAfterMin"]):
+            failures.append(f"FAIL [dismiss-helpers-and-chips]: {dismiss_check}")
+
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")
 

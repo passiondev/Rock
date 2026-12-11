@@ -69,14 +69,32 @@
       top: -30px;
       left: 0;
       white-space: nowrap;
-      padding: 4px 10px;
+      padding: 4px 8px 4px 10px;
       border-radius: 999px;
       background: #1c1a17;
       color: #ffffff;
       font: 700 11px/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
       letter-spacing: 0.02em;
       box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.35);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
     }
+    .hearth-spotlight-dismiss {
+      width: 16px;
+      height: 16px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font: 700 11px/1 -apple-system, sans-serif;
+      display: inline-grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .hearth-spotlight-dismiss:hover { background: rgba(255, 255, 255, 0.34); }
     .hearth-spotlight-ring.submit-stop .hearth-spotlight-tag {
       top: 50%;
       left: calc(100% + 10px);
@@ -417,6 +435,24 @@
     }
   }
 
+  function dismissAllHelpers() {
+    clearTimeout(cursorHideTimer);
+    clearTimeout(dodgeRestoreTimer);
+    clearSpotlight();
+    if (cursorEl) cursorEl.classList.remove("visible");
+    cursorPos = null;
+    document.querySelectorAll(".hearth-click-ripple, .hearth-nav-bar, .hearth-nav-toast").forEach((n) => n.remove());
+    document.querySelectorAll(".hearth-field-filled").forEach((n) => n.classList.remove("hearth-field-filled"));
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (activeRing || (cursorEl && cursorEl.classList.contains("visible"))) {
+        dismissAllHelpers();
+      }
+    }
+  });
+
   function showSpotlight(el, label, { submitStop = false, autoClearMs = 0 } = {}) {
     clearSpotlight();
     if (!el || !el.getBoundingClientRect) return;
@@ -426,7 +462,20 @@
     ring.dataset.hearthOverlay = "1";
     const tag = document.createElement("div");
     tag.className = "hearth-spotlight-tag";
-    tag.textContent = label;
+    const lblSpan = document.createElement("span");
+    lblSpan.textContent = label;
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "hearth-spotlight-dismiss";
+    dismissBtn.title = "Dismiss highlight & cursor (Esc)";
+    dismissBtn.setAttribute("aria-label", "Dismiss highlight");
+    dismissBtn.textContent = "×";
+    dismissBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      dismissAllHelpers();
+    });
+    tag.appendChild(lblSpan);
+    tag.appendChild(dismissBtn);
     ring.appendChild(tag);
     document.body.appendChild(ring);
     activeRing = ring;
@@ -931,6 +980,7 @@
     fillField,
     runPlan,
     clearSpotlight,
+    dismissAllHelpers,
     showSpotlight,
     isGuidedMotionEnabled,
     setGuidedMotionEnabled,
