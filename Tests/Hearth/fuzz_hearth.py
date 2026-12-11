@@ -86,6 +86,12 @@ def main() -> int:
                         <select id="ddlCampus"><option value="1">515</option><option value="2">Cumberland</option></select>
                         <input id="tbNote" type="text" required onchange="window.__changeCount=(window.__changeCount||0)+1" />
                         <div id="obsNote" class="note-text form-control" contenteditable="true" placeholder="Write a note..." oninput="window.__ceInputCount=(window.__ceInputCount||0)+1"></div>
+                        <div class="form-group"><label class="control-label">Alert Option</label><label class="rock-checkbox-icon"><input id="cbStyledAlert" type="checkbox" style="opacity:0;width:0;height:0" /><span class="label-text">Alert</span></label></div>
+                        <div class="form-group"><label class="control-label">Campus Picker</label><a class="picker-label" href="#" id="lnkPicker" onclick="window.__pickerClicked=true; return false;">Select Campus</a></div>
+                        <div class="btn-group btn-toggle"><a href="javascript:void(0)" onclick="window.__toggleClicked=true">My Requests</a></div>
+                        <a href="javascript:__doPostBack('ctl00$lbBookmark','')" id="lbBookmark" title="Bookmark" style="display:inline-block;width:20px;height:20px"><i class="ti ti-bookmark"></i></a>
+                        <a class="btn btn-danger" id="btnTrashOnly" style="display:inline-block;width:24px;height:24px" onclick="window.__trashClicked=true"><i class="ti ti-trash"></i></a>
+                        <div role="switch" id="ariaSw" aria-label="Enable Alerts" aria-checked="false" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')">Toggle</div>
                       </form>
                     </body></html>""",
                 )
@@ -352,6 +358,13 @@ def main() -> int:
             const ceFld = idx.inputs.find(i => i.id === 'obsNote');
             const ceFill = await d.fillField('Write a note...', 'Coolest coworker ever');
             const ceText = document.getElementById('obsNote').textContent;
+            const styledCbIndexed = idx.inputs.some(i => i.id === 'cbStyledAlert');
+            const styledCbFill = await d.fillField('#cbStyledAlert', 'true');
+            const pickerIndexed = idx.buttons.some(b => b.id === 'lnkPicker');
+            const toggleIndexed = idx.buttons.some(b => /My Requests/i.test(b.label));
+            const linkBtnIndexed = idx.buttons.some(b => b.id === 'lbBookmark');
+            const trashRes = await d.clickSafe('#btnTrashOnly');
+            const ariaSwFill = await d.fillField('#ariaSw', 'true');
             const autoStopRes = await d.runPlan({ steps: [{ type: 'fill', target: '#tbNote', value: 'auto stop check' }] });
             const hasSubmitRing = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
             d.dismissAllHelpers();
@@ -364,6 +377,10 @@ def main() -> int:
                 selectOpts: campusFld?.options || [],
                 ceIndexed: ceFld?.label === 'Write a note...' && ceFld?.tag === 'contenteditable',
                 ceFilled: ceFill.ok === true && ceText === 'Coolest coworker ever' && (window.__ceInputCount || 0) >= 1,
+                styledCbOk: styledCbIndexed && styledCbFill.ok === true && document.getElementById('cbStyledAlert').checked === true,
+                customBtnsOk: pickerIndexed && toggleIndexed && linkBtnIndexed,
+                trashGuarded: trashRes.stoppedBeforeSubmit === true && !window.__trashClicked,
+                ariaSwitchOk: ariaSwFill.ok === true && document.getElementById('ariaSw').getAttribute('aria-checked') === 'true',
                 autoStopped: autoStopRes.stoppedBeforeSubmit === true && hasSubmitRing,
             };
         }""")
@@ -376,6 +393,10 @@ def main() -> int:
             and garden_idx["selectOpts"] == ["515", "Cumberland"]
             and garden_idx["ceIndexed"]
             and garden_idx["ceFilled"]
+            and garden_idx["styledCbOk"]
+            and garden_idx["customBtnsOk"]
+            and garden_idx["trashGuarded"]
+            and garden_idx["ariaSwitchOk"]
             and garden_idx["autoStopped"]
         ):
             failures.append(f"FAIL [deterministic-indexer-and-autostop]: {garden_idx}")

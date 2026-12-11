@@ -537,13 +537,90 @@
     }
   }
 
-  function isVisible(el) {
-    if (!el || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return false;
+  const ICON_LABEL_MAP = {
+    trash: "Delete",
+    "trash-o": "Delete",
+    "trash-x": "Delete",
+    pencil: "Edit",
+    edit: "Edit",
+    plus: "Add",
+    "plus-circle": "Add",
+    minus: "Decrease",
+    bell: "Reminders",
+    bookmark: "Bookmark",
+    search: "Search",
+    settings: "Settings",
+    cog: "Settings",
+    "device-floppy": "Save",
+    save: "Save",
+    send: "Send",
+    mail: "Email",
+    phone: "Call",
+    "x": "Close",
+    times: "Close",
+    check: "Confirm",
+    filter: "Filter",
+    refresh: "Refresh",
+    download: "Download",
+    upload: "Upload",
+    copy: "Copy",
+    lock: "Security",
+    "info-circle": "Info",
+    "chevron-down": "Expand",
+    "chevron-up": "Collapse",
+  };
+
+  function isDirectVisible(el) {
+    if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return false;
     if (el.disabled || el.getAttribute("aria-disabled") === "true") return false;
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
+  }
+
+  function findProxyLabelForInput(el) {
+    if (!el) return null;
+    const wrapping = el.closest("label");
+    if (wrapping && isDirectVisible(wrapping)) return wrapping;
+    if (el.id) {
+      const byFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (byFor && isDirectVisible(byFor)) return byFor;
+    }
+    return null;
+  }
+
+  function findSelectProxyContainer(el) {
+    if (!el || el.tagName !== "SELECT") return null;
+    let sib = el.nextElementSibling;
+    for (let i = 0; i < 3 && sib; i++, sib = sib.nextElementSibling) {
+      if (
+        (sib.classList.contains("chosen-container") || sib.classList.contains("select2-container")) &&
+        isDirectVisible(sib)
+      ) {
+        return sib;
+      }
+    }
+    return null;
+  }
+
+  function getVisualTarget(el) {
+    if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return null;
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") return null;
+    if (isDirectVisible(el)) return el;
+    // Rock styled checkboxes/radios (.rock-checkbox-icon, .rock-radio-icon, .custom-control-input switches) hide native <input> behind visible <label>
+    if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+      return findProxyLabelForInput(el);
+    }
+    // Rock WebForms Chosen/Select2 dropdowns hide native <select> behind visible container
+    if (el.tagName === "SELECT") {
+      return findSelectProxyContainer(el);
+    }
+    return null;
+  }
+
+  function isVisible(el) {
+    return !!getVisualTarget(el);
   }
 
   function isContentEditableControl(el) {
@@ -552,23 +629,118 @@
     return el.isContentEditable === true || ce === "" || ce === "true" || ce === "plaintext-only";
   }
 
+  function getCodeEditorKind(el) {
+    if (!el || el.nodeType !== 1) return null;
+    if (el.classList.contains("ace_editor")) return "ace";
+    if (el.classList.contains("monaco-editor")) return "monaco";
+    if (el.classList.contains("CodeMirror")) return "codemirror";
+    if (el.tagName === "IFRAME" && (el.classList.contains("cke_wysiwyg_frame") || /mce|tiny|cke|editor/i.test(`${el.id} ${el.className}`))) {
+      try {
+        if (el.contentDocument?.body && isContentEditableControl(el.contentDocument.body)) return "iframe-richtext";
+      } catch {}
+    }
+    return null;
+  }
+
+  function isAntSelectControl(el) {
+    return !!(el && el.nodeType === 1 && el.classList.contains("ant-select"));
+  }
+
+  function isAriaWidgetInput(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const role = (el.getAttribute("role") || "").toLowerCase();
+    return role === "combobox" || role === "listbox" || role === "switch" || role === "checkbox" || role === "radio" || role === "slider" || role === "spinbutton";
+  }
+
+  function inferIconOrIdLabel(el) {
+    const icon = el.querySelector?.("i, svg, span.ti, span.fa") || (el.tagName === "I" ? el : null);
+    if (icon) {
+      const cls = String(icon.className || "");
+      const m = cls.match(/\b(?:ti|fa|fas|far)-([a-z0-9-]+)\b/i);
+      if (m) {
+        const key = m[1].toLowerCase();
+        if (ICON_LABEL_MAP[key]) return ICON_LABEL_MAP[key];
+      }
+    }
+    const idMatch = String(el.id || "").match(/(?:btn|lb|lnk|cb|rbl|ddl|tb)([A-Z][a-zA-Z0-9]+)$/);
+    if (idMatch) {
+      return idMatch[1].replace(/([a-z])([A-Z])/g, "$1 $2").trim();
+    }
+    return "";
+  }
+
+  function formGroupLabelFor(el) {
+    const fg = el?.closest?.(".form-group, .rock-form-group");
+    if (!fg) return "";
+    const lbl = fg.querySelector(":scope > label, :scope > .control-label, label.control-label");
+    if (!lbl || lbl.contains(el)) return "";
+    return lbl.textContent.replace(/\s+/g, " ").trim();
+  }
+
   function elementLabel(el) {
     if (!el) return "";
-    if (el.getAttribute("aria-label")) return el.getAttribute("aria-label").trim();
-    if (el.getAttribute("title")) return el.getAttribute("title").trim();
+    const directAttr =
+      el.getAttribute("aria-label") ||
+      el.getAttribute("title") ||
+      el.getAttribute("data-original-title") ||
+      el.getAttribute("data-bs-original-title");
+    if (directAttr && directAttr.trim()) return directAttr.trim().slice(0, 72);
+
     const attrPlaceholder = (el.getAttribute("placeholder") || "").trim();
     if (isContentEditableControl(el) && attrPlaceholder) return attrPlaceholder.slice(0, 72);
+
+    // NumberUpDown +/- buttons inside .numberincrement
+    if (el.classList?.contains("numberincrement-up") || el.classList?.contains("numberincrement-down")) {
+      const grp = formGroupLabelFor(el);
+      const dir = el.classList.contains("numberincrement-up") ? "Increase" : "Decrease";
+      return (grp ? `${grp}: ${dir}` : dir).slice(0, 72);
+    }
+
+    // Rock Picker triggers (a.picker-label) — combine form-group label + current selection
+    if (el.classList?.contains("picker-label")) {
+      const grp = formGroupLabelFor(el);
+      const cur = el.textContent.replace(/\s+/g, " ").trim();
+      return (grp ? (cur ? `${grp} (${cur})` : grp) : cur || "Picker").slice(0, 72);
+    }
+
+    // Checkboxes & radios — combine group label + choice text (e.g., "Gender: Female", "SMS", "Alert")
+    if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+      const proxyLbl = findProxyLabelForInput(el);
+      const choiceText = proxyLbl ? proxyLbl.textContent.replace(/\s+/g, " ").trim() : "";
+      const grp = formGroupLabelFor(el);
+      if (choiceText && grp && choiceText.toLowerCase() !== grp.toLowerCase()) {
+        return `${grp}: ${choiceText}`.slice(0, 72);
+      }
+      if (choiceText) return choiceText.slice(0, 72);
+      if (grp) return grp.slice(0, 72);
+    }
+
     if (el.id) {
       const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (lbl) return lbl.textContent.replace(/\s+/g, " ").trim();
+      if (lbl) {
+        const t = lbl.textContent.replace(/\s+/g, " ").trim();
+        if (t) return t.slice(0, 72);
+      }
     }
-    const fg = el.closest(".form-group, .rock-form-group");
-    if (fg && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || isContentEditableControl(el))) {
-      const lbl = fg.querySelector("label");
-      if (lbl) return lbl.textContent.replace(/\s+/g, " ").trim();
+
+    if (
+      el.tagName === "INPUT" ||
+      el.tagName === "TEXTAREA" ||
+      el.tagName === "SELECT" ||
+      isContentEditableControl(el) ||
+      getCodeEditorKind(el) ||
+      isAntSelectControl(el) ||
+      isAriaWidgetInput(el)
+    ) {
+      const grp = formGroupLabelFor(el);
+      if (grp) return grp.slice(0, 72);
     }
+
     const isValBtn = el.tagName === "INPUT" && (el.type === "submit" || el.type === "button");
-    return (isValBtn && el.value ? el.value : el.textContent || el.placeholder || attrPlaceholder || el.name || el.id || el.tagName)
+    const raw = isValBtn && el.value
+      ? el.value
+      : el.textContent || el.placeholder || attrPlaceholder || inferIconOrIdLabel(el) || el.name || el.id || el.tagName;
+    return String(raw || "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 72);
@@ -577,7 +749,7 @@
   function isSubmitGuarded(el) {
     if (!el) return false;
     // Inspect both the clicked node and its closest interactive ancestor (blocks child <i>/<span> bypasses)
-    const target = el.closest("button, a, input, [role='button']") || el;
+    const target = el.closest("button, a, input, label.btn, [role='button'], [role='menuitem']") || el;
     const nodes = target === el ? [el] : [el, target];
     for (const node of nodes) {
       if (node.dataset?.hearthSubmitGuard === "true") return true;
@@ -587,9 +759,11 @@
       const onclick = node.getAttribute("onclick") || "";
       const idAndName = `${node.id || ""} ${node.getAttribute("name") || ""}`;
       const isImplicitFormSubmit = node.tagName === "BUTTON" && nativeType === "submit" && !!node.closest("form");
+      const hasDangerTrashIcon = !!node.querySelector?.(".ti-trash, .fa-trash, .fa-trash-o, .ti-trash-x");
       if (
         nativeType === "submit" ||
         isImplicitFormSubmit ||
+        hasDangerTrashIcon ||
         SUBMIT_GUARD_RE.test(label) ||
         POSTBACK_SUBMIT_RE.test(href) ||
         POSTBACK_SUBMIT_RE.test(onclick) ||
@@ -713,6 +887,16 @@
   }
 
   function indexPage() {
+    const BUTTON_SELECTOR =
+      "button, a.btn, input[type='submit'], input[type='button'], [role='button'], .nav-tabs a, [role='tab'], " +
+      "a.picker-label, a.dropdown-toggle, a[href^='javascript:'], a[onclick], .btn-toggle a, .btn-group a, " +
+      "a.action, a.grid-action, a.rock-bookmark, a.numberincrement-up, a.numberincrement-down, label.btn, [role='menuitem']";
+    const INPUT_SELECTOR =
+      "input:not([type='hidden']):not([type='submit']):not([type='button']), textarea, select, " +
+      "[contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox'], " +
+      ".ant-select, [role='combobox'], [role='listbox'], [role='switch'], [role='checkbox'], [role='radio'], [role='slider'], [role='spinbutton'], " +
+      ".ace_editor, .monaco-editor, .CodeMirror, iframe.cke_wysiwyg_frame, iframe[id*='mce']";
+
     const buttons = [];
     const links = [];
     const inputs = [];
@@ -721,10 +905,11 @@
     const seenButtons = new Set();
     let refCounter = 1;
 
-    const btnNodes = document.querySelectorAll("button, a.btn, input[type='submit'], input[type='button'], [role='button'], .nav-tabs a, [role='tab']");
+    const btnNodes = document.querySelectorAll(BUTTON_SELECTOR);
     for (const el of btnNodes) {
-      if (buttons.length >= 45) break;
-      if (!isVisible(el)) continue;
+      if (buttons.length >= 60) break;
+      if (seenButtons.has(el) || !isVisible(el)) continue;
+      // Skip inner clear button or nested control if already inside an indexed picker/button? No, keep clear buttons if labeled!
       const label = elementLabel(el);
       if (!label) continue;
       seenButtons.add(el);
@@ -775,30 +960,67 @@
       });
     }
 
-    const inputNodes = document.querySelectorAll(
-      "input:not([type='hidden']):not([type='submit']):not([type='button']), textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox']"
-    );
+    const inputNodes = document.querySelectorAll(INPUT_SELECTOR);
     const seenInputs = new Set();
     for (const el of inputNodes) {
-      if (inputs.length >= 30) break;
-      if (seenInputs.has(el) || !isVisible(el)) continue;
+      if (inputs.length >= 50) break;
+      if (seenInputs.has(el)) continue;
+      // Avoid double-indexing internal helper inputs inside AntSelect, Ace, Monaco, CodeMirror, or Chosen/Select2 search boxes
+      if (
+        (el.tagName === "INPUT" || el.tagName === "TEXTAREA") &&
+        (el.closest(".ant-select, .ace_editor, .monaco-editor, .CodeMirror, .chosen-search, .select2-search") && !isAntSelectControl(el))
+      ) {
+        continue;
+      }
+      if (el.classList.contains("tt-hint")) continue;
+      if (!isVisible(el)) continue;
       seenInputs.add(el);
+
       const isCE = isContentEditableControl(el);
+      const codeKind = getCodeEditorKind(el);
+      const isAnt = isAntSelectControl(el);
+      const isAria = isAriaWidgetInput(el);
       const label = elementLabel(el);
       if (isSensitiveField(el, label)) continue;
+
       const ref = `fld-${refCounter++}`;
       refWrites.push([el, ref]);
+
+      let tag = el.tagName.toLowerCase();
+      let type = (el.type || "").toLowerCase();
+      let value = "";
+      if (codeKind) {
+        tag = codeKind;
+        type = "code";
+        value = readCodeEditorValue(el, codeKind).slice(0, 120);
+      } else if (isAnt) {
+        tag = "ant-select";
+        type = "select";
+        value = (el.querySelector(".ant-select-selection-item")?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+      } else if (isCE) {
+        tag = "contenteditable";
+        type = "richtext";
+        value = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+      } else if (isAria && el.tagName !== "INPUT" && el.tagName !== "SELECT") {
+        tag = el.getAttribute("role").toLowerCase();
+        type = tag;
+        value =
+          el.getAttribute("aria-checked") ||
+          el.getAttribute("aria-valuenow") ||
+          (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+      } else if (el.type === "checkbox" || el.type === "radio") {
+        value = String(!!el.checked);
+      } else {
+        value = (el.value || "").slice(0, 120);
+      }
+
       const entry = {
         ref,
         id: el.id || null,
-        tag: isCE ? "contenteditable" : el.tagName.toLowerCase(),
-        type: isCE ? "richtext" : (el.type || "").toLowerCase(),
+        tag,
+        type,
         label,
-        value: isCE
-          ? (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120)
-          : el.type === "checkbox" || el.type === "radio"
-          ? String(!!el.checked)
-          : (el.value || "").slice(0, 120),
+        value,
         placeholder: el.placeholder || el.getAttribute("placeholder") || "",
         required: !!(el.required || el.getAttribute("aria-required") === "true"),
       };
@@ -865,7 +1087,11 @@
     const lower = query.toLowerCase();
     const candidates = [
       ...document.querySelectorAll(
-        "button, a.btn, a[href], input, textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox'], [role='button'], [role='tab']"
+        "button, a.btn, a[href], a[onclick], a.picker-label, a.dropdown-toggle, .btn-toggle a, .btn-group a, " +
+          "a.action, a.grid-action, a.rock-bookmark, a.numberincrement-up, a.numberincrement-down, label.btn, " +
+          "input, textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], " +
+          ".ant-select, .ace_editor, .monaco-editor, .CodeMirror, iframe.cke_wysiwyg_frame, iframe[id*='mce'], " +
+          "[role='textbox'], [role='button'], [role='tab'], [role='menuitem'], [role='combobox'], [role='listbox'], [role='switch'], [role='checkbox'], [role='radio'], [role='slider'], [role='spinbutton']"
       ),
     ].filter(isVisible);
     return (
@@ -873,6 +1099,85 @@
       candidates.find((el) => elementLabel(el).toLowerCase().includes(lower)) ||
       null
     );
+  }
+
+  function readCodeEditorValue(el, kind) {
+    try {
+      if (kind === "ace") {
+        const ed = el.env?.editor || (window.ace?.edit ? window.ace.edit(el) : null);
+        if (ed?.getValue) return String(ed.getValue() || "");
+      } else if (kind === "monaco") {
+        const editors = window.monaco?.editor?.getEditors?.() || [];
+        const match = editors.find((ed) => ed.getDomNode?.() === el || el.contains(ed.getDomNode?.()));
+        if (match?.getValue) return String(match.getValue() || "");
+      } else if (kind === "codemirror") {
+        if (el.CodeMirror?.getValue) return String(el.CodeMirror.getValue() || "");
+      } else if (kind === "iframe-richtext") {
+        return String(el.contentDocument?.body?.textContent || "");
+      }
+    } catch {}
+    return "";
+  }
+
+  function setCodeEditorValue(el, kind, value) {
+    try {
+      if (kind === "ace") {
+        const ed = el.env?.editor || (window.ace?.edit ? window.ace.edit(el) : null);
+        if (ed?.setValue) {
+          ed.setValue(value, 1);
+          return true;
+        }
+      } else if (kind === "monaco") {
+        const editors = window.monaco?.editor?.getEditors?.() || [];
+        const match = editors.find((ed) => ed.getDomNode?.() === el || el.contains(ed.getDomNode?.()));
+        if (match?.setValue) {
+          match.setValue(value);
+          return true;
+        }
+      } else if (kind === "codemirror") {
+        if (el.CodeMirror?.setValue) {
+          el.CodeMirror.setValue(value);
+          return true;
+        }
+        const cmContent = el.querySelector?.(".cm-content[contenteditable='true']");
+        if (cmContent) {
+          setContentEditableValue(cmContent, value, { emitChange: true });
+          return true;
+        }
+      } else if (kind === "iframe-richtext") {
+        const body = el.contentDocument?.body;
+        if (body) {
+          setContentEditableValue(body, value, { emitChange: true });
+          return true;
+        }
+      }
+    } catch {}
+    return false;
+  }
+
+  async function fillAntSelect(el, str, guided) {
+    const selector = el.querySelector(".ant-select-selector") || el;
+    selector.click();
+    await sleep(guided ? 240 : 80);
+
+    const searchInput = el.querySelector("input[role='combobox'], input.ant-select-selection-search-input");
+    if (searchInput && !searchInput.readOnly && !searchInput.disabled) {
+      searchInput.focus();
+      setNativeValue(searchInput, str, { emitChange: false });
+      await sleep(guided ? 220 : 80);
+    }
+
+    const lower = str.trim().toLowerCase();
+    const options = [...document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, [role='listbox'] [role='option']")].filter(isDirectVisible);
+    const match =
+      options.find((o) => (o.textContent || "").trim().toLowerCase() === lower) ||
+      options.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
+    if (!match) {
+      return { ok: false, error: `Option "${str}" not found in "${elementLabel(el)}".` };
+    }
+    match.click();
+    if (guided) await sleep(160);
+    return { ok: true };
   }
 
   function setContentEditableValue(el, value, { emitChange = false } = {}) {
@@ -911,12 +1216,13 @@
   async function clickSafe(query) {
     const el = findElement(query);
     if (!el) return { ok: false, error: `Could not find visible control "${query}".` };
-    const interactive = el.closest("button, a, input, [role='button']") || el;
+    const interactive = el.closest("button, a, input, label.btn, [role='button'], [role='tab'], [role='menuitem'], [role='switch']") || el;
+    const visual = getVisualTarget(interactive) || interactive;
     const label = elementLabel(interactive);
     const guided = isGuidedMotionEnabled();
 
-    await ensureElementUnobstructed(interactive);
-    const r = interactive.getBoundingClientRect();
+    await ensureElementUnobstructed(visual);
+    const r = visual.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
 
@@ -924,7 +1230,7 @@
       if (guided) {
         await glideCursorTo(Math.max(12, r.left - 8), cy, `Stopped before "${label}"`, { submitStop: true });
       }
-      showSpotlight(interactive, `Stopped before "${label}" — review & click to submit`, { submitStop: true });
+      showSpotlight(visual, `Stopped before "${label}" — review & click to submit`, { submitStop: true });
       return {
         ok: true,
         stoppedBeforeSubmit: true,
@@ -935,14 +1241,14 @@
 
     if (guided) {
       await glideCursorTo(cx, cy, `Clicking ${label}`);
-      showSpotlight(interactive, `Hearth clicking: ${label}`, { autoClearMs: 1100 });
+      showSpotlight(visual, `Hearth clicking: ${label}`, { autoClearMs: 1100 });
       await sleep(300);
       await animateClickAt(cx, cy);
-      interactive.click();
+      visual.click();
       await sleep(200);
       hideCursorSoon(900);
     } else {
-      interactive.click();
+      visual.click();
     }
     return { ok: true, stoppedBeforeSubmit: false, label, message: `Clicked "${label}".` };
   }
@@ -952,7 +1258,10 @@
     if (!el) return { ok: false, error: `Input "${target}" not found on this page.` };
     const tag = el.tagName;
     const isCE = isContentEditableControl(el);
-    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !isCE) {
+    const codeKind = getCodeEditorKind(el);
+    const isAnt = isAntSelectControl(el);
+    const isAria = isAriaWidgetInput(el);
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !isCE && !codeKind && !isAnt && !isAria) {
       return { ok: false, error: `Target "${target}" is not a fillable form control.` };
     }
     if (el.disabled || el.readOnly) {
@@ -963,27 +1272,61 @@
       return { ok: false, error: `Blocked by Sensitive Field Fence: Hearth will not read or write "${label}".` };
     }
 
+    const visual = getVisualTarget(el) || el;
     const guided = isGuidedMotionEnabled();
-    await ensureElementUnobstructed(el);
-    const r = el.getBoundingClientRect();
+    await ensureElementUnobstructed(visual);
+    const r = visual.getBoundingClientRect();
     const cx = r.left + Math.min(r.width * 0.35, 80);
     const cy = r.top + r.height / 2;
 
     if (guided) {
       await glideCursorTo(cx, cy, `Filling ${label}`);
-      showSpotlight(el, `Hearth filling: ${label}`);
+      showSpotlight(visual, `Hearth filling: ${label}`);
       await animateClickAt(cx, cy);
+    }
+
+    visual.classList.add("hearth-field-filled");
+    const str = String(value ?? "");
+
+    if (codeKind) {
+      const ok = setCodeEditorValue(el, codeKind, str);
+      return ok ? { ok: true, label } : { ok: false, error: `Could not update ${codeKind} editor "${label}".` };
+    }
+
+    if (isAnt) {
+      const antRes = await fillAntSelect(el, str, guided);
+      return antRes.ok ? { ok: true, label } : antRes;
+    }
+
+    if (isAria && tag !== "INPUT" && tag !== "SELECT") {
+      const role = (el.getAttribute("role") || "").toLowerCase();
+      if (role === "switch" || role === "checkbox" || role === "radio") {
+        const wantChecked = /^(true|1|yes|on|checked)$/i.test(str.trim());
+        const isChecked = el.getAttribute("aria-checked") === "true";
+        if (isChecked !== wantChecked) el.click();
+        return { ok: true, label };
+      }
+      if (role === "combobox" || role === "listbox") {
+        const antHost = el.closest(".ant-select");
+        if (antHost) {
+          const antRes = await fillAntSelect(antHost, str, guided);
+          return antRes.ok ? { ok: true, label } : antRes;
+        }
+        el.click();
+        await sleep(guided ? 200 : 60);
+        const lower = str.trim().toLowerCase();
+        const opts = [...document.querySelectorAll("[role='option']")].filter(isDirectVisible);
+        const match = opts.find((o) => (o.textContent || "").trim().toLowerCase() === lower) || opts.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
+        if (!match) return { ok: false, error: `Option "${str}" not found in "${label}".` };
+        match.click();
+        return { ok: true, label };
+      }
     }
 
     if (isCE) {
       el.click();
       await sleep(guided ? 120 : 40);
-    }
-    el.focus();
-    el.classList.add("hearth-field-filled");
-
-    const str = String(value ?? "");
-    if (isCE) {
+      el.focus();
       if (!guided) {
         setContentEditableValue(el, str, { emitChange: true });
       } else {
@@ -996,12 +1339,19 @@
       }
       return { ok: true, label };
     }
+
     if (tag === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
       const wantChecked = /^(true|1|yes|on|checked)$/i.test(str.trim());
       if (el.checked !== wantChecked) {
-        el.checked = wantChecked;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
+        // Click visible proxy label if native input is visually hidden (Rock .rock-checkbox-icon / .custom-control-input)
+        if (visual !== el) {
+          visual.click();
+        }
+        if (el.checked !== wantChecked) {
+          el.checked = wantChecked;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
       }
       return { ok: true, label };
     }
@@ -1013,10 +1363,17 @@
         return { ok: false, error: `Option "${str}" not found in "${label}".` };
       }
       setNativeValue(el, exact.value, { emitChange: true });
+      // Sync jQuery Chosen / Select2 UI if present on WebForms pages
+      try {
+        if (window.jQuery) {
+          window.jQuery(el).trigger("chosen:updated").trigger("change");
+        }
+      } catch {}
       if (guided) await sleep(160);
       return { ok: true, label };
     }
 
+    el.focus();
     if (!guided) {
       setNativeValue(el, str, { emitChange: true });
     } else {
