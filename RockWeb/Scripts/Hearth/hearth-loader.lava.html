@@ -1,0 +1,14 @@
+{% comment %}
+  Hearth Phase 1 Trojan Horse Loader (Rock RMS Site Header Content)
+  1. In Rock Admin -> Security -> Security Roles, create a role named "Hearth Pilot" and add pilot staff.
+  2. In Rock Admin -> CMS Configuration -> Sites -> Rock RMS (Internal) -> Site Header Content, paste this snippet.
+  3. Rollback: delete these lines or deactivate the "Hearth Pilot" role (60-second kill switch).
+{% endcomment %}
+{% assign isHearthPilot = CurrentPerson | IsInSecurityRole:'Hearth Pilot' %}
+{% if isHearthPilot %}
+  <script>
+    window.__HEARTH__ = { site: "connect", apiBase: "/api/Hearth", version: "1.0.0-staging" };
+  </script>
+  <script src="/Scripts/Hearth/hearth-driver.js?v=1.0.0" defer></script>
+  <script src="/Scripts/Hearth/hearth-drawer.js?v=1.0.0" defer></script>
+{% endif %}
