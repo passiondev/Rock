@@ -1,10 +1,10 @@
 <!--
   Hearth Phase 1 Trojan Horse Loader (Rock RMS Site Page Header Content)
-  1. In Rock Admin -> Security -> Security Roles, create a role named "Hearth Pilot" and add pilot staff (Rock Admins are always included).
+  1. In Rock Admin -> Security -> Security Roles, create a role named "Hearth Pilot" and add pilot staff (enable Passion.Hearth.Flag.AllowAdmins to auto-include Rock Admins).
   2. In Rock Admin -> CMS Configuration -> Sites -> Rock RMS (Site Id 1) -> Page Header Content, paste the three <script> lines below.
-  3. Server-side gating: hearth-drawer.js stays hidden unless GET /api/Hearth/Status returns enabled=true for the signed-in staffer.
+  3. Server-side gating: hearth-drawer.js stays hidden unless Passion.Hearth.Enabled = "true" and GET /api/Hearth/Status returns enabled=true for the signed-in staffer.
   4. Rollback: delete these lines OR set SystemSetting "Passion.Hearth.Enabled" = "false" (instant kill switch).
 -->
-<script>window.__HEARTH__={site:"connect",apiBase:"/api/Hearth",version:"1.0.0-staging"};</script>
-<script src="/Scripts/Hearth/hearth-driver.js?v=1.0.1" defer></script>
-<script src="/Scripts/Hearth/hearth-drawer.js?v=1.0.1" defer></script>
+<script>window.__HEARTH__={site:"connect",apiBase:"/api/Hearth",version:"1.0.3-staging"};</script>
+<script src="/Scripts/Hearth/hearth-driver.js?v=1.0.3" defer></script>
+<script src="/Scripts/Hearth/hearth-drawer.js?v=1.0.3" defer></script>
