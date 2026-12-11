@@ -33,6 +33,7 @@ using Rock.Rest.Filters;
 using Rock.Security;
 using Rock.Web;
 using Rock.Web.Cache;
+using Authorization = Rock.Security.Authorization;
 
 namespace Rock.Rest.Controllers
 {
@@ -686,6 +687,7 @@ namespace Rock.Rest.Controllers
             }
 
             var familyMembers = target.GetFamilyMembers( false, rockContext )
+                .ToList()
                 .Select( fm => new { name = fm.Person?.FullName, role = fm.GroupRole?.Name, age = fm.Person?.Age } )
                 .ToList();
 
