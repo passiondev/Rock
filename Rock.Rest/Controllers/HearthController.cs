@@ -50,6 +50,9 @@ namespace Rock.Rest.Controllers
         private const string SETTING_MODEL = "Passion.Hearth.Model";
         private const string SETTING_DAILY_CAP_USD = "Passion.Hearth.DailyUserCapUsd";
         private const string SETTING_ENABLED = "Passion.Hearth.Enabled";
+        private const string SETTING_FLAG_COBROWSE = "Passion.Hearth.Flag.CoBrowse";
+        private const string SETTING_FLAG_WRITE_APPROVALS = "Passion.Hearth.Flag.WriteApprovals";
+        private const string SETTING_FLAG_ALLOW_ADMINS = "Passion.Hearth.Flag.AllowAdmins";
         private const string PILOT_ROLE_NAME = "Hearth Pilot";
         private const string DEFAULT_MODEL = "claude-sonnet-5-5";
         private const decimal DEFAULT_DAILY_CAP_USD = 5.00m;
@@ -116,7 +119,8 @@ namespace Rock.Rest.Controllers
                 }
 
                 var isAdmin = IsRockAdmin( person );
-                var enabled = IsHearthGloballyEnabled() && IsHearthPilotOrAdmin( person, rockContext );
+                var flags = ResolveFeatureFlags();
+                var enabled = flags.Enabled && IsHearthEligible( person, rockContext, flags );
                 var hasKey = !string.IsNullOrWhiteSpace( ResolveAnthropicApiKey() );
                 var model = ResolveModel();
 
@@ -126,6 +130,7 @@ namespace Rock.Rest.Controllers
                     {
                         ok = true,
                         enabled = false,
+                        flags = flags,
                         version = "1.0.0-staging"
                     } );
                 }
@@ -134,6 +139,7 @@ namespace Rock.Rest.Controllers
                 {
                     ok = true,
                     enabled = true,
+                    flags = flags,
                     version = "1.0.0-staging",
                     configured = hasKey,
                     model = model,
@@ -146,7 +152,7 @@ namespace Rock.Rest.Controllers
                         roleLabel = isAdmin ? "Rock Admin" : "Hearth Pilot"
                     },
                     usage = GetUsageSummary( person.Id ),
-                    tools = BuildToolManifest( person, rockContext ),
+                    tools = BuildToolManifest( person, rockContext, flags ),
                     audit = GetRecentAuditForPerson( person.Id, isAdmin )
                 } );
             }
@@ -213,11 +219,43 @@ namespace Rock.Rest.Controllers
                     RecordAudit( person, "hearth.configure", "APPLIED", "Updated Hearth model to " + cleanModel + "." );
                 }
 
+                if ( request.Enabled.HasValue )
+                {
+                    SystemSettings.SetValue( SETTING_ENABLED, request.Enabled.Value ? "true" : "false" );
+                    RecordAudit( person, "hearth.flag", "APPLIED", "Set Passion.Hearth.Enabled = " + ( request.Enabled.Value ? "true" : "false" ) + "." );
+                }
+
+                if ( request.CoBrowse.HasValue )
+                {
+                    SystemSettings.SetValue( SETTING_FLAG_COBROWSE, request.CoBrowse.Value ? "true" : "false" );
+                    RecordAudit( person, "hearth.flag", "APPLIED", "Set Passion.Hearth.Flag.CoBrowse = " + ( request.CoBrowse.Value ? "true" : "false" ) + "." );
+                }
+
+                if ( request.WriteApprovals.HasValue )
+                {
+                    SystemSettings.SetValue( SETTING_FLAG_WRITE_APPROVALS, request.WriteApprovals.Value ? "true" : "false" );
+                    RecordAudit( person, "hearth.flag", "APPLIED", "Set Passion.Hearth.Flag.WriteApprovals = " + ( request.WriteApprovals.Value ? "true" : "false" ) + "." );
+                }
+
+                if ( request.AllowAdmins.HasValue )
+                {
+                    SystemSettings.SetValue( SETTING_FLAG_ALLOW_ADMINS, request.AllowAdmins.Value ? "true" : "false" );
+                    RecordAudit( person, "hearth.flag", "APPLIED", "Set Passion.Hearth.Flag.AllowAdmins = " + ( request.AllowAdmins.Value ? "true" : "false" ) + "." );
+                }
+
+                if ( request.DailyCapUsd.HasValue && request.DailyCapUsd.Value > 0m && request.DailyCapUsd.Value <= 100m )
+                {
+                    SystemSettings.SetValue( SETTING_DAILY_CAP_USD, request.DailyCapUsd.Value.ToString( "0.00", CultureInfo.InvariantCulture ) );
+                    RecordAudit( person, "hearth.flag", "APPLIED", "Set Passion.Hearth.DailyUserCapUsd = $" + request.DailyCapUsd.Value.ToString( "0.00", CultureInfo.InvariantCulture ) + "." );
+                }
+
+                var updatedFlags = ResolveFeatureFlags();
                 return Ok( new
                 {
                     ok = true,
                     configured = !string.IsNullOrWhiteSpace( ResolveAnthropicApiKey() ),
-                    model = ResolveModel()
+                    model = ResolveModel(),
+                    flags = updatedFlags
                 } );
             }
         }
@@ -247,10 +285,11 @@ namespace Rock.Rest.Controllers
                 }
 
                 var isAdmin = IsRockAdmin( person );
-                if ( !IsHearthGloballyEnabled() || !IsHearthPilotOrAdmin( person, rockContext ) )
+                var flags = ResolveFeatureFlags();
+                if ( !flags.Enabled || !IsHearthEligible( person, rockContext, flags ) )
                 {
-                    RecordAudit( person, "hearth.chat", "DENIED", "User not in Hearth Pilot role or Hearth disabled." );
-                    return Content( HttpStatusCode.Forbidden, new { ok = false, error = "Hearth is enabled for the Hearth Pilot security role and Rock Admins." } );
+                    RecordAudit( person, "hearth.chat", "DENIED", "Hearth feature flag off or user not in Hearth Pilot role." );
+                    return Content( HttpStatusCode.Forbidden, new { ok = false, error = "Hearth is currently disabled by feature flag or restricted to the Hearth Pilot security role." } );
                 }
 
                 var prompt = ( request?.Prompt ?? string.Empty ).Trim();
@@ -316,7 +355,7 @@ namespace Rock.Rest.Controllers
                 }
 
                 var model = ResolveModel();
-                var toolManifest = BuildToolManifest( person, rockContext );
+                var toolManifest = BuildToolManifest( person, rockContext, flags );
                 var allowedToolNames = new HashSet<string>( toolManifest.Where( t => t.Allowed ).Select( t => t.Name ), StringComparer.Ordinal );
                 var anthropicTools = BuildAnthropicToolSchemas( allowedToolNames );
 
@@ -482,7 +521,8 @@ namespace Rock.Rest.Controllers
                     copyText = capturedCopyText,
                     securityBanner = securityBanner,
                     usage = GetUsageSummary( person.Id ),
-                    tools = BuildToolManifest( person, rockContext ),
+                    flags = flags,
+                    tools = BuildToolManifest( person, rockContext, flags ),
                     audit = GetRecentAuditForPerson( person.Id, isAdmin )
                 } );
             }
@@ -512,6 +552,13 @@ namespace Rock.Rest.Controllers
                 if ( person == null )
                 {
                     return Unauthorized();
+                }
+
+                var flags = ResolveFeatureFlags();
+                if ( !flags.Enabled || !flags.WriteApprovals || !IsHearthEligible( person, rockContext, flags ) )
+                {
+                    RecordAudit( person, "hearth.approve", "DENIED", "Write approvals disabled by feature flag." );
+                    return Content( HttpStatusCode.Forbidden, new { ok = false, error = "Hearth approval-gated writes are currently disabled by feature flag." } );
                 }
 
                 var isAdmin = IsRockAdmin( person );
@@ -1718,26 +1765,47 @@ namespace Rock.Rest.Controllers
             return adminRole != null && adminRole.IsPersonInRole( person.Guid );
         }
 
-        private static bool IsHearthGloballyEnabled()
+        private static FeatureFlagsDto ResolveFeatureFlags()
         {
-            var raw = SystemSettings.GetValue( SETTING_ENABLED );
+            return new FeatureFlagsDto
+            {
+                Enabled = ReadBoolSetting( SETTING_ENABLED, defaultValue: false ),
+                CoBrowse = ReadBoolSetting( SETTING_FLAG_COBROWSE, defaultValue: true ),
+                WriteApprovals = ReadBoolSetting( SETTING_FLAG_WRITE_APPROVALS, defaultValue: false ),
+                AllowAdmins = ReadBoolSetting( SETTING_FLAG_ALLOW_ADMINS, defaultValue: false )
+            };
+        }
+
+        private static bool ReadBoolSetting( string key, bool defaultValue )
+        {
+            var raw = SystemSettings.GetValue( key );
             if ( string.IsNullOrWhiteSpace( raw ) )
+            {
+                return defaultValue;
+            }
+
+            var trimmed = raw.Trim();
+            if ( string.Equals( trimmed, "true", StringComparison.OrdinalIgnoreCase ) || string.Equals( trimmed, "1", StringComparison.Ordinal ) )
             {
                 return true;
             }
 
-            return !string.Equals( raw.Trim(), "false", StringComparison.OrdinalIgnoreCase ) &&
-                   !string.Equals( raw.Trim(), "0", StringComparison.Ordinal );
+            if ( string.Equals( trimmed, "false", StringComparison.OrdinalIgnoreCase ) || string.Equals( trimmed, "0", StringComparison.Ordinal ) )
+            {
+                return false;
+            }
+
+            return defaultValue;
         }
 
-        private static bool IsHearthPilotOrAdmin( Person person, RockContext rockContext )
+        private static bool IsHearthEligible( Person person, RockContext rockContext, FeatureFlagsDto flags )
         {
             if ( person == null )
             {
                 return false;
             }
 
-            if ( IsRockAdmin( person ) )
+            if ( flags != null && flags.AllowAdmins && IsRockAdmin( person ) )
             {
                 return true;
             }
@@ -1763,15 +1831,16 @@ namespace Rock.Rest.Controllers
             return r.Contains( "/giving" ) || r.Contains( "/finance" ) || r.Contains( "/checkin" ) || r.Contains( "/check-in" );
         }
 
-        private static List<ToolManifestDto> BuildToolManifest( Person person, RockContext rockContext )
+        private static List<ToolManifestDto> BuildToolManifest( Person person, RockContext rockContext, FeatureFlagsDto flags = null )
         {
+            var effectiveFlags = flags ?? ResolveFeatureFlags();
             var isAdmin = IsRockAdmin( person );
             var canEditSite = isAdmin || SiteCache.All().Any( s => s.IsAuthorized( Authorization.EDIT, person ) );
 
             return new List<ToolManifestDto>
             {
-                new ToolManifestDto { Name = "inspect_current_page_dom", Label = "Inspect Live Rock DOM", Kind = "read", Allowed = true },
-                new ToolManifestDto { Name = "ui_cobrowse_plan", Label = "Co-Browse & Fill Forms (Stop Before Submit)", Kind = "ui", Allowed = true },
+                new ToolManifestDto { Name = "inspect_current_page_dom", Label = "Inspect Live Rock DOM", Kind = "read", Allowed = effectiveFlags.CoBrowse },
+                new ToolManifestDto { Name = "ui_cobrowse_plan", Label = "Co-Browse & Fill Forms (Stop Before Submit)", Kind = "ui", Allowed = effectiveFlags.CoBrowse },
                 new ToolManifestDto { Name = "search_people", Label = "Search People", Kind = "read", Allowed = true },
                 new ToolManifestDto { Name = "get_person_brief", Label = "Person & Family Brief (Fenced)", Kind = "read", Allowed = true },
                 new ToolManifestDto { Name = "search_groups", Label = "Search Groups & DH Teams", Kind = "read", Allowed = true },
@@ -1779,9 +1848,9 @@ namespace Rock.Rest.Controllers
                 new ToolManifestDto { Name = "list_shortlinks", Label = "List Shortlinks", Kind = "read", Allowed = true },
                 new ToolManifestDto { Name = "list_connection_requests", Label = "List Connection Requests", Kind = "read", Allowed = true },
                 new ToolManifestDto { Name = "diagnose_workflows_and_exceptions", Label = "Diagnose Workflows & Exceptions", Kind = "read", Allowed = true },
-                new ToolManifestDto { Name = "propose_connection_status_update", Label = "Update Connection Request (Approval)", Kind = "write", Allowed = true },
-                new ToolManifestDto { Name = "propose_shortlink_upsert", Label = "Create / Edit Shortlink (Approval)", Kind = "write", Allowed = canEditSite },
-                new ToolManifestDto { Name = "propose_html_content_edit", Label = "Edit HtmlContent Block (Approval)", Kind = "write", Allowed = canEditSite }
+                new ToolManifestDto { Name = "propose_connection_status_update", Label = "Update Connection Request (Approval)", Kind = "write", Allowed = effectiveFlags.WriteApprovals },
+                new ToolManifestDto { Name = "propose_shortlink_upsert", Label = "Create / Edit Shortlink (Approval)", Kind = "write", Allowed = effectiveFlags.WriteApprovals && canEditSite },
+                new ToolManifestDto { Name = "propose_html_content_edit", Label = "Edit HtmlContent Block (Approval)", Kind = "write", Allowed = effectiveFlags.WriteApprovals && canEditSite }
             };
         }
 
@@ -1904,8 +1973,38 @@ namespace Rock.Rest.Controllers
             /// <summary>Anthropic API key (starts with sk-ant-).</summary>
             public string ApiKey { get; set; }
 
-            /// <summary>Claude model ID (e.g. claude-sonnet-4-5-20250929).</summary>
+            /// <summary>Claude model ID (e.g. claude-sonnet-5-5).</summary>
             public string Model { get; set; }
+
+            /// <summary>Master Hearth feature flag (Passion.Hearth.Enabled; defaults to false).</summary>
+            public bool? Enabled { get; set; }
+
+            /// <summary>Enable live DOM inspection and co-browsing form fill (Passion.Hearth.Flag.CoBrowse).</summary>
+            public bool? CoBrowse { get; set; }
+
+            /// <summary>Enable approval-gated server writes (Passion.Hearth.Flag.WriteApprovals; defaults to false).</summary>
+            public bool? WriteApprovals { get; set; }
+
+            /// <summary>Allow Rock Admins without explicit Hearth Pilot role membership (Passion.Hearth.Flag.AllowAdmins).</summary>
+            public bool? AllowAdmins { get; set; }
+
+            /// <summary>Daily per-user spend cap in USD (Passion.Hearth.DailyUserCapUsd).</summary>
+            public decimal? DailyCapUsd { get; set; }
+        }
+
+        private class FeatureFlagsDto
+        {
+            [JsonProperty( "enabled" )]
+            public bool Enabled { get; set; }
+
+            [JsonProperty( "coBrowse" )]
+            public bool CoBrowse { get; set; }
+
+            [JsonProperty( "writeApprovals" )]
+            public bool WriteApprovals { get; set; }
+
+            [JsonProperty( "allowAdmins" )]
+            public bool AllowAdmins { get; set; }
         }
 
         /// <summary>Request body for <c>POST api/Hearth/Chat</c>.</summary>

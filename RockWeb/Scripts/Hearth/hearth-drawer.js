@@ -83,6 +83,7 @@
     ctx: getLiveContext(),
     configured: true,
     model: "",
+    flags: null,
     staff: null,
     usage: null,
     tools: [],
@@ -1089,6 +1090,7 @@
       state.statusError = null;
       state.configured = !!data.configured;
       state.model = data.model || "";
+      state.flags = data.flags || null;
       state.staff = data.staff || null;
       state.usage = data.usage || null;
       state.tools = data.tools || [];
@@ -1129,8 +1131,32 @@
         `
         : "";
 
+      const adminFlagsHtml =
+        state.staff?.isAdmin && state.flags
+          ? `
+          <div class="insp-section">
+            <div class="insp-title">Feature Flags (Per-Environment SystemSettings)</div>
+            ${[
+              { key: "enabled", label: "Master Enabled (Kill Switch)", val: !!state.flags.enabled },
+              { key: "coBrowse", label: "Live DOM Co-Browsing & Form Fill", val: !!state.flags.coBrowse },
+              { key: "writeApprovals", label: "Approval-Gated Server Writes", val: !!state.flags.writeApprovals },
+              { key: "allowAdmins", label: "Auto-Enable Rock Admins", val: !!state.flags.allowAdmins },
+            ]
+              .map(
+                (fl) => `
+                <div class="tool-row">
+                  <span>${esc(fl.label)}</span>
+                  <button class="btn ${fl.val ? "primary" : ""}" data-flag-key="${fl.key}" data-flag-next="${fl.val ? "0" : "1"}">${fl.val ? "ON" : "OFF"}</button>
+                </div>`
+              )
+              .join("")}
+          </div>
+        `
+          : "";
+
       const adminConfigHtml = state.staff?.isAdmin
         ? `
+          ${adminFlagsHtml}
           <div class="insp-section">
             <div class="insp-title">Admin Setup · Passion Claude API Key</div>
             <div style="font-size:11.5px;color:var(--ink-2);margin-bottom:8px">
@@ -1180,6 +1206,27 @@
             : `<div class="audit-row">No Hearth actions logged yet in this IIS AppDomain.</div>`}
         </div>
       `;
+
+      bodyEl.querySelectorAll("[data-flag-key]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const key = btn.dataset.flagKey;
+          const nextVal = btn.dataset.flagNext === "1";
+          btn.disabled = true;
+          try {
+            const res = await fetch(`${API_BASE}/Configure`, {
+              method: "POST",
+              credentials: "include",
+              headers: hearthHeaders(),
+              body: JSON.stringify({ [key]: nextVal }),
+            });
+            const data = await res.json();
+            if (res.ok && data.flags) {
+              state.flags = data.flags;
+            }
+          } catch {}
+          await fetchStatus();
+        });
+      });
 
       const saveBtn = shadow.getElementById("btn-save-cfg");
       if (saveBtn) {
