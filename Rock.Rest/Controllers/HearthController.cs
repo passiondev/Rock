@@ -441,6 +441,22 @@ namespace Rock.Rest.Controllers
                 } );
             }
 
+            // Deterministic zero-LLM server fast path for "open <name>'s profile" (single authorized match -> instant navigate, 0 LLM rounds!)
+            if ( flags.CoBrowse && TryDeterministicPersonNavigation( prompt, personId, personFullName, safeRoute, out var fastNavReply, out var fastDomPlan ) )
+            {
+                return Ok( new
+                {
+                    reply = fastNavReply,
+                    tier = "Instant",
+                    thinking = "off",
+                    domPlan = fastDomPlan,
+                    usage = GetUsageSummary( personId ),
+                    flags = flags,
+                    tools = toolManifest,
+                    audit = GetRecentAuditForPerson( personId, isAdmin )
+                } );
+            }
+
             var apiKey = ResolveAnthropicApiKey();
             if ( string.IsNullOrWhiteSpace( apiKey ) )
             {
@@ -622,6 +638,15 @@ namespace Rock.Rest.Controllers
                         ["role"] = "user",
                         ["content"] = toolResults
                     } );
+
+                    // Short-circuit terminal browser navigation plans immediately (avoids a wasted extra LLM round-trip before location.assign fires)
+                    if ( HasTerminalNavigationStep( capturedDomPlan ) )
+                    {
+                        finalReply = textParts.Any()
+                            ? string.Join( "\n\n", textParts )
+                            : DescribeDomPlanReply( capturedDomPlan );
+                        break;
+                    }
                 }
             }
             finally
@@ -2512,6 +2537,139 @@ namespace Rock.Rest.Controllers
 
             var pilotRole = RoleCache.Get( roleId.Value );
             return pilotRole != null && pilotRole.IsPersonInRole( person.Guid );
+        }
+
+        private static readonly Regex _openPersonProfileRegex = new Regex(
+            @"^(?:open|go\s+to|navigate\s+to|pull\s+up|view)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:'s|’s)?\s+(?:person\s+)?profile\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled,
+            _regexTimeout );
+
+        private static bool TryDeterministicPersonNavigation(
+            string prompt,
+            int personId,
+            string personFullName,
+            string safeRoute,
+            out string reply,
+            out JObject domPlan )
+        {
+            reply = null;
+            domPlan = null;
+            if ( string.IsNullOrWhiteSpace( prompt ) )
+            {
+                return false;
+            }
+
+            Match m;
+            try
+            {
+                m = _openPersonProfileRegex.Match( prompt.Trim() );
+            }
+            catch ( RegexMatchTimeoutException )
+            {
+                return false;
+            }
+
+            if ( !m.Success )
+            {
+                return false;
+            }
+
+            var nameQuery = m.Groups[1].Value.Trim();
+            if ( nameQuery.Length < 2 || string.Equals( nameQuery, "my", StringComparison.OrdinalIgnoreCase ) ||
+                 string.Equals( nameQuery, "the", StringComparison.OrdinalIgnoreCase ) ||
+                 string.Equals( nameQuery, "their", StringComparison.OrdinalIgnoreCase ) ||
+                 string.Equals( nameQuery, "his", StringComparison.OrdinalIgnoreCase ) ||
+                 string.Equals( nameQuery, "her", StringComparison.OrdinalIgnoreCase ) )
+            {
+                return false;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var caller = new PersonService( rockContext ).Get( personId );
+                if ( caller == null )
+                {
+                    return false;
+                }
+
+                var matches = new PersonService( rockContext ).GetByFullName( nameQuery, true )
+                    .Take( 6 )
+                    .ToList()
+                    .Where( p => p.IsAuthorized( Authorization.VIEW, caller ) )
+                    .Take( 3 )
+                    .ToList();
+
+                if ( matches.Count != 1 )
+                {
+                    // Multiple or zero matches: fall through to LLM so it can disambiguate cleanly
+                    return false;
+                }
+
+                var target = matches[0];
+                var dest = "/Person/" + target.Id;
+                domPlan = new JObject
+                {
+                    ["steps"] = new JArray
+                    {
+                        new JObject
+                        {
+                            ["type"] = "navigate",
+                            ["route"] = dest
+                        }
+                    }
+                };
+                reply = "Opening **" + target.FullName + "** (`" + dest + "`).";
+                RecordAuditById( personId, personFullName, "deterministic_person_nav", "ALLOWED", "Instant zero-LLM navigation from " + safeRoute + " to " + dest + "." );
+                return true;
+            }
+        }
+
+        private static bool HasTerminalNavigationStep( JObject domPlan )
+        {
+            var steps = domPlan?["steps"] as JArray;
+            if ( steps == null || steps.Count == 0 )
+            {
+                return false;
+            }
+
+            foreach ( var s in steps )
+            {
+                var t = s?["type"]?.ToString();
+                if ( string.Equals( t, "navigate", StringComparison.OrdinalIgnoreCase ) ||
+                     string.Equals( t, "back", StringComparison.OrdinalIgnoreCase ) )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string DescribeDomPlanReply( JObject domPlan )
+        {
+            var steps = domPlan?["steps"] as JArray;
+            if ( steps != null )
+            {
+                foreach ( var s in steps )
+                {
+                    var t = s?["type"]?.ToString();
+                    if ( string.Equals( t, "navigate", StringComparison.OrdinalIgnoreCase ) )
+                    {
+                        var route = s?["route"]?.ToString();
+                        if ( !string.IsNullOrWhiteSpace( route ) )
+                        {
+                            return "Opening `" + route + "`.";
+                        }
+                    }
+
+                    if ( string.Equals( t, "back", StringComparison.OrdinalIgnoreCase ) )
+                    {
+                        return "Returning to your previous Rock page.";
+                    }
+                }
+            }
+
+            return "I prepared the live page actions and stopped right before Save/Submit so you can review.";
         }
 
         private static string SanitizeRouteForContext( string rawRoute )

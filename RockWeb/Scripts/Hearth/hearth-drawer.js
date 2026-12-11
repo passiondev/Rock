@@ -1590,8 +1590,20 @@
     render();
 
     try {
-      // Zero-LLM deterministic fast path for page inventory, URL/context lookup, direct navigation, and window controls
-      const localRes = window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean);
+      // Zero-LLM fast path: if user says "open profile" right after a single /Person/<id> result, navigate immediately
+      let localRes = window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean);
+      if (!localRes && /^(?:open|go\s+to|view)\s+(?:the\s+|their\s+|his\s+|her\s+)?profile\.?$/i.test(clean)) {
+        const lastHearth = [...state.messages].slice(0, -1).reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+        const matches = [...new Set((lastHearth?.text || "").match(/\/Person\/\d+/gi) || [])];
+        if (matches.length === 1) {
+          localRes = {
+            handled: true,
+            local: true,
+            reply: `Opening \`${matches[0]}\`.`,
+            domPlan: { steps: [{ type: "navigate", route: matches[0] }] },
+          };
+        }
+      }
       if (localRes && localRes.handled) {
         const localMsg = {
           role: "hearth",

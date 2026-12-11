@@ -546,21 +546,29 @@
     return r.width > 0 && r.height > 0;
   }
 
+  function isContentEditableControl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const ce = el.getAttribute("contenteditable");
+    return el.isContentEditable === true || ce === "" || ce === "true" || ce === "plaintext-only";
+  }
+
   function elementLabel(el) {
     if (!el) return "";
     if (el.getAttribute("aria-label")) return el.getAttribute("aria-label").trim();
     if (el.getAttribute("title")) return el.getAttribute("title").trim();
+    const attrPlaceholder = (el.getAttribute("placeholder") || "").trim();
+    if (isContentEditableControl(el) && attrPlaceholder) return attrPlaceholder.slice(0, 72);
     if (el.id) {
       const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (lbl) return lbl.textContent.replace(/\s+/g, " ").trim();
     }
     const fg = el.closest(".form-group, .rock-form-group");
-    if (fg && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) {
+    if (fg && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || isContentEditableControl(el))) {
       const lbl = fg.querySelector("label");
       if (lbl) return lbl.textContent.replace(/\s+/g, " ").trim();
     }
     const isValBtn = el.tagName === "INPUT" && (el.type === "submit" || el.type === "button");
-    return (isValBtn && el.value ? el.value : el.textContent || el.placeholder || el.name || el.id || el.tagName)
+    return (isValBtn && el.value ? el.value : el.textContent || el.placeholder || attrPlaceholder || el.name || el.id || el.tagName)
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 72);
@@ -597,7 +605,7 @@
     if (!el) return false;
     const type = (el.getAttribute("type") || "").toLowerCase();
     if (type === "password") return true;
-    const meta = `${label || ""} ${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`;
+    const meta = `${label || ""} ${el.id || ""} ${el.name || ""} ${el.placeholder || el.getAttribute("placeholder") || ""}`;
     return SENSITIVE_FIELD_RE.test(meta);
   }
 
@@ -767,10 +775,15 @@
       });
     }
 
-    const inputNodes = document.querySelectorAll("input:not([type='hidden']):not([type='submit']):not([type='button']), textarea, select");
+    const inputNodes = document.querySelectorAll(
+      "input:not([type='hidden']):not([type='submit']):not([type='button']), textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox']"
+    );
+    const seenInputs = new Set();
     for (const el of inputNodes) {
       if (inputs.length >= 30) break;
-      if (!isVisible(el)) continue;
+      if (seenInputs.has(el) || !isVisible(el)) continue;
+      seenInputs.add(el);
+      const isCE = isContentEditableControl(el);
       const label = elementLabel(el);
       if (isSensitiveField(el, label)) continue;
       const ref = `fld-${refCounter++}`;
@@ -778,11 +791,15 @@
       const entry = {
         ref,
         id: el.id || null,
-        tag: el.tagName.toLowerCase(),
-        type: (el.type || "").toLowerCase(),
+        tag: isCE ? "contenteditable" : el.tagName.toLowerCase(),
+        type: isCE ? "richtext" : (el.type || "").toLowerCase(),
         label,
-        value: el.type === "checkbox" || el.type === "radio" ? String(!!el.checked) : (el.value || "").slice(0, 120),
-        placeholder: el.placeholder || "",
+        value: isCE
+          ? (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120)
+          : el.type === "checkbox" || el.type === "radio"
+          ? String(!!el.checked)
+          : (el.value || "").slice(0, 120),
+        placeholder: el.placeholder || el.getAttribute("placeholder") || "",
         required: !!(el.required || el.getAttribute("aria-required") === "true"),
       };
       if (el.tagName === "SELECT") {
@@ -846,12 +863,38 @@
     if (byRef && isVisible(byRef)) return byRef;
 
     const lower = query.toLowerCase();
-    const candidates = [...document.querySelectorAll("button, a.btn, a[href], input, textarea, select, [role='button'], [role='tab']")].filter(isVisible);
+    const candidates = [
+      ...document.querySelectorAll(
+        "button, a.btn, a[href], input, textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox'], [role='button'], [role='tab']"
+      ),
+    ].filter(isVisible);
     return (
       candidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
       candidates.find((el) => elementLabel(el).toLowerCase().includes(lower)) ||
       null
     );
+  }
+
+  function setContentEditableValue(el, value, { emitChange = false } = {}) {
+    el.textContent = value;
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      const sel = window.getSelection();
+      if (sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } catch {}
+    try {
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+    } catch {
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (emitChange) {
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
   }
 
   function setNativeValue(el, value, { emitChange = false } = {}) {
@@ -908,7 +951,8 @@
     const el = findElement(target);
     if (!el) return { ok: false, error: `Input "${target}" not found on this page.` };
     const tag = el.tagName;
-    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+    const isCE = isContentEditableControl(el);
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !isCE) {
       return { ok: false, error: `Target "${target}" is not a fillable form control.` };
     }
     if (el.disabled || el.readOnly) {
@@ -931,10 +975,27 @@
       await animateClickAt(cx, cy);
     }
 
+    if (isCE) {
+      el.click();
+      await sleep(guided ? 120 : 40);
+    }
     el.focus();
     el.classList.add("hearth-field-filled");
 
     const str = String(value ?? "");
+    if (isCE) {
+      if (!guided) {
+        setContentEditableValue(el, str, { emitChange: true });
+      } else {
+        const step = str.length > 90 ? Math.max(4, Math.ceil(str.length / 22)) : Math.max(1, Math.ceil(str.length / 18));
+        for (let i = step; i < str.length; i += step) {
+          setContentEditableValue(el, str.slice(0, i), { emitChange: false });
+          await sleep(22);
+        }
+        setContentEditableValue(el, str, { emitChange: true });
+      }
+      return { ok: true, label };
+    }
     if (tag === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
       const wantChecked = /^(true|1|yes|on|checked)$/i.test(str.trim());
       if (el.checked !== wantChecked) {
