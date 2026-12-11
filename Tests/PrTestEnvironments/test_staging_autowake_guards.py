@@ -35,6 +35,14 @@ class StagingAutoWakeGuardTests(unittest.TestCase):
         self.assertIn("--activation-policy=ALWAYS", script)
         self.assertIn("compute', 'instances', 'start'", script)
 
+    def test_wake_script_guards_cloud_sql_patch_against_concurrent_operations(self):
+        script = (REPO_ROOT / ".github/actions/wake-staging-environment/Wake-StagingEnvironment.ps1").read_text()
+        self.assertIn("Wait-CloudSqlOperationsClear", script)
+        self.assertIn("Invoke-CloudSqlPatchWithRetry", script)
+        self.assertIn("Test-CloudSqlOperationConflictError", script)
+        self.assertIn("--filter=status!=DONE", script)
+        self.assertIn("HTTPError", script)
+
     def test_certificate_renewal_cron_runs_during_mf_business_hours(self):
         wf = yaml.safe_load((harness.WORKFLOWS_DIR / "pr-test-renew-certificates.yml").read_text())
         on_block = wf.get("on") or wf.get(True) or {}
