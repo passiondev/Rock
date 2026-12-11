@@ -2151,8 +2151,8 @@ namespace Rock.Rest.Controllers
                 return false;
             }
 
-            var expectedUri = Request.RequestUri;
-            if ( expectedUri != null )
+            var expectedHost = ResolveExternalHost( Request );
+            if ( !string.IsNullOrWhiteSpace( expectedHost ) )
             {
                 string originOrReferer = null;
                 if ( Request.Headers.TryGetValues( "Origin", out var origins ) )
@@ -2177,16 +2177,55 @@ namespace Rock.Rest.Controllers
                     return false;
                 }
 
-                if ( !string.Equals( sourceUri.Host, expectedUri.Host, StringComparison.OrdinalIgnoreCase ) ||
-                     !string.Equals( sourceUri.Scheme, expectedUri.Scheme, StringComparison.OrdinalIgnoreCase ) ||
-                     sourceUri.Port != expectedUri.Port )
+                if ( !string.Equals( sourceUri.Host, expectedHost, StringComparison.OrdinalIgnoreCase ) )
                 {
                     error = "Cross-origin Hearth request blocked.";
+                    return false;
+                }
+
+                var isLocalhost = string.Equals( expectedHost, "localhost", StringComparison.OrdinalIgnoreCase ) ||
+                                  string.Equals( expectedHost, "127.0.0.1", StringComparison.Ordinal );
+                if ( !isLocalhost && !string.Equals( sourceUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase ) )
+                {
+                    error = "Insecure non-HTTPS Hearth request blocked.";
                     return false;
                 }
             }
 
             return true;
+        }
+
+        private static string ResolveExternalHost( HttpRequestMessage request )
+        {
+            if ( request == null )
+            {
+                return null;
+            }
+
+            if ( request.Headers.TryGetValues( "X-Forwarded-Host", out var fwdHosts ) )
+            {
+                var first = ( fwdHosts.FirstOrDefault() ?? string.Empty ).Split( ',' )[0].Trim();
+                if ( !string.IsNullOrWhiteSpace( first ) )
+                {
+                    return StripHostPort( first );
+                }
+            }
+
+            if ( !string.IsNullOrWhiteSpace( request.Headers.Host ) )
+            {
+                return StripHostPort( request.Headers.Host );
+            }
+
+            return request.RequestUri?.Host;
+        }
+
+        private static string StripHostPort( string hostHeader )
+        {
+            var trimmed = ( hostHeader ?? string.Empty ).Trim();
+            var colonIdx = trimmed.LastIndexOf( ':' );
+            return colonIdx > 0 && !trimmed.EndsWith( "]", StringComparison.Ordinal )
+                ? trimmed.Substring( 0, colonIdx )
+                : trimmed;
         }
 
         private static decimal ResolveDailyCapUsd()
