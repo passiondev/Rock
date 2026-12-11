@@ -2057,13 +2057,6 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
 
             attributeValue.UpdateValueAsProperties( rockContext );
 
-            var valueAsBooleanParameter = new SqlParameter( "@ValueAsBoolean", ( object ) attributeValue.ValueAsBoolean ?? DBNull.Value );
-            var valueAsDateTimeParameter = new SqlParameter( "@ValueAsDateTime", ( object ) attributeValue.ValueAsDateTime ?? DBNull.Value );
-            var valueAsNumericParameter = new SqlParameter( "@ValueAsNumeric", ( object ) attributeValue.ValueAsNumeric ?? DBNull.Value );
-            var valueAsPersonIdParameter = new SqlParameter( "@ValueAsPersonId", ( object ) attributeValue.ValueAsPersonId ?? DBNull.Value );
-            var attributeIdParameter = new SqlParameter( "@AttributeId", attributeId );
-            var valueParameter = new SqlParameter( "@Value", ( object ) value ?? DBNull.Value );
-
             return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE [AttributeValue]
 SET [ValueAsBoolean] = @ValueAsBoolean,
@@ -2073,12 +2066,19 @@ SET [ValueAsBoolean] = @ValueAsBoolean,
 WHERE [AttributeId] = @AttributeId
   AND [ValueChecksum] = CHECKSUM(@Value)
   AND [Value] = @Value",
-                valueAsBooleanParameter,
-                valueAsDateTimeParameter,
-                valueAsNumericParameter,
-                valueAsPersonIdParameter,
-                attributeIdParameter,
-                valueParameter );
+                () => new object[]
+                {
+                    new SqlParameter( "@ValueAsBoolean", ( object ) attributeValue.ValueAsBoolean ?? DBNull.Value ),
+                    new SqlParameter( "@ValueAsDateTime", ( object ) attributeValue.ValueAsDateTime ?? DBNull.Value ),
+                    new SqlParameter( "@ValueAsNumeric", ( object ) attributeValue.ValueAsNumeric ?? DBNull.Value ),
+                    new SqlParameter( "@ValueAsPersonId", ( object ) attributeValue.ValueAsPersonId ?? DBNull.Value ),
+                    new SqlParameter( "@AttributeId", attributeId ),
+                    // Declare @Value as NVARCHAR(MAX) explicitly so SQL Server reuses one plan instead of one per string length.
+                    new SqlParameter( "@Value", SqlDbType.NVarChar, -1 )
+                    {
+                        Value = ( object ) value ?? DBNull.Value
+                    }
+                } );
         }
 
         /// <summary>
@@ -2106,12 +2106,7 @@ WHERE [AttributeId] = @AttributeId
 
             attributeValue.UpdateValueAsProperties( rockContext );
 
-            var valueAsBooleanParameter = new SqlParameter( "@ValueAsBoolean", ( object ) attributeValue.ValueAsBoolean ?? DBNull.Value );
-            var valueAsDateTimeParameter = new SqlParameter( "@ValueAsDateTime", ( object ) attributeValue.ValueAsDateTime ?? DBNull.Value );
-            var valueAsNumericParameter = new SqlParameter( "@ValueAsNumeric", ( object ) attributeValue.ValueAsNumeric ?? DBNull.Value );
-            var valueAsPersonIdParameter = new SqlParameter( "@ValueAsPersonId", ( object ) attributeValue.ValueAsPersonId ?? DBNull.Value );
-
-            // Initialize the ValueId SQL parameter.
+            // Initialize the ValueId SQL parameter table.
             var attributeIdsTable = new DataTable();
             attributeIdsTable.Columns.Add( "Id", typeof( int ) );
 
@@ -2119,12 +2114,6 @@ WHERE [AttributeId] = @AttributeId
             {
                 attributeIdsTable.Rows.Add( valueId );
             }
-
-            var valueIdParameter = new SqlParameter( "@ValueId", SqlDbType.Structured )
-            {
-                TypeName = "dbo.IdList",
-                Value = attributeIdsTable
-            };
 
             return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE AV
@@ -2134,18 +2123,29 @@ SET [AV].[ValueAsBoolean] = @ValueAsBoolean,
     [AV].[ValueAsPersonId] = @ValueAsPersonId
 FROM [AttributeValue] AS [AV]
 INNER JOIN @ValueId AS [valueId] ON  [valueId].[Id] = [AV].[Id]",
-                valueAsBooleanParameter,
-                valueAsDateTimeParameter,
-                valueAsNumericParameter,
-                valueAsPersonIdParameter,
-                valueIdParameter );
+                () => new object[]
+                {
+                    new SqlParameter( "@ValueAsBoolean", ( object ) attributeValue.ValueAsBoolean ?? DBNull.Value ),
+                    new SqlParameter( "@ValueAsDateTime", ( object ) attributeValue.ValueAsDateTime ?? DBNull.Value ),
+                    new SqlParameter( "@ValueAsNumeric", ( object ) attributeValue.ValueAsNumeric ?? DBNull.Value ),
+                    new SqlParameter( "@ValueAsPersonId", ( object ) attributeValue.ValueAsPersonId ?? DBNull.Value ),
+                    new SqlParameter( "@ValueId", SqlDbType.Structured )
+                    {
+                        TypeName = "dbo.IdList",
+                        Value = attributeIdsTable
+                    }
+                } );
         }
 
         /// <summary>
         /// Executes a SQL command and retries a bounded number of times when
-        /// SQL Server picks the command as a deadlock victim (error 1205).
+        /// SQL Server picks the command as a deadlock victim (error 1205),
+        /// including when Entity Framework wraps the <see cref="SqlException"/>
+        /// in an <see cref="System.Data.Entity.Core.EntityException"/>.
+        /// Fresh <see cref="SqlParameter"/> instances are created per attempt
+        /// because <see cref="SqlCommand"/> binds each instance to one collection.
         /// </summary>
-        private static int ExecuteSqlWithDeadlockRetry( RockContext rockContext, string sql, params object[] parameters )
+        private static int ExecuteSqlWithDeadlockRetry( RockContext rockContext, string sql, Func<object[]> createParameters )
         {
             const int maxAttempts = 3;
 
@@ -2153,13 +2153,30 @@ INNER JOIN @ValueId AS [valueId] ON  [valueId].[Id] = [AV].[Id]",
             {
                 try
                 {
-                    return rockContext.Database.ExecuteSqlCommand( sql, parameters );
+                    return rockContext.Database.ExecuteSqlCommand( sql, createParameters() );
                 }
-                catch ( SqlException ex ) when ( ex.Number == 1205 && attempt < maxAttempts )
+                catch ( Exception ex ) when ( IsSqlDeadlockException( ex ) && attempt < maxAttempts )
                 {
                     System.Threading.Thread.Sleep( 200 * attempt );
                 }
             }
+        }
+
+        /// <summary>
+        /// Returns <c>true</c> if <paramref name="ex"/> or any inner exception
+        /// is a SQL Server deadlock victim error (number 1205).
+        /// </summary>
+        private static bool IsSqlDeadlockException( Exception ex )
+        {
+            for ( var current = ex; current != null; current = current.InnerException )
+            {
+                if ( current is SqlException sqlEx && sqlEx.Number == 1205 )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         #endregion
@@ -2352,13 +2369,6 @@ INNER JOIN @ValueId AS [valueId] ON  [valueId].[Id] = [AV].[Id]",
         /// <returns>The number of attribute value rows that were updated.</returns>
         internal static int BulkUpdateAttributeValuePersistedValues( int attributeId, string value, Rock.Field.PersistedValues persistedValues, RockContext rockContext )
         {
-            var textValueParameter = new SqlParameter( "@TextValue", ( object ) persistedValues.TextValue ?? DBNull.Value );
-            var htmlValueParameter = new SqlParameter( "@HtmlValue", ( object ) persistedValues.HtmlValue ?? DBNull.Value );
-            var condensedTextValueParameter = new SqlParameter( "@CondensedTextValue", ( object ) persistedValues.CondensedTextValue ?? DBNull.Value );
-            var condensedHtmlValueParameter = new SqlParameter( "@CondensedHtmlValue", ( object ) persistedValues.CondensedHtmlValue ?? DBNull.Value );
-            var attributeIdParameter = new SqlParameter( "@AttributeId", attributeId );
-            var valueParameter = new SqlParameter( "@Value", ( object ) value ?? DBNull.Value );
-
             return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE [AttributeValue]
 SET [PersistedTextValue] = @TextValue,
@@ -2370,12 +2380,19 @@ WHERE [AttributeId] = @AttributeId
   AND [ValueChecksum] = CHECKSUM(@Value)
   AND [Value] = @Value
   AND [IsPersistedValueDirty] = 1",
-                textValueParameter,
-                htmlValueParameter,
-                condensedTextValueParameter,
-                condensedHtmlValueParameter,
-                attributeIdParameter,
-                valueParameter );
+                () => new object[]
+                {
+                    new SqlParameter( "@TextValue", ( object ) persistedValues.TextValue ?? DBNull.Value ),
+                    new SqlParameter( "@HtmlValue", ( object ) persistedValues.HtmlValue ?? DBNull.Value ),
+                    new SqlParameter( "@CondensedTextValue", ( object ) persistedValues.CondensedTextValue ?? DBNull.Value ),
+                    new SqlParameter( "@CondensedHtmlValue", ( object ) persistedValues.CondensedHtmlValue ?? DBNull.Value ),
+                    new SqlParameter( "@AttributeId", attributeId ),
+                    // Declare @Value as NVARCHAR(MAX) explicitly so SQL Server reuses one plan instead of one per string length.
+                    new SqlParameter( "@Value", SqlDbType.NVarChar, -1 )
+                    {
+                        Value = ( object ) value ?? DBNull.Value
+                    }
+                } );
         }
 
         /// <summary>
@@ -2395,14 +2412,7 @@ WHERE [AttributeId] = @AttributeId
         /// <returns>The number of attribute value rows that were updated.</returns>
         internal static int BulkUpdateAttributeValuePersistedValues( int attributeId, IEnumerable<int> valueIds, Rock.Field.PersistedValues persistedValues, bool onlyDirty, RockContext rockContext )
         {
-            var textValueParameter = new SqlParameter( "@TextValue", ( object ) persistedValues.TextValue ?? DBNull.Value );
-            var htmlValueParameter = new SqlParameter( "@HtmlValue", ( object ) persistedValues.HtmlValue ?? DBNull.Value );
-            var condensedTextValueParameter = new SqlParameter( "@CondensedTextValue", ( object ) persistedValues.CondensedTextValue ?? DBNull.Value );
-            var condensedHtmlValueParameter = new SqlParameter( "@CondensedHtmlValue", ( object ) persistedValues.CondensedHtmlValue ?? DBNull.Value );
-            var attributeIdParameter = new SqlParameter( "@AttributeId", attributeId );
-            var onlyDirtyParameter = new SqlParameter( "@OnlyDirty", onlyDirty );
-
-            // Initialize the ValueId SQL parameter.
+            // Initialize the ValueId SQL parameter table.
             var attributeIdsTable = new DataTable();
             attributeIdsTable.Columns.Add( "Id", typeof( int ) );
 
@@ -2410,12 +2420,6 @@ WHERE [AttributeId] = @AttributeId
             {
                 attributeIdsTable.Rows.Add( valueId );
             }
-
-            var valueIdParameter = new SqlParameter( "@ValueId", SqlDbType.Structured )
-            {
-                TypeName = "dbo.IdList",
-                Value = attributeIdsTable
-            };
 
             return ExecuteSqlWithDeadlockRetry( rockContext, @"
 UPDATE AV
@@ -2428,13 +2432,20 @@ FROM [AttributeValue] AS [AV]
 INNER JOIN @ValueId AS [valueId] ON  [valueId].[Id] = [AV].[Id]
 WHERE [AV].[AttributeId] = @AttributeId
   AND (@OnlyDirty = 0 OR [AV].[IsPersistedValueDirty] = 1)",
-                textValueParameter,
-                htmlValueParameter,
-                condensedTextValueParameter,
-                condensedHtmlValueParameter,
-                attributeIdParameter,
-                onlyDirtyParameter,
-                valueIdParameter );
+                () => new object[]
+                {
+                    new SqlParameter( "@TextValue", ( object ) persistedValues.TextValue ?? DBNull.Value ),
+                    new SqlParameter( "@HtmlValue", ( object ) persistedValues.HtmlValue ?? DBNull.Value ),
+                    new SqlParameter( "@CondensedTextValue", ( object ) persistedValues.CondensedTextValue ?? DBNull.Value ),
+                    new SqlParameter( "@CondensedHtmlValue", ( object ) persistedValues.CondensedHtmlValue ?? DBNull.Value ),
+                    new SqlParameter( "@AttributeId", attributeId ),
+                    new SqlParameter( "@OnlyDirty", onlyDirty ),
+                    new SqlParameter( "@ValueId", SqlDbType.Structured )
+                    {
+                        TypeName = "dbo.IdList",
+                        Value = attributeIdsTable
+                    }
+                } );
         }
 
         /// <summary>
