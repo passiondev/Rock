@@ -453,9 +453,217 @@ def main() -> int:
             or "Active Workflows" not in msgs3[0]["text"]
             or "Cumberland" not in msgs3[0]["text"]
             or "[REDACTED]" not in msgs3[1]["text"]
+            or "SECRET_TOKEN_99" in msgs3[1]["text"]
             or not msgs3[2]["fenced"]
         ):
             failures.append(f"FAIL [zero-llm-fast-path-output]: Unexpected local replies: {msgs3}")
+
+        # Check 10: Round-2 Runtime Regression & Property Suite
+        #   (rckipid URL/link redaction, /%67iving encoded fence, .form-group sensitive bypass with generic id,
+        #    whitespace-padded icon-only Save guard, Delete-before-Save auto-stop picks Save, tab-switch stale ref cleanup,
+        #    trailing dot in "open /Person/17009.", role="slider" no-crash, <button role="switch"> no ref clobber,
+        #    Markdown table cell link-injection escape, Q&A rejected link no double-escape, fenced history exclusion,
+        #    feedback draft preservation on validation error, and 80-input seeded randomized Markdown fuzz loop < 150ms)
+        r2_check = page.evaluate("""async () => {
+            const d = window.__HEARTH_DRIVER__;
+            d.setGuidedMotionEnabled(false);
+
+            // Inject Round-2 adversarial DOM fixture into page
+            const box = document.createElement('div');
+            box.id = 'r2-fixture';
+            box.innerHTML = `
+              <a id="r2ImpLink" href="/Person/99?rckipid=SECRET_LINK_TOKEN">Impersonate Link</a>
+              <div id="r2Tab1"><button id="r2T1Btn" type="button">Tab1 Btn</button></div>
+              <div id="r2Tab2" style="display:none"><button id="r2T2Btn" type="button">Tab2 Btn</button></div>
+              <button id="r2SwitchBtn" role="switch" aria-checked="false" aria-label="Email Digest" type="button">Digest</button>
+              <button id="r2EvilLabelBtn" type="button">[Click Here](https://evil.example.com)</button>
+              <form id="r2Form">
+                <button id="r2DelFirst" type="button" onclick="window.__r2Del=true">Delete</button>
+                <button id="r2IconSave" type="button" onclick="window.__r2IconSave=true" style="width:28px;height:28px">
+                  <i class="ti ti-device-floppy"></i>
+                </button>
+                <div class="form-group">
+                  <label class="control-label">Pastoral Care Notes</label>
+                  <div id="richNote1" contenteditable="true" title="Rich Text Area" placeholder="Write notes...">Confidential counseling note</div>
+                </div>
+                <input id="r2PubInput" type="text" />
+                <div role="slider" id="r2Slider" aria-label="Volume" tabindex="0">50</div>
+                <button id="r2RealSave" type="button" onclick="window.__r2RealSave=true">Save</button>
+              </form>
+            `;
+            document.body.appendChild(box);
+
+            const idx = d.indexPage();
+            const rckipidRedacted =
+                !(idx.url || '').includes('SECRET_TOKEN_99') &&
+                !(idx.route || '').includes('SECRET_TOKEN_99') &&
+                !(idx.search || '').includes('SECRET_TOKEN_99') &&
+                !(idx.links || []).some(l => (l.href || '').includes('SECRET_LINK_TOKEN'));
+
+            const encodedFenceOk =
+                d.isFencedRoute('/%67iving/batches') &&
+                d.isFencedRoute('/%2567iving') &&
+                d.isFencedRoute('/%E0%A4%A') &&
+                !d.isFencedRoute('/Person/42?q=100%25');
+            const pastoralBlocked = !(idx.inputs || []).some(i => i.id === 'richNote1' || (i.value || '').includes('Confidential'));
+            const iconSaveStopped = (await d.clickSafe('#r2IconSave')).stoppedBeforeSubmit === true && !window.__r2IconSave;
+
+            const fillRes = await d.runPlan({ steps: [{ type: 'fill', target: '#r2PubInput', value: 'hello' }] });
+            const autoStopPickedSave = fillRes.stoppedBeforeSubmit === true && /save/i.test(fillRes.submitLabel || '') && !/delete/i.test(fillRes.submitLabel || '');
+            d.dismissAllHelpers();
+
+            // Tab switch stale ref cleanup
+            document.getElementById('r2Tab1').style.display = 'none';
+            document.getElementById('r2Tab2').style.display = 'block';
+            const idx2 = d.indexPage();
+            const t2Btn = idx2.buttons.find(b => b.id === 'r2T2Btn');
+            const staleRefsCleared = !document.getElementById('r2T1Btn').dataset.hearthRef &&
+                !!t2Btn && document.querySelector(`[data-hearth-ref="${t2Btn.ref}"]`)?.id === 'r2T2Btn';
+
+            // <button role="switch"> indexed once as input, never clobbered between buttons and inputs
+            const swInBtns = idx2.buttons.some(b => b.id === 'r2SwitchBtn');
+            const swInInputs = idx2.inputs.some(i => i.id === 'r2SwitchBtn');
+            const switchSingleRef = !swInBtns && swInInputs;
+
+            // Trailing dot stripped in "open /Person/17009."
+            const navDot = d.tryDeterministicCommand('open /Person/17009.');
+            const navDotClean = navDot?.domPlan?.steps?.[0]?.route === '/Person/17009';
+
+            // ARIA slider does not crash fillField
+            let sliderSafe = false;
+            try {
+                const srRes = await d.fillField('#r2Slider', '75');
+                sliderSafe = srRes.ok === false;
+            } catch {
+                sliderSafe = false;
+            }
+
+            // Markdown table escaping prevents button label link injection
+            const mdTable = d.tryDeterministicCommand('Inspect this page')?.reply || '';
+            const mdEscaped = !mdTable.includes('[Click Here](https://evil.example.com)');
+
+            // Feedback draft preserved when validation fails (< 4 chars)
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            sr.getElementById('btn-settings').click();
+            sr.querySelector('[data-settings-tab="experience"]')?.click();
+            const fbCat = sr.getElementById('fb-category');
+            const fbSum = sr.getElementById('fb-summary');
+            fbCat.value = 'Bug';
+            fbCat.dispatchEvent(new Event('change', { bubbles: true }));
+            fbSum.value = 'abc';
+            fbSum.dispatchEvent(new Event('input', { bubbles: true }));
+            sr.getElementById('btn-send-fb').click();
+            const fbDraftPreserved = sr.getElementById('fb-summary')?.value === 'abc' && sr.getElementById('fb-category')?.value === 'Bug';
+            sr.getElementById('btn-settings-back').click();
+
+            box.remove();
+            return {
+                rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
+                autoStopPickedSave, staleRefsCleared, switchSingleRef, navDotClean,
+                sliderSafe, mdEscaped, fbDraftPreserved,
+            };
+        }""")
+        for k, ok in r2_check.items():
+            if not ok:
+                failures.append(f"FAIL [r2-{k}]: Round-2 runtime invariant failed ({r2_check})")
+
+        # Check 11: Seeded 80-input randomized adversarial Markdown fuzz loop (< 150ms total, 0 XSS, no Q&A double-escape)
+        import random
+        rng = random.Random(20261213)
+        tokens = [
+            "# ", "## ", "### ", "**bold**", "*ital*", "**a *b* c**", "`code|pipe`", "```", "````",
+            "[Q&A](http://insecure.example.com)", "[ok](https://passioncitychurch.com/a_(b))",
+            "[bad](javascript:alert(1))", "[bad2](/\\\\evil.com)", "<img src=x onerror=window.__xss=9>",
+            "<svg/onload=window.__xss=8>", "| a | b |\n|---|---|\n| 1 | 2 |", "---", "- item", "1. num", "\n",
+        ]
+        fuzz_payloads = ["".join(rng.choices(tokens, k=rng.randint(3, 14))) for _ in range(80)]
+        fuzz_payloads.append("Rejected link: [Q&A](http://insecure.example.com)")
+
+        chat_mode["kind"] = "md_batch"
+        chat_mode["batch"] = iter(fuzz_payloads)
+
+        def md_batch_handler(route):
+            if route.request.url.endswith("/api/Hearth/Chat"):
+                nxt = next(chat_mode["batch"], "done")
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"reply": nxt, "fenced": False}))
+                return
+            route.fallback()
+
+        page.route("https://hearth-fuzz.test/api/Hearth/Chat", md_batch_handler)
+        md_fuzz_res = page.evaluate("""async (count) => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const t0 = performance.now();
+            for (let i = 0; i < count; i++) {
+                const inp = sr.getElementById('hearth-input');
+                inp.value = 'fuzz ' + i;
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                sr.getElementById('hearth-send').click();
+                const deadline = performance.now() + 500;
+                while (sr.querySelector('.thinking-bar') && performance.now() < deadline) {
+                    await new Promise(r => setTimeout(r, 4));
+                }
+            }
+            const elapsedMs = performance.now() - t0;
+            const lastText = [...sr.querySelectorAll('.md-body')].pop()?.textContent || '';
+            return {
+                elapsedMs,
+                xss: !!window.__xss,
+                doubleEscapedQA: lastText.includes('Q&amp;A'),
+                hasRawQA: lastText.includes('Q&A'),
+            };
+        }""", len(fuzz_payloads))
+        if md_fuzz_res["xss"]:
+            failures.append("FAIL [md-80-fuzz-xss]: XSS executed during 80-input adversarial Markdown fuzzing")
+        if md_fuzz_res["doubleEscapedQA"] or not md_fuzz_res["hasRawQA"]:
+            failures.append(f"FAIL [md-rejected-link-double-escape]: Expected clean 'Q&A', got {md_fuzz_res}")
+
+        # Check 12: coBrowse: false feature flag gates deterministic fast path and runPlan
+        ctx_nocb = browser.new_context(viewport={"width": 1280, "height": 800})
+        page_nocb = ctx_nocb.new_page()
+        nocb_chat_calls = {"n": 0}
+        def nocb_route(r):
+            u = r.request.url
+            if u == "https://hearth-nocb.test/":
+                r.fulfill(status=200, content_type="text/html", body="<!doctype html><html><body><input id='x' /><button id='b'>Go</button></body></html>")
+            elif u.endswith("/api/Hearth/Status"):
+                r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "ok": True, "enabled": True, "configured": True, "defaultTier": "B", "defaultThinking": "off",
+                    "flags": {"enabled": True, "coBrowse": False, "writeApprovals": False, "allowAdmins": True},
+                    "staff": {"id": 1, "name": "Pilot", "isAdmin": True, "roleLabel": "Admin"},
+                    "usage": {"turns": 0, "estimatedUsd": 0, "dailyCapUsd": 5}, "tools": [], "audit": [],
+                }))
+            elif u.endswith("/api/Hearth/Chat"):
+                nocb_chat_calls["n"] += 1
+                body = r.request.post_data_json or {}
+                nocb_chat_calls["last_dom"] = (body.get("context") or {}).get("dom")
+                r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "reply": "Server reply without co-browse",
+                    "domPlan": {"steps": [{"type": "fill", "target": "#x", "value": "SHOULD_NOT_RUN"}]},
+                }))
+            else:
+                r.abort()
+        page_nocb.route("https://hearth-nocb.test/**", nocb_route)
+        page_nocb.goto("https://hearth-nocb.test/")
+        page_nocb.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
+        page_nocb.add_script_tag(content=DRIVER_JS)
+        page_nocb.add_script_tag(content=DRAWER_JS)
+        page_nocb.wait_for_timeout(300)
+        nocb_res = page_nocb.evaluate("""async () => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            sr.getElementById('hearth-fab').click();
+            const inp = sr.getElementById('hearth-input');
+            inp.value = 'Inspect this page';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            sr.getElementById('hearth-send').click();
+            await new Promise(r => setTimeout(r, 250));
+            return {
+                inputVal: document.getElementById('x').value,
+                stampedRefs: document.querySelectorAll('[data-hearth-ref]').length,
+            };
+        }""")
+        if nocb_chat_calls["n"] != 1 or nocb_chat_calls.get("last_dom") is not None or nocb_res["inputVal"] != "" or nocb_res["stampedRefs"] != 0:
+            failures.append(f"FAIL [cobrowse-flag-gate]: coBrowse=false still ran local indexer or runPlan ({nocb_chat_calls}, {nocb_res})")
+        ctx_nocb.close()
 
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")

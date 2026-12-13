@@ -177,9 +177,12 @@
     busy: false,
     savingConfig: false,
     sendingFeedback: false,
+    feedbackCategory: "MissingTool",
+    feedbackSummary: "",
     feedbackNotice: null,
     statusError: null,
     configNotice: null,
+    statusSeq: 0,
     messages: loadStoredMessages(),
   };
 
@@ -240,7 +243,8 @@
               linkSlots.push(`<a class="md-link" href="${esc(href)}"${target}>${esc(label)}</a>`);
               out += `\u0000LINK${idx}\u0000`;
             } else {
-              out += esc(label);
+              // Keep raw label here; renderInlineMd escapes all remaining text in step 3 (avoids Q&amp;A double-escape)
+              out += label;
             }
             i = j + 1;
             continue;
@@ -430,8 +434,26 @@
   }
 
   function isFencedRoute(route) {
-    const r = String(route || "").toLowerCase();
-    return state.fencedRoutes.some((p) => r.includes(p));
+    if (window.__HEARTH_DRIVER__?.isFencedRoute) {
+      return window.__HEARTH_DRIVER__.isFencedRoute(route);
+    }
+    let cur = String(route || "").trim();
+    if (!cur) return false;
+    for (let pass = 0; pass < 3; pass++) {
+      const lower = cur.toLowerCase();
+      if (state.fencedRoutes.some((p) => lower.includes(p))) return true;
+      let decoded;
+      try {
+        decoded = decodeURIComponent(cur);
+      } catch {
+        if (pass === 0) return true;
+        break;
+      }
+      if (decoded === cur) break;
+      cur = decoded;
+    }
+    const finalLower = cur.toLowerCase();
+    return state.fencedRoutes.some((p) => finalLower.includes(p));
   }
 
   function cleanPageTitle(title) {
@@ -1051,6 +1073,9 @@
     drawer.classList.toggle("closed", !val);
     fab.classList.toggle("hidden", val);
     if (val) {
+      if (state.flags?.coBrowse !== false) {
+        window.__HEARTH_DRIVER__?.indexPage?.();
+      }
       void fetchStatus();
       setTimeout(() => {
         if (state.view === "chat") inputEl.focus();
@@ -1059,7 +1084,9 @@
   }
 
   async function fetchStatus() {
+    const reqSeq = ++state.statusSeq;
     const res = await safeJsonFetch(`${API_BASE}/Status`, { method: "GET", timeoutMs: 15000 });
+    if (reqSeq !== state.statusSeq) return false;
     if (res.status === 401 || res.status === 403) {
       state.enabled = false;
       host.style.display = "none";
@@ -1080,7 +1107,10 @@
     }
     state.enabled = true;
     host.style.display = "";
-    window.__HEARTH_DRIVER__?.startDomObserver?.();
+    state.flags = data.flags || null;
+    if (state.flags?.coBrowse !== false) {
+      window.__HEARTH_DRIVER__?.startDomObserver?.();
+    }
     state.statusError = null;
     state.configured = !!data.configured;
     if (data.defaultTier) state.defaultTier = data.defaultTier;
@@ -1091,7 +1121,6 @@
       state.fencedRoutes = data.fencedRoutes;
       window.__HEARTH_DRIVER__?.setFencedRoutes?.(data.fencedRoutes);
     }
-    state.flags = data.flags || null;
     state.staff = data.staff || null;
     state.usage = data.usage || null;
     state.tools = data.tools || [];
@@ -1246,13 +1275,13 @@
           <span class="label">Send Hearth Feedback</span>
           <div class="card">
             <select class="cfg-field" id="fb-category" aria-label="Feedback category">
-              <option value="MissingTool">Missing Rock tool or screen support</option>
-              <option value="ConfusingReply">Confusing or slow reply</option>
-              <option value="PermissionWall">Permission wall</option>
-              <option value="Bug">Bug</option>
-              <option value="Idea">Idea</option>
+              <option value="MissingTool" ${state.feedbackCategory === "MissingTool" ? "selected" : ""}>Missing Rock tool or screen support</option>
+              <option value="ConfusingReply" ${state.feedbackCategory === "ConfusingReply" ? "selected" : ""}>Confusing or slow reply</option>
+              <option value="PermissionWall" ${state.feedbackCategory === "PermissionWall" ? "selected" : ""}>Permission wall</option>
+              <option value="Bug" ${state.feedbackCategory === "Bug" ? "selected" : ""}>Bug</option>
+              <option value="Idea" ${state.feedbackCategory === "Idea" ? "selected" : ""}>Idea</option>
             </select>
-            <input class="cfg-field" id="fb-summary" type="text" maxlength="160" placeholder="Short summary (e.g., Add Group Attendance lookup)…" />
+            <input class="cfg-field" id="fb-summary" type="text" maxlength="160" value="${esc(state.feedbackSummary)}" placeholder="Short summary (e.g., Add Group Attendance lookup)…" />
             <div class="card-actions">
               <button type="button" class="btn primary" id="btn-send-fb" ${state.sendingFeedback ? "disabled" : ""}>${state.sendingFeedback ? "Sending…" : "Send Feedback"}</button>
             </div>
@@ -1279,12 +1308,18 @@
         state.view = "chat";
         render();
       });
+      const fbCatEl = shadow.getElementById("fb-category");
+      const fbSumEl = shadow.getElementById("fb-summary");
+      fbCatEl?.addEventListener("change", () => { state.feedbackCategory = fbCatEl.value; });
+      fbSumEl?.addEventListener("input", () => { state.feedbackSummary = fbSumEl.value; });
       const fbBtn = shadow.getElementById("btn-send-fb");
       if (fbBtn) {
         fbBtn.addEventListener("click", async () => {
           if (state.sendingFeedback) return;
-          const category = shadow.getElementById("fb-category")?.value || "Idea";
-          const summary = shadow.getElementById("fb-summary")?.value?.trim() || "";
+          const category = fbCatEl?.value || state.feedbackCategory || "Idea";
+          const summary = (fbSumEl?.value ?? state.feedbackSummary ?? "").trim();
+          state.feedbackCategory = category;
+          state.feedbackSummary = fbSumEl?.value ?? state.feedbackSummary ?? "";
           if (summary.length < 4) {
             state.feedbackNotice = "Please enter at least 4 characters.";
             renderSettingsView();
@@ -1301,6 +1336,7 @@
           state.sendingFeedback = false;
           if (res.ok && res.data?.ok) {
             if (res.data.audit) state.audit = res.data.audit;
+            state.feedbackSummary = "";
             state.feedbackNotice = "Logged to Passion Hearth triage queue. Thank you!";
           } else {
             state.feedbackNotice = `Error: ${res.data?.error || res.data?.Message || res.status}`;
@@ -1397,7 +1433,12 @@
             method: "POST",
             body: { [btn.dataset.flagKey]: btn.dataset.flagNext === "1" },
           });
-          if (res.ok && res.data?.flags) state.flags = res.data.flags;
+          if (res.ok && res.data?.ok) {
+            if (res.data.flags) state.flags = res.data.flags;
+            state.configNotice = "Updated feature flag.";
+          } else {
+            state.configNotice = `Error updating flag: ${res.data?.error || res.data?.Message || res.status}`;
+          }
           await fetchStatus();
         });
       });
@@ -1463,9 +1504,11 @@
     const fenced = isFencedRoute(state.ctx.route);
     const ctxLabelEl = shadow.getElementById("ctx-label");
     ctxLabelEl.textContent = screenLabel(state.ctx);
-    const cachedIdx = window.__HEARTH_DRIVER__?.getCachedIndex?.();
+    const cachedIdx = state.flags?.coBrowse !== false ? window.__HEARTH_DRIVER__?.getCachedIndex?.() : null;
     if (cachedIdx?.summary) {
       ctxLabelEl.parentElement.title = `${cachedIdx.url} — ${cachedIdx.summary.buttons} action(s), ${cachedIdx.summary.links} link(s), ${cachedIdx.summary.inputs} input(s)`;
+    } else {
+      ctxLabelEl.parentElement.title = state.ctx.url || state.ctx.route || "";
     }
     shadow.getElementById("ctx-dot").classList.toggle("fenced", fenced);
     shadow.getElementById("ctx-role").textContent = state.staff?.roleLabel || "Rock Session";
@@ -1638,18 +1681,24 @@
     render();
 
     try {
-      // Zero-LLM fast path: if user says "open profile" right after a single /Person/<id> result, navigate immediately
-      let localRes = window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean);
-      if (!localRes && /^(?:open|go\s+to|view)\s+(?:the\s+|their\s+|his\s+|her\s+)?profile\.?$/i.test(clean)) {
-        const lastHearth = [...state.messages].slice(0, -1).reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+      const coBrowseAllowed = state.flags?.coBrowse !== false;
+      // Zero-LLM fast path (gated by coBrowse feature flag so Admin kill switch disables all DOM inspection & browser nav)
+      let localRes = coBrowseAllowed ? window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean) : null;
+      if (coBrowseAllowed && !localRes && /^(?:open|go\s+to|view)\s+(?:the\s+|their\s+|his\s+|her\s+)?profile\.?$/i.test(clean)) {
+        const lastHearth = [...state.messages].slice(0, -1).reverse().find((m) => m.role === "hearth" && !m.isWelcome && !m.fenced);
         const matches = [...new Set((lastHearth?.text || "").match(/\/Person\/\d+/gi) || [])];
         if (matches.length === 1) {
-          localRes = {
-            handled: true,
-            local: true,
-            reply: `Opening \`${matches[0]}\`.`,
-            domPlan: { steps: [{ type: "navigate", route: matches[0] }] },
-          };
+          const navCheck = window.__HEARTH_DRIVER__?.validateSameOriginRoute
+            ? window.__HEARTH_DRIVER__.validateSameOriginRoute(matches[0])
+            : { ok: !isFencedRoute(matches[0]), href: matches[0] };
+          if (navCheck.ok) {
+            localRes = {
+              handled: true,
+              local: true,
+              reply: `Opening \`${navCheck.href}\`.`,
+              domPlan: { steps: [{ type: "navigate", route: navCheck.href }] },
+            };
+          }
         }
       }
       if (localRes && localRes.handled) {
@@ -1666,7 +1715,7 @@
         saveStoredMessages(state.messages);
         render();
 
-        if (localRes.domPlan && window.__HEARTH_DRIVER__) {
+        if (coBrowseAllowed && localRes.domPlan && window.__HEARTH_DRIVER__) {
           const exec = await window.__HEARTH_DRIVER__.runPlan(localRes.domPlan);
           localMsg.cobrowseLog = exec.log || [];
           saveStoredMessages(state.messages);
@@ -1674,14 +1723,18 @@
         return;
       }
 
-      const domSnapshot = window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.indexPage() : null;
+      const domSnapshot = coBrowseAllowed && window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.indexPage() : null;
       const ctx = getLiveContext();
-      // Exclude local welcome banner so history always starts cleanly on a real user turn
-      const historyPayload = state.messages
-        .slice(0, -1)
-        .filter((m) => !m.isWelcome)
-        .slice(-8)
-        .map((m) => ({ role: m.role === "user" ? "user" : "assistant", text: m.text }));
+      // Exclude welcome banner, fenced/blocked replies, and their triggering user turns so prior fenced checks never pollute later clean prompts
+      const priorMsgs = state.messages.slice(0, -1);
+      const cleanHistory = [];
+      for (let idx = 0; idx < priorMsgs.length; idx++) {
+        const m = priorMsgs[idx];
+        if (m.isWelcome || m.fenced) continue;
+        if (m.role === "user" && priorMsgs[idx + 1]?.fenced) continue;
+        cleanHistory.push({ role: m.role === "user" ? "user" : "assistant", text: m.text });
+      }
+      const historyPayload = cleanHistory.slice(-8);
 
       const chosenTier = activeTier();
       const chosenThink = activeThinking();
@@ -1708,17 +1761,21 @@
       if (data.usage) state.usage = data.usage;
       if (data.tools) state.tools = data.tools;
       if (data.audit) state.audit = data.audit;
+      if (data.flags) state.flags = data.flags;
       if (data.needsConfiguration) state.configured = false;
 
-      const plannedLabels = (data.domPlan?.steps || []).map((s) => {
-        if (s.type === "navigate") return `Opening ${s.route}…`;
-        if (s.type === "back") return "Going back…";
-        if (s.type === "click") return `Clicking "${s.target}"…`;
-        if (s.type === "fill") return `Filling "${s.target}"…`;
-        if (s.type === "window") return `Adjusting Hearth window (${s.action || "compact"})`;
-        if (s.type === "stop_before_submit") return `Stopping before "${s.target}" for review`;
-        return s.type;
-      });
+      const effectiveCoBrowse = state.flags?.coBrowse !== false;
+      const plannedLabels = effectiveCoBrowse
+        ? (data.domPlan?.steps || []).map((s) => {
+            if (s.type === "navigate") return `Opening ${s.route}…`;
+            if (s.type === "back") return "Going back…";
+            if (s.type === "click") return `Clicking "${s.target}"…`;
+            if (s.type === "fill") return `Filling "${s.target}"…`;
+            if (s.type === "window") return `Adjusting Hearth window (${s.action || "compact"})`;
+            if (s.type === "stop_before_submit") return `Stopping before "${s.target}" for review`;
+            return s.type;
+          })
+        : [];
 
       const msgObj = {
         role: "hearth",
@@ -1736,7 +1793,7 @@
       saveStoredMessages(state.messages);
       render();
 
-      if (data.domPlan && window.__HEARTH_DRIVER__) {
+      if (effectiveCoBrowse && data.domPlan && window.__HEARTH_DRIVER__) {
         const exec = await window.__HEARTH_DRIVER__.runPlan(data.domPlan);
         msgObj.cobrowseLog = exec.log || [];
         saveStoredMessages(state.messages);
@@ -1844,7 +1901,7 @@
 
   window.addEventListener("hearth:dom-updated", (e) => {
     const nextCtx = getLiveContext();
-    const idx = e?.detail || window.__HEARTH_DRIVER__?.getCachedIndex?.();
+    const idx = state.flags?.coBrowse !== false ? (e?.detail || window.__HEARTH_DRIVER__?.getCachedIndex?.()) : null;
     const ctxLabelEl = shadow.getElementById("ctx-label");
     if (ctxLabelEl && idx?.summary) {
       ctxLabelEl.parentElement.title = `${idx.url} — ${idx.summary.buttons} action(s), ${idx.summary.links} link(s), ${idx.summary.inputs} input(s)`;

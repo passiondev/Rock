@@ -6,11 +6,24 @@
 (() => {
   if (window.__HEARTH_DRIVER__) return;
 
+  const POSITIVE_COMMIT_RE = /\b(save|submit|send|queue|publish|approve|confirm|merge|finish|complete)\b/i;
+  const DESTRUCTIVE_SUBMIT_RE = /\b(delete|remove|destroy|archive|reset)\b/i;
   const SUBMIT_GUARD_RE = /\b(save|submit|send|queue|delete|remove|destroy|publish|approve|archive|reset|confirm|merge|finish|complete)\b/i;
-  const POSTBACK_SUBMIT_RE = /__doPostBack\s*\(\s*['"][^'"]{0,200}(save|submit|send|delete|remove|approve|confirm|publish|merge|finish|complete)/i;
-  const WEBFORMS_SUBMIT_ID_RE = /(^|[_\-$])(btn|lb|lnk)(Save|Submit|Send|Delete|Remove|Approve|Confirm|Publish|Merge)/i;
-  const SENSITIVE_FIELD_RE = /(password|passwd|secret|apikey|api_key|token|ssn|social\s*security|routing|account\s*number|card\s*number|cvv|giving|tithe|donation|contribution|bgc|background\s*check|pastoral|counseling|benevolence|salary)/i;
+  const POSTBACK_SUBMIT_RE = /(?:__doPostBack|WebForm_DoPostBackWithOptions)\s*\([^)]{0,220}(save|submit|send|delete|remove|approve|confirm|publish|merge|finish|complete)/i;
+  const WEBFORMS_SUBMIT_ID_RE = /(^|[_\-$])(btn|lb|lnk)(Save|Submit|Send|Delete|Remove|Approve|Confirm|Publish|Merge|Reset)/i;
+  const SENSITIVE_FIELD_RE = /(password|passwd|secret|api[\s_-]*key|token|ssn|social\s*security|routing|account\s*number|card\s*number|cvv|giving|tithe|donation|contribution|bgc|background\s*check|ministrysafe|checkr|pastoral|counseling|benevolence|salary|\bhr\b|confidential)/i;
   const SENSITIVE_QUERY_PARAM_RE = /(token|key|secret|password|passwd|auth|sig|signature|code|session|cookie|ssn|rckipid)/i;
+  const BUTTON_SELECTOR =
+    "button, a.btn, input[type='submit'], input[type='button'], input[type='reset'], [role='button'], .nav-tabs a, [role='tab'], " +
+    "a.picker-label, a.dropdown-toggle, a[href^='javascript:'], a[onclick], .btn-toggle a, .btn-group a, " +
+    "a.action, a.grid-action, a.rock-bookmark, a.numberincrement-up, a.numberincrement-down, label.btn, [role='menuitem']";
+  const INPUT_SELECTOR =
+    "input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='file']), textarea, select, " +
+    "[contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox'], " +
+    ".ant-select, [role='combobox'], [role='listbox'], [role='switch'], [role='checkbox'], [role='radio'], [role='slider'], [role='spinbutton'], " +
+    ".ace_editor, .monaco-editor, .CodeMirror, iframe.cke_wysiwyg_frame, iframe[id*='mce']";
+  const INTERACTIVE_ANCESTOR_SELECTOR = "button, a, input, label, [role='button'], [role='tab'], [role='menuitem'], [role='switch']";
+  const FIND_CANDIDATE_SELECTOR = `${BUTTON_SELECTOR}, a[href], ${INPUT_SELECTOR}`;
   const STORAGE_GUIDED_KEY = "passion.hearth.guidedMotion.v1";
   let fencedRoutePrefixes = ["/giving", "/finance", "/checkin", "/check-in"];
   let cachedPageIndex = null;
@@ -22,8 +35,67 @@
   }
 
   function isFencedRoute(route) {
-    const r = String(route || "").toLowerCase();
-    return fencedRoutePrefixes.some((p) => r.includes(p));
+    let cur = String(route || "").trim();
+    if (!cur) return false;
+    // Iteratively decode percent-encoding up to 3 passes so /%67iving or /%2567iving never bypasses the fence;
+    // fail closed if pass 0 is malformed, and stop cleanly if pass >= 1 hits a literal decoded '%' (e.g., ?q=100%25 -> 100%).
+    for (let pass = 0; pass < 3; pass++) {
+      const lower = cur.toLowerCase();
+      if (fencedRoutePrefixes.some((p) => lower.includes(p))) return true;
+      let decoded;
+      try {
+        decoded = decodeURIComponent(cur);
+      } catch {
+        if (pass === 0) return true;
+        break;
+      }
+      if (decoded === cur) break;
+      cur = decoded;
+    }
+    const finalLower = cur.toLowerCase();
+    return fencedRoutePrefixes.some((p) => finalLower.includes(p));
+  }
+
+  function redactQueryString(rawQuery) {
+    const q = String(rawQuery || "");
+    if (!q) return "";
+    const leading = q.startsWith("?") ? "?" : "";
+    const body = leading ? q.slice(1) : q;
+    if (!body) return leading;
+    const parts = body.split("&").map((pair) => {
+      const eq = pair.indexOf("=");
+      if (eq < 0) return pair;
+      const k = pair.slice(0, eq);
+      let decodedKey = k;
+      try {
+        decodedKey = decodeURIComponent(k);
+      } catch {}
+      if (SENSITIVE_QUERY_PARAM_RE.test(decodedKey)) {
+        return `${k}=[REDACTED]`;
+      }
+      return pair;
+    });
+    return leading + parts.join("&");
+  }
+
+  function redactUrlString(rawUrl) {
+    const s = String(rawUrl || "");
+    if (!s) return "";
+    try {
+      const isRelative = s.startsWith("/");
+      const u = new URL(s, location.origin);
+      const safeSearch = redactQueryString(u.search);
+      let safeHash = u.hash || "";
+      if (safeHash && safeHash.includes("=")) {
+        safeHash = "#" + redactQueryString(safeHash.slice(1));
+      }
+      if (isRelative) {
+        return `${u.pathname}${safeSearch}${safeHash}`;
+      }
+      return `${u.origin}${u.pathname}${safeSearch}${safeHash}`;
+    } catch {
+      return s.replace(/([?&#][^=&#\s]*(?:token|key|secret|password|passwd|auth|sig|signature|code|session|cookie|ssn|rckipid)[^=&#\s]*)=([^&#\s]*)/gi, "$1=[REDACTED]");
+    }
   }
 
   function isGuidedMotionEnabled() {
@@ -231,6 +303,8 @@
   let cursorPos = null;
   let cursorHideTimer = null;
   let dodgeRestoreTimer = null;
+  let activePlanId = 0;
+  let activePlanRunning = false;
 
   function ensureCursor() {
     if (cursorEl && document.body.contains(cursorEl)) return cursorEl;
@@ -438,6 +512,8 @@
   }
 
   function dismissAllHelpers() {
+    activePlanId++;
+    activePlanRunning = false;
     clearTimeout(cursorHideTimer);
     clearTimeout(dodgeRestoreTimer);
     clearSpotlight();
@@ -449,7 +525,7 @@
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (activeRing || (cursorEl && cursorEl.classList.contains("visible"))) {
+      if (activeRing || activePlanRunning || (cursorEl && cursorEl.classList.contains("visible"))) {
         dismissAllHelpers();
       }
     }
@@ -482,9 +558,10 @@
     document.body.appendChild(ring);
     activeRing = ring;
 
-    let rafPending = false;
+    let rafId = null;
     const place = () => {
-      rafPending = false;
+      rafId = null;
+      if (activeRing !== ring) return;
       if (!document.body.contains(el)) return clearSpotlight();
       const r = el.getBoundingClientRect();
       ring.style.left = `${Math.max(4, r.left - 4)}px`;
@@ -503,9 +580,8 @@
       }
     };
     const schedulePlace = () => {
-      if (rafPending) return;
-      rafPending = true;
-      requestAnimationFrame(place);
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(place);
     };
     place();
 
@@ -524,6 +600,10 @@
     if (submitStop) el.addEventListener("click", onUserClick, { once: true });
 
     stopBeaconCleanup = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       window.removeEventListener("scroll", schedulePlace, { capture: true });
       window.removeEventListener("resize", schedulePlace);
       if (ro) ro.disconnect();
@@ -736,32 +816,44 @@
       if (grp) return grp.slice(0, 72);
     }
 
-    const isValBtn = el.tagName === "INPUT" && (el.type === "submit" || el.type === "button");
+    const isValBtn = el.tagName === "INPUT" && (el.type === "submit" || el.type === "button" || el.type === "reset");
+    const textVal = String(el.textContent || "").replace(/\s+/g, " ").trim();
     const raw = isValBtn && el.value
       ? el.value
-      : el.textContent || el.placeholder || attrPlaceholder || inferIconOrIdLabel(el) || el.name || el.id || el.tagName;
+      : textVal || el.placeholder || attrPlaceholder || inferIconOrIdLabel(el) || el.name || el.id || el.tagName;
     return String(raw || "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 72);
   }
 
+  function collectSubmitInspectNodes(el) {
+    const target = el.closest(INTERACTIVE_ANCESTOR_SELECTOR) || el;
+    const nodes = target === el ? [el] : [el, target];
+    for (const n of [...nodes]) {
+      if (n.tagName === "LABEL" && n.control && !nodes.includes(n.control)) {
+        nodes.push(n.control);
+      }
+    }
+    return nodes;
+  }
+
   function isSubmitGuarded(el) {
     if (!el) return false;
-    // Inspect both the clicked node and its closest interactive ancestor (blocks child <i>/<span> bypasses)
-    const target = el.closest("button, a, input, label.btn, [role='button'], [role='menuitem']") || el;
-    const nodes = target === el ? [el] : [el, target];
+    // Inspect the clicked node, its closest interactive ancestor, and any label.control target (blocks child <i>/<span>/<label> bypasses)
+    const nodes = collectSubmitInspectNodes(el);
     for (const node of nodes) {
       if (node.dataset?.hearthSubmitGuard === "true") return true;
       const label = elementLabel(node);
-      const nativeType = String(node.type || node.getAttribute("type") || "").toLowerCase();
-      const href = node.getAttribute("href") || "";
-      const onclick = node.getAttribute("onclick") || "";
-      const idAndName = `${node.id || ""} ${node.getAttribute("name") || ""}`;
+      const nativeType = String(node.type || node.getAttribute?.("type") || "").toLowerCase();
+      const href = node.getAttribute?.("href") || "";
+      const onclick = node.getAttribute?.("onclick") || "";
+      const idAndName = `${node.id || ""} ${node.getAttribute?.("name") || ""}`;
       const isImplicitFormSubmit = node.tagName === "BUTTON" && nativeType === "submit" && !!node.closest("form");
       const hasDangerTrashIcon = !!node.querySelector?.(".ti-trash, .fa-trash, .fa-trash-o, .ti-trash-x");
       if (
         nativeType === "submit" ||
+        nativeType === "reset" ||
         isImplicitFormSubmit ||
         hasDangerTrashIcon ||
         SUBMIT_GUARD_RE.test(label) ||
@@ -775,11 +867,56 @@
     return false;
   }
 
+  function isPositiveCommitControl(el) {
+    if (!isSubmitGuarded(el)) return false;
+    const nodes = collectSubmitInspectNodes(el);
+    for (const node of nodes) {
+      const label = elementLabel(node);
+      const nativeType = String(node.type || node.getAttribute?.("type") || "").toLowerCase();
+      const href = node.getAttribute?.("href") || "";
+      const onclick = node.getAttribute?.("onclick") || "";
+      const idAndName = `${node.id || ""} ${node.getAttribute?.("name") || ""}`;
+      const hasDangerTrashIcon = !!node.querySelector?.(".ti-trash, .fa-trash, .fa-trash-o, .ti-trash-x");
+      if (
+        nativeType === "reset" ||
+        hasDangerTrashIcon ||
+        DESTRUCTIVE_SUBMIT_RE.test(label) ||
+        /(delete|remove|destroy|archive|reset)/i.test(`${idAndName} ${onclick} ${href}`)
+      ) {
+        return false;
+      }
+    }
+    const primaryLabel = elementLabel(el);
+    const primaryType = String(el.type || el.getAttribute?.("type") || "").toLowerCase();
+    return primaryType === "submit" || POSITIVE_COMMIT_RE.test(primaryLabel) || el.dataset?.hearthSubmitGuard === "true";
+  }
+
   function isSensitiveField(el, label) {
     if (!el) return false;
     const type = (el.getAttribute("type") || "").toLowerCase();
     if (type === "password") return true;
-    const meta = `${label || ""} ${el.id || ""} ${el.name || ""} ${el.placeholder || el.getAttribute("placeholder") || ""}`;
+    const ariaLabelledByText = (el.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent || "")
+      .join(" ");
+    let forLabelText = "";
+    if (el.id) {
+      const forLbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (forLbl) forLabelText = forLbl.textContent || "";
+    }
+    const meta = [
+      label || "",
+      formGroupLabelFor(el),
+      forLabelText,
+      ariaLabelledByText,
+      el.getAttribute("aria-label") || "",
+      el.getAttribute("title") || "",
+      el.placeholder || el.getAttribute("placeholder") || "",
+      el.getAttribute("autocomplete") || "",
+      el.id || "",
+      el.name || "",
+    ].join(" ");
     return SENSITIVE_FIELD_RE.test(meta);
   }
 
@@ -844,14 +981,19 @@
       ? (modalEl.querySelector(".modal-title, h1, h2, h3, h4")?.textContent || "Open dialog").replace(/\s+/g, " ").trim().slice(0, 80)
       : null;
 
+    const safeSearch = redactQueryString(location.search);
+    const safeHash = location.hash && location.hash.includes("=") ? "#" + redactQueryString(location.hash.slice(1)) : location.hash;
+    const safeRoute = location.pathname + safeSearch;
+    const safeUrl = redactUrlString(location.href);
+
     return {
-      url: location.href,
+      url: safeUrl,
       origin: location.origin,
       pathname: location.pathname,
-      search: location.search,
-      hash: location.hash,
+      search: safeSearch,
+      hash: safeHash,
       queryParams: extractSafeQueryParams(qs),
-      route: path,
+      route: safeRoute,
       title: document.title,
       heading,
       breadcrumbs,
@@ -880,39 +1022,29 @@
     if (!raw || raw === "#" || /^javascript:/i.test(raw) || /^mailto:/i.test(raw)) return null;
     try {
       const u = new URL(raw, location.origin);
-      if (u.origin === location.origin) return (u.pathname + u.search + u.hash).slice(0, 160);
+      if (u.origin === location.origin) return redactUrlString(u.pathname + u.search + u.hash).slice(0, 160);
       if (u.protocol === "https:") return `${u.origin}${u.pathname}`.slice(0, 160);
     } catch {}
     return null;
   }
 
   function indexPage() {
-    const BUTTON_SELECTOR =
-      "button, a.btn, input[type='submit'], input[type='button'], [role='button'], .nav-tabs a, [role='tab'], " +
-      "a.picker-label, a.dropdown-toggle, a[href^='javascript:'], a[onclick], .btn-toggle a, .btn-group a, " +
-      "a.action, a.grid-action, a.rock-bookmark, a.numberincrement-up, a.numberincrement-down, label.btn, [role='menuitem']";
-    const INPUT_SELECTOR =
-      "input:not([type='hidden']):not([type='submit']):not([type='button']), textarea, select, " +
-      "[contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], [role='textbox'], " +
-      ".ant-select, [role='combobox'], [role='listbox'], [role='switch'], [role='checkbox'], [role='radio'], [role='slider'], [role='spinbutton'], " +
-      ".ace_editor, .monaco-editor, .CodeMirror, iframe.cke_wysiwyg_frame, iframe[id*='mce']";
-
     const buttons = [];
     const links = [];
     const inputs = [];
     const tabs = [];
     const refWrites = [];
-    const seenButtons = new Set();
+    const seenIndexed = new Set();
     let refCounter = 1;
 
     const btnNodes = document.querySelectorAll(BUTTON_SELECTOR);
     for (const el of btnNodes) {
       if (buttons.length >= 60) break;
-      if (seenButtons.has(el) || !isVisible(el)) continue;
-      // Skip inner clear button or nested control if already inside an indexed picker/button? No, keep clear buttons if labeled!
+      // Leave ARIA input-role widgets (e.g., <button role="switch">) for the inputs pass so refs never collide
+      if (seenIndexed.has(el) || isAriaWidgetInput(el) || !isVisible(el)) continue;
       const label = elementLabel(el);
       if (!label) continue;
-      seenButtons.add(el);
+      seenIndexed.add(el);
       const ref = `btn-${refCounter++}`;
       const section = classifyControlSection(el);
       const href = el.tagName === "A" ? normalizeHrefForIndex(el) : null;
@@ -941,7 +1073,7 @@
     const seenLinkKeys = new Set();
     for (const el of linkNodes) {
       if (links.length >= 30) break;
-      if (seenButtons.has(el) || !isVisible(el)) continue;
+      if (seenIndexed.has(el) || !isVisible(el)) continue;
       const href = normalizeHrefForIndex(el);
       if (!href) continue;
       const label = elementLabel(el);
@@ -949,6 +1081,7 @@
       const dedupeKey = `${label.toLowerCase()}|${href}`;
       if (seenLinkKeys.has(dedupeKey)) continue;
       seenLinkKeys.add(dedupeKey);
+      seenIndexed.add(el);
       const ref = `lnk-${refCounter++}`;
       refWrites.push([el, ref]);
       links.push({
@@ -961,10 +1094,9 @@
     }
 
     const inputNodes = document.querySelectorAll(INPUT_SELECTOR);
-    const seenInputs = new Set();
     for (const el of inputNodes) {
       if (inputs.length >= 50) break;
-      if (seenInputs.has(el)) continue;
+      if (seenIndexed.has(el)) continue;
       // Avoid double-indexing internal helper inputs inside AntSelect, Ace, Monaco, CodeMirror, or Chosen/Select2 search boxes
       if (
         (el.tagName === "INPUT" || el.tagName === "TEXTAREA") &&
@@ -974,7 +1106,7 @@
       }
       if (el.classList.contains("tt-hint")) continue;
       if (!isVisible(el)) continue;
-      seenInputs.add(el);
+      seenIndexed.add(el);
 
       const isCE = isContentEditableControl(el);
       const codeKind = getCodeEditorKind(el);
@@ -1033,7 +1165,10 @@
       inputs.push(entry);
     }
 
-    // Batch dataset writes after layout reads to prevent layout thrashing
+    // Clear stale refs from previously visible controls (e.g., hidden tabs/modals), then batch new writes
+    document.querySelectorAll("[data-hearth-ref]").forEach((n) => {
+      delete n.dataset.hearthRef;
+    });
     for (const [el, ref] of refWrites) {
       el.dataset.hearthRef = ref;
     }
@@ -1081,19 +1216,11 @@
       }
     } catch {}
 
-    const byRef = document.querySelector(`[data-hearth-ref="${CSS.escape(query)}"]`);
-    if (byRef && isVisible(byRef)) return byRef;
+    const byRef = [...document.querySelectorAll(`[data-hearth-ref="${CSS.escape(query)}"]`)].find(isVisible);
+    if (byRef) return byRef;
 
     const lower = query.toLowerCase();
-    const candidates = [
-      ...document.querySelectorAll(
-        "button, a.btn, a[href], a[onclick], a.picker-label, a.dropdown-toggle, .btn-toggle a, .btn-group a, " +
-          "a.action, a.grid-action, a.rock-bookmark, a.numberincrement-up, a.numberincrement-down, label.btn, " +
-          "input, textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only'], " +
-          ".ant-select, .ace_editor, .monaco-editor, .CodeMirror, iframe.cke_wysiwyg_frame, iframe[id*='mce'], " +
-          "[role='textbox'], [role='button'], [role='tab'], [role='menuitem'], [role='combobox'], [role='listbox'], [role='switch'], [role='checkbox'], [role='radio'], [role='slider'], [role='spinbutton']"
-      ),
-    ].filter(isVisible);
+    const candidates = [...document.querySelectorAll(FIND_CANDIDATE_SELECTOR)].filter(isVisible);
     return (
       candidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
       candidates.find((el) => elementLabel(el).toLowerCase().includes(lower)) ||
@@ -1104,7 +1231,8 @@
   function readCodeEditorValue(el, kind) {
     try {
       if (kind === "ace") {
-        const ed = el.env?.editor || (window.ace?.edit ? window.ace.edit(el) : null);
+        // Read-only scan: never call window.ace.edit(el) which mutates uninitialized DOM
+        const ed = el.env?.editor;
         if (ed?.getValue) return String(ed.getValue() || "");
       } else if (kind === "monaco") {
         const editors = window.monaco?.editor?.getEditors?.() || [];
@@ -1157,27 +1285,39 @@
 
   async function fillAntSelect(el, str, guided) {
     const selector = el.querySelector(".ant-select-selector") || el;
+    let selected = false;
     selector.click();
-    await sleep(guided ? 240 : 80);
+    try {
+      await sleep(guided ? 240 : 80);
+      if (!el.isConnected) return { ok: false, error: `Control "${elementLabel(el)}" is no longer on screen.` };
 
-    const searchInput = el.querySelector("input[role='combobox'], input.ant-select-selection-search-input");
-    if (searchInput && !searchInput.readOnly && !searchInput.disabled) {
-      searchInput.focus();
-      setNativeValue(searchInput, str, { emitChange: false });
-      await sleep(guided ? 220 : 80);
-    }
+      const searchInput = el.querySelector("input[role='combobox'], input.ant-select-selection-search-input");
+      if (searchInput && !searchInput.readOnly && !searchInput.disabled) {
+        searchInput.focus();
+        setNativeValue(searchInput, str, { emitChange: false });
+        await sleep(guided ? 220 : 80);
+      }
 
-    const lower = str.trim().toLowerCase();
-    const options = [...document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, [role='listbox'] [role='option']")].filter(isDirectVisible);
-    const match =
-      options.find((o) => (o.textContent || "").trim().toLowerCase() === lower) ||
-      options.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
-    if (!match) {
-      return { ok: false, error: `Option "${str}" not found in "${elementLabel(el)}".` };
+      const lower = str.trim().toLowerCase();
+      const options = [...document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, [role='listbox'] [role='option']")].filter(isDirectVisible);
+      const match =
+        options.find((o) => (o.textContent || "").trim().toLowerCase() === lower) ||
+        options.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
+      if (!match) {
+        return { ok: false, error: `Option "${str}" not found in "${elementLabel(el)}".` };
+      }
+      match.click();
+      selected = true;
+      if (guided) await sleep(160);
+      return { ok: true };
+    } finally {
+      if (!selected && el.isConnected) {
+        try {
+          el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        } catch {}
+      }
     }
-    match.click();
-    if (guided) await sleep(160);
-    return { ok: true };
   }
 
   function setContentEditableValue(el, value, { emitChange = false } = {}) {
@@ -1203,7 +1343,11 @@
   }
 
   function setNativeValue(el, value, { emitChange = false } = {}) {
-    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    let proto = null;
+    if (el instanceof HTMLTextAreaElement) proto = HTMLTextAreaElement.prototype;
+    else if (el instanceof HTMLSelectElement) proto = HTMLSelectElement.prototype;
+    else if (el instanceof HTMLInputElement) proto = HTMLInputElement.prototype;
+    if (!proto) return false;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
     if (setter) setter.call(el, value);
     else el.value = value;
@@ -1211,17 +1355,19 @@
     if (emitChange) {
       el.dispatchEvent(new Event("change", { bubbles: true }));
     }
+    return true;
   }
 
   async function clickSafe(query) {
     const el = findElement(query);
     if (!el) return { ok: false, error: `Could not find visible control "${query}".` };
-    const interactive = el.closest("button, a, input, label.btn, [role='button'], [role='tab'], [role='menuitem'], [role='switch']") || el;
+    const interactive = el.closest(INTERACTIVE_ANCESTOR_SELECTOR) || el;
     const visual = getVisualTarget(interactive) || interactive;
     const label = elementLabel(interactive);
     const guided = isGuidedMotionEnabled();
 
     await ensureElementUnobstructed(visual);
+    if (!visual.isConnected) return { ok: false, error: `Control "${label}" left the page before clicking.` };
     const r = visual.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
@@ -1244,6 +1390,7 @@
       showSpotlight(visual, `Hearth clicking: ${label}`, { autoClearMs: 1100 });
       await sleep(300);
       await animateClickAt(cx, cy);
+      if (!visual.isConnected) return { ok: false, error: `Control "${label}" left the page before clicking.` };
       visual.click();
       await sleep(200);
       hideCursorSoon(900);
@@ -1264,6 +1411,9 @@
     if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !isCE && !codeKind && !isAnt && !isAria) {
       return { ok: false, error: `Target "${target}" is not a fillable form control.` };
     }
+    if (tag === "INPUT" && (el.type || "").toLowerCase() === "file") {
+      return { ok: false, error: `File upload "${elementLabel(el)}" must be selected directly by staff.` };
+    }
     if (el.disabled || el.readOnly) {
       return { ok: false, error: `Input "${elementLabel(el)}" is disabled or read-only.` };
     }
@@ -1275,6 +1425,9 @@
     const visual = getVisualTarget(el) || el;
     const guided = isGuidedMotionEnabled();
     await ensureElementUnobstructed(visual);
+    if (!el.isConnected || !visual.isConnected) {
+      return { ok: false, error: `Input "${label}" left the page before filling.` };
+    }
     const r = visual.getBoundingClientRect();
     const cx = r.left + Math.min(r.width * 0.35, 80);
     const cy = r.top + r.height / 2;
@@ -1283,64 +1436,90 @@
       await glideCursorTo(cx, cy, `Filling ${label}`);
       showSpotlight(visual, `Hearth filling: ${label}`);
       await animateClickAt(cx, cy);
+      if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page before filling.` };
     }
 
-    visual.classList.add("hearth-field-filled");
     const str = String(value ?? "");
+    const markFilled = () => {
+      if (visual.isConnected) visual.classList.add("hearth-field-filled");
+      return { ok: true, label };
+    };
 
     if (codeKind) {
       const ok = setCodeEditorValue(el, codeKind, str);
-      return ok ? { ok: true, label } : { ok: false, error: `Could not update ${codeKind} editor "${label}".` };
+      return ok ? markFilled() : { ok: false, error: `Could not update ${codeKind} editor "${label}".` };
     }
 
     if (isAnt) {
       const antRes = await fillAntSelect(el, str, guided);
-      return antRes.ok ? { ok: true, label } : antRes;
+      return antRes.ok ? markFilled() : antRes;
     }
 
     if (isAria && tag !== "INPUT" && tag !== "SELECT") {
       const role = (el.getAttribute("role") || "").toLowerCase();
       if (role === "switch" || role === "checkbox" || role === "radio") {
+        if (isSubmitGuarded(el) || isSubmitGuarded(visual)) {
+          return { ok: false, error: `Stopped before toggling submit-guarded control "${label}".` };
+        }
         const wantChecked = /^(true|1|yes|on|checked)$/i.test(str.trim());
         const isChecked = el.getAttribute("aria-checked") === "true";
         if (isChecked !== wantChecked) el.click();
-        return { ok: true, label };
+        return markFilled();
       }
       if (role === "combobox" || role === "listbox") {
         const antHost = el.closest(".ant-select");
         if (antHost) {
           const antRes = await fillAntSelect(antHost, str, guided);
-          return antRes.ok ? { ok: true, label } : antRes;
+          return antRes.ok ? markFilled() : antRes;
         }
         el.click();
-        await sleep(guided ? 200 : 60);
-        const lower = str.trim().toLowerCase();
-        const opts = [...document.querySelectorAll("[role='option']")].filter(isDirectVisible);
-        const match = opts.find((o) => (o.textContent || "").trim().toLowerCase() === lower) || opts.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
-        if (!match) return { ok: false, error: `Option "${str}" not found in "${label}".` };
-        match.click();
-        return { ok: true, label };
+        let matched = false;
+        try {
+          await sleep(guided ? 200 : 60);
+          const lower = str.trim().toLowerCase();
+          const opts = [...document.querySelectorAll("[role='option']")].filter(isDirectVisible);
+          const match = opts.find((o) => (o.textContent || "").trim().toLowerCase() === lower) || opts.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
+          if (!match) return { ok: false, error: `Option "${str}" not found in "${label}".` };
+          match.click();
+          matched = true;
+          return markFilled();
+        } finally {
+          if (!matched) {
+            try {
+              document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            } catch {}
+          }
+        }
       }
+      if (role === "slider" || role === "spinbutton") {
+        return { ok: false, error: `Custom ARIA ${role} "${label}" must be adjusted directly on screen.` };
+      }
+      return { ok: false, error: `Unsupported custom ARIA control "${label}" (role=${role}).` };
     }
 
     if (isCE) {
       el.click();
       await sleep(guided ? 120 : 40);
+      if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page before filling.` };
       el.focus();
       if (!guided) {
         setContentEditableValue(el, str, { emitChange: true });
       } else {
         const step = str.length > 90 ? Math.max(4, Math.ceil(str.length / 22)) : Math.max(1, Math.ceil(str.length / 18));
         for (let i = step; i < str.length; i += step) {
+          if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page mid-fill.` };
           setContentEditableValue(el, str.slice(0, i), { emitChange: false });
           await sleep(22);
         }
         setContentEditableValue(el, str, { emitChange: true });
       }
-      return { ok: true, label };
+      return markFilled();
     }
 
     if (tag === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+      if (isSubmitGuarded(el) || isSubmitGuarded(visual)) {
+        return { ok: false, error: `Stopped before toggling submit-guarded control "${label}".` };
+      }
       const wantChecked = /^(true|1|yes|on|checked)$/i.test(str.trim());
       if (el.checked !== wantChecked) {
         // Click visible proxy label if native input is visually hidden (Rock .rock-checkbox-icon / .custom-control-input)
@@ -1353,7 +1532,7 @@
           el.dispatchEvent(new Event("change", { bubbles: true }));
         }
       }
-      return { ok: true, label };
+      return markFilled();
     }
 
     if (tag === "SELECT") {
@@ -1370,22 +1549,27 @@
         }
       } catch {}
       if (guided) await sleep(160);
-      return { ok: true, label };
+      return markFilled();
     }
 
     el.focus();
     if (!guided) {
-      setNativeValue(el, str, { emitChange: true });
+      if (!setNativeValue(el, str, { emitChange: true })) {
+        return { ok: false, error: `Control "${label}" does not accept direct text input.` };
+      }
     } else {
       // Emit input events during visual typing, and emit change ONCE at final value (avoids WebForms AutoPostBack firing mid-typing)
       const step = str.length > 90 ? Math.max(4, Math.ceil(str.length / 22)) : Math.max(1, Math.ceil(str.length / 18));
       for (let i = step; i < str.length; i += step) {
-        setNativeValue(el, str.slice(0, i), { emitChange: false });
+        if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page mid-fill.` };
+        if (!setNativeValue(el, str.slice(0, i), { emitChange: false })) {
+          return { ok: false, error: `Control "${label}" does not accept direct text input.` };
+        }
         await sleep(22);
       }
       setNativeValue(el, str, { emitChange: true });
     }
-    return { ok: true, label };
+    return markFilled();
   }
 
   function validateSameOriginRoute(rawRoute) {
@@ -1408,27 +1592,35 @@
   }
 
   function findNearestSubmitControl(filledEl) {
+    // Only auto-recommend positive commit controls (Save/Submit/Send/Publish/Approve) — NEVER destructive Delete/Remove/Reset!
     const scope = filledEl?.closest("form, .modal, .panel") || document;
-    const candidates = [...scope.querySelectorAll("button, a.btn, input[type='submit'], input[type='button'], [role='button']")].filter(
-      (el) => isVisible(el) && isSubmitGuarded(el)
+    const candidates = [...scope.querySelectorAll(BUTTON_SELECTOR)].filter(
+      (el) => isVisible(el) && isPositiveCommitControl(el)
     );
     if (candidates.length) return candidates[0];
     if (scope !== document) {
-      return [...document.querySelectorAll("button, a.btn, input[type='submit'], input[type='button'], [role='button']")].find(
-        (el) => isVisible(el) && isSubmitGuarded(el)
+      return [...document.querySelectorAll(BUTTON_SELECTOR)].find(
+        (el) => isVisible(el) && isPositiveCommitControl(el)
       ) || null;
     }
     return null;
   }
 
   async function runPlan(plan) {
+    const myPlanId = ++activePlanId;
+    activePlanRunning = true;
     const log = [];
     cursorPos = null;
     clearTimeout(dodgeRestoreTimer);
     let stoppedOnSubmit = false;
     let lastFilledEl = null;
+    const isAborted = () => myPlanId !== activePlanId;
     try {
       for (const step of plan?.steps || []) {
+        if (isAborted()) {
+          log.push("Plan cancelled by user.");
+          return { ok: false, aborted: true, log };
+        }
         if (step.type === "navigate" && step.route) {
           const check = validateSameOriginRoute(step.route);
           if (!check.ok) {
@@ -1446,6 +1638,7 @@
           return { ok: true, navigating: true, log };
         } else if (step.type === "click") {
           const res = await clickSafe(step.target);
+          if (isAborted()) return { ok: false, aborted: true, log };
           log.push(res.message || res.error);
           if (res.stoppedBeforeSubmit) {
             stoppedOnSubmit = true;
@@ -1454,6 +1647,7 @@
         } else if (step.type === "fill") {
           const elBefore = findElement(step.target);
           const res = await fillField(step.target, step.value);
+          if (isAborted()) return { ok: false, aborted: true, log };
           if (res.ok && elBefore) lastFilledEl = elBefore;
           log.push(res.ok ? `Filled "${res.label}"` : res.error);
         } else if (step.type === "window") {
@@ -1469,14 +1663,17 @@
             log.push(`Could not locate submit target "${step.target}" — stopped safely.`);
             return { ok: false, stoppedBeforeSubmit: true, log };
           }
-          const interactive = el.closest("button, a, input, [role='button']") || el;
+          const interactive = el.closest(INTERACTIVE_ANCESTOR_SELECTOR) || el;
+          const visual = getVisualTarget(interactive) || interactive;
           const label = elementLabel(interactive);
-          await ensureElementUnobstructed(interactive);
-          const r = interactive.getBoundingClientRect();
+          await ensureElementUnobstructed(visual);
+          if (isAborted()) return { ok: false, aborted: true, log };
+          const r = visual.getBoundingClientRect();
           if (isGuidedMotionEnabled()) {
             await glideCursorTo(Math.max(12, r.left - 8), r.top + r.height / 2, `Review & click "${label}"`, { submitStop: true });
           }
-          showSpotlight(interactive, step.banner || `Ready for your review — click "${label}"`, { submitStop: true });
+          if (isAborted()) return { ok: false, aborted: true, log };
+          showSpotlight(visual, step.banner || `Ready for your review — click "${label}"`, { submitStop: true });
           log.push(`Stopped right before "${label}" for human review`);
           stoppedOnSubmit = true;
           return { ok: true, stoppedBeforeSubmit: true, submitLabel: label, log };
@@ -1484,35 +1681,49 @@
       }
 
       // Mechanical invariant: if form fields were filled without an explicit stop_before_submit step,
-      // automatically spotlight the form's submit-guarded button so the human always reviews before saving.
-      if (lastFilledEl && !stoppedOnSubmit) {
+      // automatically spotlight the form's positive commit button (never Delete/Reset) so the human always reviews before saving.
+      if (lastFilledEl && !stoppedOnSubmit && !isAborted()) {
         const submitEl = findNearestSubmitControl(lastFilledEl);
         if (submitEl) {
+          const visual = getVisualTarget(submitEl) || submitEl;
           const label = elementLabel(submitEl);
-          await ensureElementUnobstructed(submitEl);
-          const r = submitEl.getBoundingClientRect();
+          await ensureElementUnobstructed(visual);
+          if (isAborted()) return { ok: false, aborted: true, log };
+          const r = visual.getBoundingClientRect();
           if (isGuidedMotionEnabled()) {
             await glideCursorTo(Math.max(12, r.left - 8), r.top + r.height / 2, `Review & click "${label}"`, { submitStop: true });
           }
-          showSpotlight(submitEl, `Ready for your review — click "${label}"`, { submitStop: true });
+          if (isAborted()) return { ok: false, aborted: true, log };
+          showSpotlight(visual, `Ready for your review — click "${label}"`, { submitStop: true });
           log.push(`Auto-stopped before "${label}" for human review`);
           stoppedOnSubmit = true;
           return { ok: true, stoppedBeforeSubmit: true, submitLabel: label, log };
         }
       }
 
-      hideCursorSoon(900);
+      if (!isAborted()) hideCursorSoon(900);
       return { ok: true, stoppedBeforeSubmit: false, log };
     } finally {
-      if (!stoppedOnSubmit) {
-        clearSpotlight();
-        dodgeRestoreTimer = setTimeout(resetDrawerDodge, 1200);
+      if (myPlanId === activePlanId) {
+        activePlanRunning = false;
+        if (!stoppedOnSubmit) {
+          clearSpotlight();
+          dodgeRestoreTimer = setTimeout(resetDrawerDodge, 1200);
+        }
       }
     }
   }
 
   function escapeMdCell(s) {
-    return String(s ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
+    return String(s ?? "")
+      .replace(/\\/g, "\\\\")
+      .replace(/([|`*[\]()])/g, "\\$1")
+      .replace(/\r?\n/g, " ")
+      .trim();
+  }
+
+  function escapeMdCode(s) {
+    return String(s ?? "").replace(/`/g, "'").replace(/\r?\n/g, " ").trim();
   }
 
   function formatPageIndexMarkdown(idx) {
@@ -1525,11 +1736,11 @@
     if (idx.groupId) ids.push(`Group \`#${idx.groupId}\``);
     if (idx.blockId) ids.push(`Block \`#${idx.blockId}\``);
 
-    lines.push(`**Current Page:** ${idx.heading || idx.title || idx.pathname}`);
-    lines.push(`- **URL:** \`${idx.url}\``);
+    lines.push(`**Current Page:** ${escapeMdCell(idx.heading || idx.title || idx.pathname)}`);
+    lines.push(`- **URL:** \`${escapeMdCode(idx.url)}\``);
     if (ids.length) lines.push(`- **Rock Context:** ${ids.join(" · ")}`);
-    if (idx.breadcrumbs?.length) lines.push(`- **Path:** ${idx.breadcrumbs.join(" > ")}`);
-    if (idx.activeModal) lines.push(`- **Open Dialog:** ${idx.activeModal}`);
+    if (idx.breadcrumbs?.length) lines.push(`- **Path:** ${idx.breadcrumbs.map(escapeMdCell).join(" > ")}`);
+    if (idx.activeModal) lines.push(`- **Open Dialog:** ${escapeMdCell(idx.activeModal)}`);
     lines.push(
       `- **Indexed Controls:** ${idx.summary.buttons} action(s) (${idx.summary.submitGuarded} submit-guarded), ${idx.summary.links} link(s), ${idx.summary.inputs} input(s)${idx.summary.tabs ? `, ${idx.summary.tabs} tab(s)` : ""}`
     );
@@ -1549,20 +1760,20 @@
       for (const f of idx.inputs.slice(0, 20)) {
         const typeDesc = f.tag === "select" ? "select" : f.tag === "textarea" ? "textarea" : f.type || "text";
         const detail = f.options?.length
-          ? `options: ${f.options.slice(0, 6).join(", ")}${f.options.length > 6 ? "…" : ""}`
+          ? `options: ${escapeMdCell(f.options.slice(0, 6).join(", "))}${f.options.length > 6 ? "…" : ""}`
           : f.value
-          ? `\`${f.value.slice(0, 48)}\``
+          ? `\`${escapeMdCode(f.value.slice(0, 48))}\``
           : f.placeholder
-          ? `placeholder: ${f.placeholder.slice(0, 48)}`
+          ? `placeholder: ${escapeMdCell(f.placeholder.slice(0, 48))}`
           : "(empty)";
-        lines.push(`| \`${f.ref}\` | ${escapeMdCell(f.label)}${f.required ? " *" : ""} | ${typeDesc} | ${escapeMdCell(detail)} |`);
+        lines.push(`| \`${f.ref}\` | ${escapeMdCell(f.label)}${f.required ? " *" : ""} | ${escapeMdCell(typeDesc)} | ${detail} |`);
       }
     }
 
     if (idx.links.length) {
       lines.push("", "**Visible Links**", "", "| Ref | Label | Destination |", "|---|---|---|");
       for (const l of idx.links.slice(0, 16)) {
-        lines.push(`| \`${l.ref}\` | ${escapeMdCell(l.label)} | \`${escapeMdCell(l.href)}\` |`);
+        lines.push(`| \`${l.ref}\` | ${escapeMdCell(l.label)} | \`${escapeMdCode(l.href)}\` |`);
       }
       if (idx.links.length > 16) {
         lines.push(`*Showing 16 of ${idx.links.length} links.*`);
@@ -1578,9 +1789,9 @@
 
   function formatLocationMarkdown(idx) {
     const lines = [
-      `**Location:** ${idx.heading || idx.title || idx.pathname}`,
-      `- **Full URL:** \`${idx.url}\``,
-      `- **Route:** \`${idx.route}\``,
+      `**Location:** ${escapeMdCell(idx.heading || idx.title || idx.pathname)}`,
+      `- **Full URL:** \`${escapeMdCode(idx.url)}\``,
+      `- **Route:** \`${escapeMdCode(idx.route)}\``,
     ];
     if (idx.pageId) lines.push(`- **Page ID:** \`${idx.pageId}\``);
     if (idx.personId) lines.push(`- **Person ID:** \`${idx.personId}\``);
@@ -1590,10 +1801,10 @@
     if (idx.blockId) lines.push(`- **Block ID:** \`${idx.blockId}\``);
     const qKeys = Object.keys(idx.queryParams || {});
     if (qKeys.length) {
-      lines.push(`- **Query Params:** ${qKeys.map((k) => `\`${k}=${idx.queryParams[k]}\``).join(", ")}`);
+      lines.push(`- **Query Params:** ${qKeys.map((k) => `\`${escapeMdCode(k)}=${escapeMdCode(idx.queryParams[k])}\``).join(", ")}`);
     }
-    if (idx.breadcrumbs?.length) lines.push(`- **Breadcrumbs:** ${idx.breadcrumbs.join(" > ")}`);
-    if (idx.activeModal) lines.push(`- **Open Dialog:** ${idx.activeModal}`);
+    if (idx.breadcrumbs?.length) lines.push(`- **Breadcrumbs:** ${idx.breadcrumbs.map(escapeMdCell).join(" > ")}`);
+    if (idx.activeModal) lines.push(`- **Open Dialog:** ${escapeMdCell(idx.activeModal)}`);
     return lines.join("\n");
   }
 
@@ -1601,13 +1812,13 @@
     const text = String(rawPrompt || "").trim();
     if (!text || text.length > 240) return null;
 
-    const currentRoute = location.pathname + location.search;
+    const currentRoute = redactUrlString(location.pathname + location.search);
     if (isFencedRoute(currentRoute)) {
       return {
         handled: true,
         local: true,
         fenced: true,
-        reply: `Hearth is disabled on \`${currentRoute}\` in Phase 1. Giving, Finance, and Sunday Check-In remain strictly isolated.`,
+        reply: `Hearth is disabled on \`${escapeMdCode(currentRoute)}\` in Phase 1. Giving, Finance, and Sunday Check-In remain strictly isolated.`,
       };
     }
 
@@ -1660,7 +1871,7 @@
         domPlan: { steps: [{ type: "back" }] },
       };
     }
-    const directNav = text.match(/^(?:go\s+to|navigate\s+to|open)\s+(\/[^\s]+)\.?$/i);
+    const directNav = text.match(/^(?:go\s+to|navigate\s+to|open)\s+(\/[^\s]+?)\.?$/i);
     if (directNav) {
       const check = validateSameOriginRoute(directNav[1]);
       if (!check.ok) {
@@ -1669,7 +1880,7 @@
       return {
         handled: true,
         local: true,
-        reply: `Opening \`${check.href}\`.`,
+        reply: `Opening \`${escapeMdCode(check.href)}\`.`,
         domPlan: { steps: [{ type: "navigate", route: check.href }] },
       };
     }
@@ -1705,7 +1916,16 @@
   let domNotifyTimer = null;
   function notifyDomChanged() {
     clearTimeout(domNotifyTimer);
+    // Avoid layout thrashing on busy Rock pages when Hearth drawer is closed or mid-plan
+    if (activePlanRunning || !getDrawerRect()) {
+      cachedPageIndex = null;
+      return;
+    }
     domNotifyTimer = setTimeout(() => {
+      if (activePlanRunning || !getDrawerRect()) {
+        cachedPageIndex = null;
+        return;
+      }
       const idx = indexPage();
       window.dispatchEvent(new CustomEvent("hearth:dom-updated", { detail: idx }));
     }, 180);
@@ -1769,6 +1989,8 @@
     setGuidedMotionEnabled,
     setFencedRoutes,
     isFencedRoute,
+    validateSameOriginRoute,
+    redactUrlString,
     startDomObserver,
     glideCursorTo,
     ensureElementUnobstructed,
