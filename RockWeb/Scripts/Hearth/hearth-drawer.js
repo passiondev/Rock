@@ -176,6 +176,8 @@
     audit: [],
     busy: false,
     savingConfig: false,
+    sendingFeedback: false,
+    feedbackNotice: null,
     statusError: null,
     configNotice: null,
     messages: loadStoredMessages(),
@@ -1240,6 +1242,23 @@
             </div>
           </div>
         </div>
+        <div class="group">
+          <span class="label">Send Hearth Feedback</span>
+          <div class="card">
+            <select class="cfg-field" id="fb-category" aria-label="Feedback category">
+              <option value="MissingTool">Missing Rock tool or screen support</option>
+              <option value="ConfusingReply">Confusing or slow reply</option>
+              <option value="PermissionWall">Permission wall</option>
+              <option value="Bug">Bug</option>
+              <option value="Idea">Idea</option>
+            </select>
+            <input class="cfg-field" id="fb-summary" type="text" maxlength="160" placeholder="Short summary (e.g., Add Group Attendance lookup)…" />
+            <div class="card-actions">
+              <button type="button" class="btn primary" id="btn-send-fb" ${state.sendingFeedback ? "disabled" : ""}>${state.sendingFeedback ? "Sending…" : "Send Feedback"}</button>
+            </div>
+            ${state.feedbackNotice ? `<div class="cache-line" style="margin-top:6px;color:var(--ink)">${esc(state.feedbackNotice)}</div>` : ""}
+          </div>
+        </div>
       `;
       bindTierAndThinkingControls(settingsPagesEl);
       settingsPagesEl.querySelector("[data-action='toggle-chips']")?.addEventListener("click", () => {
@@ -1260,6 +1279,35 @@
         state.view = "chat";
         render();
       });
+      const fbBtn = shadow.getElementById("btn-send-fb");
+      if (fbBtn) {
+        fbBtn.addEventListener("click", async () => {
+          if (state.sendingFeedback) return;
+          const category = shadow.getElementById("fb-category")?.value || "Idea";
+          const summary = shadow.getElementById("fb-summary")?.value?.trim() || "";
+          if (summary.length < 4) {
+            state.feedbackNotice = "Please enter at least 4 characters.";
+            renderSettingsView();
+            return;
+          }
+          state.sendingFeedback = true;
+          state.feedbackNotice = "Logging feedback to Passion Hearth…";
+          renderSettingsView();
+          const ctx = getLiveContext();
+          const res = await safeJsonFetch(`${API_BASE}/Feedback`, {
+            method: "POST",
+            body: { category, summary, route: ctx.route, pageId: ctx.pageId, tier: activeTier() },
+          });
+          state.sendingFeedback = false;
+          if (res.ok && res.data?.ok) {
+            if (res.data.audit) state.audit = res.data.audit;
+            state.feedbackNotice = "Logged to Passion Hearth triage queue. Thank you!";
+          } else {
+            state.feedbackNotice = `Error: ${res.data?.error || res.data?.Message || res.status}`;
+          }
+          renderSettingsView();
+        });
+      }
       return;
     }
 

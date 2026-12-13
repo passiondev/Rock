@@ -95,10 +95,25 @@ namespace Rock.Rest.Controllers
         private static readonly ConcurrentDictionary<string, PendingApproval> _approvals =
             new ConcurrentDictionary<string, PendingApproval>( StringComparer.Ordinal );
 
+        private static readonly ConcurrentDictionary<string, ApprovalExecutionRecord> _approvalExecutions =
+            new ConcurrentDictionary<string, ApprovalExecutionRecord>( StringComparer.Ordinal );
+
         private static readonly ConcurrentQueue<AuditEntry> _auditLog = new ConcurrentQueue<AuditEntry>();
 
         private static readonly ConcurrentDictionary<string, DailyUsageBucket> _dailyUsage =
             new ConcurrentDictionary<string, DailyUsageBucket>( StringComparer.Ordinal );
+
+        private static readonly Guid _hearthChannelGuid = new Guid( "8F7B2C14-9D31-4E55-A208-7B4E3C91F601" );
+        private static readonly Guid _hearthCompTurnsGuid = new Guid( "8F7B2C14-9D31-4E55-A208-7B4E3C91F602" );
+        private static readonly Guid _hearthCompApprovalsGuid = new Guid( "8F7B2C14-9D31-4E55-A208-7B4E3C91F603" );
+        private static readonly Guid _hearthCompFeedbackGuid = new Guid( "8F7B2C14-9D31-4E55-A208-7B4E3C91F604" );
+        private static readonly object _interactionSetupLock = new object();
+        private static readonly ConcurrentDictionary<Guid, int> _componentIdCache = new ConcurrentDictionary<Guid, int>();
+
+        private static readonly HashSet<string> _validFeedbackCategories = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        {
+            "MissingTool", "ConfusingReply", "PermissionWall", "Bug", "Idea"
+        };
 
         private static readonly Regex _sensitivePromptRegex = new Regex(
             @"\b(giving|tithes?|donors?|donations?|contributions?|financial\s+batch(?:es)?|pastoral\s+care|counseling\s+notes?|background\s+checks?|bgc|ministrysafe|checkr|salar(?:y|ies)|hr\s+notes?|benevolence)\b",
@@ -199,16 +214,18 @@ namespace Rock.Rest.Controllers
                         ok = true,
                         enabled = false,
                         flags = flags,
-                        version = "1.0.3-staging"
+                        version = "1.0.8-staging"
                     } );
                 }
+
+                HydrateAuditFromInteractionsIfEmpty( rockContext );
 
                 return Ok( new
                 {
                     ok = true,
                     enabled = true,
                     flags = flags,
-                    version = "1.0.3-staging",
+                    version = "1.0.8-staging",
                     configured = hasKey,
                     defaultTier = defaultTier.Id,
                     defaultThinking = defaultThinking.Id,
@@ -371,6 +388,7 @@ namespace Rock.Rest.Controllers
             }
 
             int personId;
+            int? personPrimaryAliasId;
             string personFullName;
             bool isAdmin;
             FeatureFlagsDto flags;
@@ -386,6 +404,7 @@ namespace Rock.Rest.Controllers
                 }
 
                 personId = person.Id;
+                personPrimaryAliasId = person.PrimaryAliasId;
                 personFullName = person.FullName;
                 isAdmin = IsRockAdmin( person );
                 flags = ResolveFeatureFlags();
@@ -444,6 +463,17 @@ namespace Rock.Rest.Controllers
             // Deterministic zero-LLM server fast path for "open <name>'s profile" (single authorized match -> instant navigate, 0 LLM rounds!)
             if ( flags.CoBrowse && TryDeterministicPersonNavigation( prompt, personId, personFullName, safeRoute, out var fastNavReply, out var fastDomPlan ) )
             {
+                PersistHearthInteraction(
+                    _hearthCompTurnsGuid,
+                    "Chat Turns",
+                    "InstantNav",
+                    "Instant nav from " + safeRoute + " (" + ( fastDomPlan?["steps"]?[0]?["route"]?.ToString() ?? "/" ) + ")",
+                    new { route = safeRoute, tier = "Instant", thinking = "off", targetRoute = fastDomPlan?["steps"]?[0]?["route"]?.ToString() },
+                    personPrimaryAliasId,
+                    channelCustom1: "Instant",
+                    channelCustom2: safeRoute,
+                    channelCustomIndexed1: "off" );
+
                 return Ok( new
                 {
                     reply = fastNavReply,
@@ -501,10 +531,12 @@ namespace Rock.Rest.Controllers
             string capturedCopyText = null;
             string securityBanner = null;
             string finalReply = null;
+            var executedTools = new List<string>();
             var turnInputTokens = 0;
             var turnOutputTokens = 0;
             var turnCacheReadTokens = 0;
             var turnCacheWriteTokens = 0;
+            var turnUsd = 0m;
 
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 
@@ -630,6 +662,10 @@ namespace Rock.Rest.Controllers
                             }
 
                             toolResults.Add( MakeToolResult( toolUseId, exec.Payload, !exec.Ok ) );
+                            if ( !string.IsNullOrWhiteSpace( toolName ) && !executedTools.Contains( toolName ) )
+                            {
+                                executedTools.Add( toolName );
+                            }
                         }
                     }
 
@@ -652,7 +688,7 @@ namespace Rock.Rest.Controllers
             finally
             {
                 // Always reconcile reserved hold with actual spend even if round 2+ failed or timed out
-                ReconcileBudget( personId, ESTIMATED_TURN_HOLD_USD, activeTier, turnInputTokens, turnOutputTokens, turnCacheReadTokens, turnCacheWriteTokens );
+                turnUsd = ReconcileBudget( personId, ESTIMATED_TURN_HOLD_USD, activeTier, turnInputTokens, turnOutputTokens, turnCacheReadTokens, turnCacheWriteTokens );
             }
 
             if ( string.IsNullOrWhiteSpace( finalReply ) )
@@ -664,12 +700,36 @@ namespace Rock.Rest.Controllers
                         : "Done.";
             }
 
+            var turnDetail = "Completed turn on " + safeRoute + " (Level " + activeTier.Id + " / Thinking " + activeThinking.Label + ", " + turnInputTokens + " in / " + turnOutputTokens + " out / " + turnCacheReadTokens + " cached).";
             RecordAuditById(
                 personId,
                 personFullName,
                 "hearth.chat",
                 "ALLOWED",
-                "Completed turn on " + safeRoute + " (Level " + activeTier.Id + " / Thinking " + activeThinking.Label + ", " + turnInputTokens + " in / " + turnOutputTokens + " out / " + turnCacheReadTokens + " cached)." );
+                turnDetail );
+
+            PersistHearthInteraction(
+                _hearthCompTurnsGuid,
+                "Chat Turns",
+                "Chat",
+                turnDetail,
+                new
+                {
+                    route = safeRoute,
+                    pageId = request?.Context?.PageId,
+                    tier = activeTier.Id,
+                    thinking = activeThinking.Id,
+                    inTok = turnInputTokens,
+                    outTok = turnOutputTokens,
+                    cacheTok = turnCacheReadTokens,
+                    usd = Math.Round( turnUsd, 6 ),
+                    tools = executedTools
+                },
+                personPrimaryAliasId,
+                entityId: request?.Context?.PageId,
+                channelCustom1: activeTier.Id,
+                channelCustom2: safeRoute,
+                channelCustomIndexed1: activeThinking.Id );
 
             return Ok( new
             {
@@ -688,7 +748,8 @@ namespace Rock.Rest.Controllers
         }
 
         /// <summary>
-        /// Executes a single-use, user-bound approval token for a Level-1 Rock mutation, flushes Rock caches, and logs Rock History.
+        /// Executes a single-use, user-bound approval token for a Level-1 Rock mutation with server-side approval-bound idempotency,
+        /// flushes Rock caches, logs Rock History, and persists an Interaction receipt.
         /// Verifies ownership BEFORE consuming the token so cross-user probes cannot destroy another staffer's approval.
         /// </summary>
         /// <param name="request">Payload containing the single-use approval token.</param>
@@ -705,6 +766,7 @@ namespace Rock.Rest.Controllers
             }
 
             PruneExpiredApprovals();
+            PruneExpiredApprovalExecutions();
 
             using ( var rockContext = new RockContext() )
             {
@@ -723,7 +785,42 @@ namespace Rock.Rest.Controllers
 
                 var isAdmin = IsRockAdmin( person );
                 var token = ( request?.Token ?? string.Empty ).Trim();
-                if ( string.IsNullOrWhiteSpace( token ) || !_approvals.TryGetValue( token, out var peek ) )
+                if ( string.IsNullOrWhiteSpace( token ) )
+                {
+                    return Content( HttpStatusCode.BadRequest, new { ok = false, error = "Approval token is required." } );
+                }
+
+                // Server-side approval-bound idempotency check (prevents double-execution on double-clicks or network retries)
+                if ( _approvalExecutions.TryGetValue( token, out var priorExec ) )
+                {
+                    if ( priorExec.PersonId != person.Id )
+                    {
+                        RecordAudit( person, priorExec.ToolName ?? "hearth.approve", "DENIED", "Cross-user approval replay attempt blocked." );
+                        return Content( HttpStatusCode.Forbidden, new { ok = false, error = "Approval token belongs to another user." } );
+                    }
+
+                    if ( priorExec.InProgress )
+                    {
+                        return Content( HttpStatusCode.Conflict, new { ok = false, error = "This approval is currently being applied. Please wait a moment." } );
+                    }
+
+                    if ( priorExec.Completed && priorExec.Result != null )
+                    {
+                        return Ok( new
+                        {
+                            ok = true,
+                            idempotentReplay = true,
+                            approvalId = token,
+                            toolName = priorExec.ToolName,
+                            message = priorExec.Result.Message,
+                            cacheEvent = priorExec.Result.CacheEvent,
+                            tools = BuildToolManifest( person, rockContext, flags ),
+                            audit = GetRecentAuditForPerson( person.Id, isAdmin )
+                        } );
+                    }
+                }
+
+                if ( !_approvals.TryGetValue( token, out var peek ) )
                 {
                     return Content( HttpStatusCode.BadRequest, new { ok = false, error = "Approval token not found or already used." } );
                 }
@@ -741,8 +838,23 @@ namespace Rock.Rest.Controllers
                     return Content( HttpStatusCode.BadRequest, new { ok = false, error = "Approval token expired. Please propose the change again." } );
                 }
 
+                // Atomically claim execution slot bound strictly to server-side approval ID
+                var execRecord = new ApprovalExecutionRecord
+                {
+                    Token = token,
+                    PersonId = person.Id,
+                    ToolName = peek.ToolName,
+                    InProgress = true,
+                    CreatedUtc = DateTime.UtcNow
+                };
+                if ( !_approvalExecutions.TryAdd( token, execRecord ) )
+                {
+                    return Content( HttpStatusCode.Conflict, new { ok = false, error = "This approval is already being processed." } );
+                }
+
                 if ( !_approvals.TryRemove( token, out var pending ) )
                 {
+                    _approvalExecutions.TryRemove( token, out _ );
                     return Content( HttpStatusCode.BadRequest, new { ok = false, error = "Approval token was already consumed." } );
                 }
 
@@ -751,14 +863,41 @@ namespace Rock.Rest.Controllers
                     var result = CommitApprovedAction( pending, person, rockContext );
                     if ( !result.Ok )
                     {
+                        _approvalExecutions.TryRemove( token, out _ );
                         RecordAudit( person, pending.ToolName, "DENIED", result.Message );
+                        PersistHearthInteraction(
+                            _hearthCompApprovalsGuid,
+                            "Write Approvals",
+                            "ApproveDenied",
+                            pending.ToolName + ": " + result.Message,
+                            new { approvalId = token, tool = pending.ToolName, message = result.Message },
+                            person.PrimaryAliasId,
+                            channelCustom1: pending.ToolName,
+                            channelCustomIndexed1: token );
                         return Content( HttpStatusCode.Forbidden, new { ok = false, error = result.Message } );
                     }
 
+                    execRecord.Result = result;
+                    execRecord.Completed = true;
+                    execRecord.InProgress = false;
+
                     RecordAudit( person, pending.ToolName, "APPLIED", result.Message, result.CacheEvent );
+                    PersistHearthInteraction(
+                        _hearthCompApprovalsGuid,
+                        "Write Approvals",
+                        "ApproveApplied",
+                        pending.ToolName + ": " + result.Message,
+                        new { approvalId = token, tool = pending.ToolName, message = result.Message, cacheEvent = result.CacheEvent },
+                        person.PrimaryAliasId,
+                        channelCustom1: pending.ToolName,
+                        channelCustom2: result.CacheEvent,
+                        channelCustomIndexed1: token );
+
                     return Ok( new
                     {
                         ok = true,
+                        idempotentReplay = false,
+                        approvalId = token,
                         toolName = pending.ToolName,
                         message = result.Message,
                         cacheEvent = result.CacheEvent,
@@ -768,9 +907,68 @@ namespace Rock.Rest.Controllers
                 }
                 catch ( Exception ex )
                 {
+                    _approvalExecutions.TryRemove( token, out _ );
                     RecordAudit( person, pending.ToolName, "ERROR", "Commit failed: " + ex.Message.Truncate( 200 ) );
                     return Content( HttpStatusCode.InternalServerError, new { ok = false, error = "Rock rejected the update. Check Rock exception logs for details." } );
                 }
+            }
+        }
+
+        /// <summary>
+        /// Lightweight 1-call staff feedback endpoint that logs missing tools, confusing replies, or permission walls
+        /// directly into Rock Interactions (Passion Hearth -> Staff &amp; Agent Feedback) with zero LLM cost.
+        /// </summary>
+        /// <param name="request">Feedback payload.</param>
+        /// <returns>Confirmation payload with persisted Interaction ID.</returns>
+        [HttpPost]
+        [Authenticate]
+        [System.Web.Http.Route( "api/Hearth/Feedback" )]
+        [Rock.SystemGuid.RestActionGuid( "E58B2C41-7A19-4F32-8C6E-9B2D14A7E505" )]
+        public IHttpActionResult SubmitFeedback( [FromBody] FeedbackRequest request )
+        {
+            if ( !ValidateCsrfRequest( out var csrfError ) )
+            {
+                return Content( HttpStatusCode.Forbidden, new { ok = false, error = csrfError } );
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                var person = GetPerson( rockContext );
+                if ( person == null )
+                {
+                    return Unauthorized();
+                }
+
+                var flags = ResolveFeatureFlags();
+                if ( !flags.Enabled || !IsHearthEligible( person, rockContext, flags ) )
+                {
+                    return Content( HttpStatusCode.Forbidden, new { ok = false, error = "Hearth is currently disabled or restricted to Hearth Pilot." } );
+                }
+
+                var isAdmin = IsRockAdmin( person );
+                var saved = SaveHearthFeedback(
+                    person,
+                    source: "staff",
+                    rawCategory: request?.Category,
+                    rawSummary: request?.Summary,
+                    rawDetails: request?.Details,
+                    safeRoute: SanitizeRouteForContext( request?.Route ),
+                    pageId: request?.PageId,
+                    tier: request?.Tier );
+
+                if ( !saved.Ok )
+                {
+                    return BadRequest( saved.Error );
+                }
+
+                return Ok( new
+                {
+                    ok = true,
+                    feedbackId = saved.InteractionId,
+                    category = saved.Category,
+                    message = "Feedback logged to Passion Hearth triage queue.",
+                    audit = GetRecentAuditForPerson( person.Id, isAdmin )
+                } );
             }
         }
 
@@ -885,9 +1083,42 @@ namespace Rock.Rest.Controllers
                 case "search_groups":
                     return RunSearchGroups( input, person, rockContext );
 
+                case "submit_feedback":
+                    return RunSubmitFeedback( input, person, safeRoute, pageCtx );
+
                 default:
                     return new ToolExecResult { Ok = false, Payload = new { error = "Unknown tool: " + toolName } };
             }
+        }
+
+        private ToolExecResult RunSubmitFeedback( JObject input, Person caller, string safeRoute, PageContextDto pageCtx )
+        {
+            var saved = SaveHearthFeedback(
+                caller,
+                source: "agent",
+                rawCategory: input["category"]?.ToString(),
+                rawSummary: input["summary"]?.ToString(),
+                rawDetails: input["details"]?.ToString(),
+                safeRoute: safeRoute,
+                pageId: pageCtx?.PageId,
+                tier: null );
+
+            if ( !saved.Ok )
+            {
+                return new ToolExecResult { Ok = false, Payload = new { error = saved.Error } };
+            }
+
+            return new ToolExecResult
+            {
+                Ok = true,
+                Payload = new
+                {
+                    logged = true,
+                    feedbackId = saved.InteractionId,
+                    category = saved.Category,
+                    message = "Feedback logged to Passion Hearth triage queue."
+                }
+            };
         }
 
         private ToolExecResult RunSearchPeople( JObject input, Person caller, RockContext rockContext )
@@ -2115,7 +2346,17 @@ namespace Rock.Rest.Controllers
                 MakeToolSchema(
                     "search_groups",
                     "Search active non-security Rock Groups.",
-                    new JObject { ["query"] = new JObject { ["type"] = "string" } } )
+                    new JObject { ["query"] = new JObject { ["type"] = "string" } } ),
+                MakeToolSchema(
+                    "submit_feedback",
+                    "Log a missing Rock tool, confusing reply, permission wall, bug, or idea to the Passion Hearth triage queue.",
+                    new JObject
+                    {
+                        ["category"] = new JObject { ["type"] = "string", ["enum"] = new JArray( "MissingTool", "ConfusingReply", "PermissionWall", "Bug", "Idea" ) },
+                        ["summary"] = new JObject { ["type"] = "string" },
+                        ["details"] = new JObject { ["type"] = "string" }
+                    },
+                    "category", "summary" )
             };
 
             var arr = new JArray();
@@ -2824,6 +3065,7 @@ namespace Rock.Rest.Controllers
                 new ToolManifestDto { Name = "list_shortlinks", Label = "List Shortlinks", Kind = "read", Allowed = true },
                 new ToolManifestDto { Name = "list_connection_requests", Label = "List Connection Requests", Kind = "read", Allowed = true },
                 new ToolManifestDto { Name = "diagnose_workflows_and_exceptions", Label = "Diagnose Workflows & Exceptions", Kind = "read", Allowed = true },
+                new ToolManifestDto { Name = "submit_feedback", Label = "Submit Hearth Feedback", Kind = "feedback", Allowed = true },
                 new ToolManifestDto { Name = "propose_connection_status_update", Label = "Update Connection Request (Approval)", Kind = "write", Allowed = effectiveFlags.WriteApprovals },
                 new ToolManifestDto { Name = "propose_shortlink_upsert", Label = "Create / Edit Shortlink (Approval)", Kind = "write", Allowed = effectiveFlags.WriteApprovals && canEditSite },
                 new ToolManifestDto { Name = "propose_html_content_edit", Label = "Edit HtmlContent Block (Approval)", Kind = "write", Allowed = effectiveFlags.WriteApprovals && canEditSite }
@@ -2939,6 +3181,228 @@ namespace Rock.Rest.Controllers
                 {
                     _approvals.TryRemove( kv.Key, out _ );
                 }
+            }
+        }
+
+        private static void PruneExpiredApprovalExecutions()
+        {
+            var cutoff = DateTime.UtcNow.AddMinutes( -30 );
+            foreach ( var kv in _approvalExecutions )
+            {
+                if ( !kv.Value.InProgress && kv.Value.CreatedUtc < cutoff )
+                {
+                    _approvalExecutions.TryRemove( kv.Key, out _ );
+                }
+            }
+        }
+
+        private static FeedbackSaveResult SaveHearthFeedback(
+            Person caller,
+            string source,
+            string rawCategory,
+            string rawSummary,
+            string rawDetails,
+            string safeRoute,
+            int? pageId,
+            string tier )
+        {
+            var category = ( rawCategory ?? "Idea" ).Trim();
+            if ( !_validFeedbackCategories.Contains( category ) )
+            {
+                return new FeedbackSaveResult { Ok = false, Error = "Category must be one of: MissingTool, ConfusingReply, PermissionWall, Bug, Idea." };
+            }
+
+            // Normalize canonical casing
+            category = _validFeedbackCategories.First( c => string.Equals( c, category, StringComparison.OrdinalIgnoreCase ) );
+
+            var summary = RedactSecrets( ( rawSummary ?? string.Empty ).Trim() ).Truncate( 160 );
+            if ( string.IsNullOrWhiteSpace( summary ) || summary.Length < 4 )
+            {
+                return new FeedbackSaveResult { Ok = false, Error = "Please include a short feedback summary (at least 4 characters)." };
+            }
+
+            var details = RedactSecrets( ( rawDetails ?? string.Empty ).Trim() ).Truncate( 1000 );
+            if ( IsSensitiveText( summary ) || IsSensitiveText( details ) )
+            {
+                RecordAudit( caller, "submit_feedback", "BLOCKED", "Blocked sensitive content inside feedback submission." );
+                return new FeedbackSaveResult { Ok = false, Error = "Blocked by Level-1 Sensitive Fence: please omit Giving, Pastoral Care, HR, or BGC details from feedback." };
+            }
+
+            var safeSource = string.Equals( source, "agent", StringComparison.OrdinalIgnoreCase ) ? "agent" : "staff";
+            var interactionId = PersistHearthInteraction(
+                _hearthCompFeedbackGuid,
+                "Staff & Agent Feedback",
+                category,
+                "[" + safeSource + "/" + category + "] " + summary,
+                new
+                {
+                    source = safeSource,
+                    category = category,
+                    summary = summary,
+                    details = details,
+                    route = safeRoute,
+                    pageId = pageId,
+                    tier = tier
+                },
+                caller?.PrimaryAliasId,
+                entityId: pageId,
+                channelCustom1: safeSource,
+                channelCustom2: safeRoute,
+                channelCustomIndexed1: category );
+
+            RecordAudit( caller, "submit_feedback", "APPLIED", "[" + safeSource + "/" + category + "] " + summary );
+            return new FeedbackSaveResult { Ok = true, Category = category, InteractionId = interactionId };
+        }
+
+        private static int? EnsureHearthComponentId( RockContext rockContext, Guid componentGuid, string componentName )
+        {
+            if ( _componentIdCache.TryGetValue( componentGuid, out var cachedId ) && cachedId > 0 )
+            {
+                return cachedId;
+            }
+
+            lock ( _interactionSetupLock )
+            {
+                if ( _componentIdCache.TryGetValue( componentGuid, out cachedId ) && cachedId > 0 )
+                {
+                    return cachedId;
+                }
+
+                var channelService = new InteractionChannelService( rockContext );
+                var channel = channelService.Get( _hearthChannelGuid );
+                if ( channel == null )
+                {
+                    var mediumId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.INTERACTIONCHANNELTYPE_SYSTEM_EVENTS.AsGuid() )?.Id;
+                    channel = new InteractionChannel
+                    {
+                        Guid = _hearthChannelGuid,
+                        Name = "Passion Hearth",
+                        ChannelTypeMediumValueId = mediumId,
+                        UsesSession = false,
+                        IsActive = true,
+                        InteractionCustom1Label = "Tier / Source",
+                        InteractionCustom2Label = "Route",
+                        InteractionCustomIndexed1Label = "Key"
+                    };
+                    channelService.Add( channel );
+                    rockContext.SaveChanges();
+                }
+
+                var compService = new InteractionComponentService( rockContext );
+                var comp = compService.Get( componentGuid );
+                if ( comp == null )
+                {
+                    comp = new InteractionComponent
+                    {
+                        Guid = componentGuid,
+                        Name = componentName,
+                        InteractionChannelId = channel.Id
+                    };
+                    compService.Add( comp );
+                    rockContext.SaveChanges();
+                }
+
+                _componentIdCache[componentGuid] = comp.Id;
+                return comp.Id;
+            }
+        }
+
+        private static int? PersistHearthInteraction(
+            Guid componentGuid,
+            string componentName,
+            string operation,
+            string summary,
+            object dataObj,
+            int? personAliasId,
+            int? entityId = null,
+            string channelCustom1 = null,
+            string channelCustom2 = null,
+            string channelCustomIndexed1 = null )
+        {
+            try
+            {
+                using ( var ctx = new RockContext() )
+                {
+                    var componentId = EnsureHearthComponentId( ctx, componentGuid, componentName );
+                    if ( !componentId.HasValue )
+                    {
+                        return null;
+                    }
+
+                    var interaction = new Interaction
+                    {
+                        InteractionDateTime = RockDateTime.Now,
+                        InteractionComponentId = componentId.Value,
+                        Operation = ( operation ?? "Event" ).Truncate( 25 ),
+                        InteractionSummary = ( summary ?? string.Empty ).Truncate( 500 ),
+                        InteractionData = dataObj != null ? JsonConvert.SerializeObject( dataObj ).Truncate( 4000 ) : null,
+                        PersonAliasId = personAliasId,
+                        EntityId = entityId,
+                        ChannelCustom1 = channelCustom1?.Truncate( 500 ),
+                        ChannelCustom2 = channelCustom2?.Truncate( 2000 ),
+                        ChannelCustomIndexed1 = channelCustomIndexed1?.Truncate( 255 )
+                    };
+
+                    new InteractionService( ctx ).Add( interaction );
+                    ctx.SaveChanges();
+                    return interaction.Id;
+                }
+            }
+            catch
+            {
+                // Telemetry persistence must never break live Hearth turns
+                return null;
+            }
+        }
+
+        private static void HydrateAuditFromInteractionsIfEmpty( RockContext rockContext )
+        {
+            if ( !_auditLog.IsEmpty )
+            {
+                return;
+            }
+
+            try
+            {
+                var rows = new InteractionService( rockContext ).Queryable()
+                    .AsNoTracking()
+                    .Where( i => i.InteractionComponent.InteractionChannel.Guid == _hearthChannelGuid )
+                    .OrderByDescending( i => i.InteractionDateTime )
+                    .Take( 20 )
+                    .Select( i => new
+                    {
+                        PersonId = i.PersonAlias != null ? i.PersonAlias.PersonId : 0,
+                        FirstName = i.PersonAlias != null && i.PersonAlias.Person != null ? i.PersonAlias.Person.NickName : null,
+                        LastName = i.PersonAlias != null && i.PersonAlias.Person != null ? i.PersonAlias.Person.LastName : null,
+                        ComponentName = i.InteractionComponent.Name,
+                        i.Operation,
+                        i.InteractionSummary,
+                        i.InteractionDateTime
+                    } )
+                    .ToList();
+
+                foreach ( var r in rows.AsEnumerable().Reverse() )
+                {
+                    var fullName = string.Join( " ", new[] { r.FirstName, r.LastName }.Where( s => !string.IsNullOrWhiteSpace( s ) ) );
+                    var decision = string.Equals( r.Operation, "ApproveDenied", StringComparison.OrdinalIgnoreCase )
+                        ? "DENIED"
+                        : string.Equals( r.Operation, "ApproveApplied", StringComparison.OrdinalIgnoreCase ) || r.ComponentName == "Staff & Agent Feedback"
+                            ? "APPLIED"
+                            : "ALLOWED";
+                    _auditLog.Enqueue( new AuditEntry
+                    {
+                        PersonId = r.PersonId,
+                        ActorName = string.IsNullOrWhiteSpace( fullName ) ? "Staff" : fullName,
+                        ToolName = r.ComponentName == "Staff & Agent Feedback" ? "submit_feedback" : "hearth." + ( r.Operation ?? "event" ).ToLowerInvariant(),
+                        Decision = decision,
+                        Detail = r.InteractionSummary ?? string.Empty,
+                        CreatedAt = r.InteractionDateTime.ToString( "yyyy-MM-dd HH:mm:ss" )
+                    } );
+                }
+            }
+            catch
+            {
+                // Cold-start hydration is best-effort
             }
         }
 
@@ -3076,6 +3540,47 @@ namespace Rock.Rest.Controllers
         {
             /// <summary>Single-use approval token.</summary>
             public string Token { get; set; }
+        }
+
+        /// <summary>Request body for <c>POST api/Hearth/Feedback</c>.</summary>
+        public class FeedbackRequest
+        {
+            /// <summary>Feedback category (MissingTool, ConfusingReply, PermissionWall, Bug, Idea).</summary>
+            public string Category { get; set; }
+
+            /// <summary>Short summary of the feedback.</summary>
+            public string Summary { get; set; }
+
+            /// <summary>Optional extended details.</summary>
+            public string Details { get; set; }
+
+            /// <summary>Current CONNECT route.</summary>
+            public string Route { get; set; }
+
+            /// <summary>Detected Rock PageId.</summary>
+            public int? PageId { get; set; }
+
+            /// <summary>Active Hearth tier letter (B, A, S, S+).</summary>
+            public string Tier { get; set; }
+        }
+
+        private class ApprovalExecutionRecord
+        {
+            public string Token { get; set; }
+            public int PersonId { get; set; }
+            public string ToolName { get; set; }
+            public volatile bool InProgress;
+            public volatile bool Completed;
+            public CommitResult Result { get; set; }
+            public DateTime CreatedUtc { get; set; }
+        }
+
+        private class FeedbackSaveResult
+        {
+            public bool Ok { get; set; }
+            public string Category { get; set; }
+            public int? InteractionId { get; set; }
+            public string Error { get; set; }
         }
 
         private class FeatureFlagsDto

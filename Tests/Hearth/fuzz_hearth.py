@@ -124,6 +124,14 @@ def main() -> int:
                         "audit": [],
                     }),
                 )
+            elif url.endswith("/api/Hearth/Feedback"):
+                fb_json = route.request.post_data_json or {}
+                chat_mode["last_feedback"] = fb_json
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"ok": True, "feedbackId": 901, "category": fb_json.get("category") or "Idea"}),
+                )
             elif url.endswith("/api/Hearth/Chat"):
                 chat_mode["calls"] = chat_mode.get("calls", 0) + 1
                 if chat_mode["kind"] == "html_502":
@@ -312,6 +320,12 @@ def main() -> int:
             const tabs = [...sr.querySelectorAll('[data-settings-tab]')].map(b => b.dataset.settingsTab);
             sr.querySelector('[data-settings-tab="experience"]')?.click();
             const hasResetWin = !!sr.querySelector('[data-action="reset-window"]');
+            const hasFbInput = !!sr.getElementById('fb-summary');
+            if (hasFbInput) {
+                sr.getElementById('fb-category').value = 'MissingTool';
+                sr.getElementById('fb-summary').value = 'Need group attendance tool';
+                sr.getElementById('btn-send-fb')?.click();
+            }
             sr.querySelector('[data-settings-tab="safety"]')?.click();
             const hasSafety = sr.getElementById('settings-pages').textContent.includes('Tool Manifest');
             sr.querySelector('[data-settings-tab="admin"]')?.click();
@@ -319,14 +333,17 @@ def main() -> int:
             const leaksModel = /\\b(haiku|sonnet|opus|fable|claude-)\\b/i.test(sr.textContent || '');
             sr.getElementById('btn-settings-back').click();
             const backToChat = !sr.getElementById('chat-view').classList.contains('hidden');
-            return { popOpen, quickAfter, tabs, hasResetWin, hasSafety, adminFlags, leaksModel, backToChat };
+            return { popOpen, quickAfter, tabs, hasResetWin, hasFbInput, hasSafety, adminFlags, leaksModel, backToChat };
         }""")
+        page.wait_for_timeout(150)
         if not (
             settings_check["popOpen"]
             and "S" in settings_check["quickAfter"]
             and "High" in settings_check["quickAfter"]
             and settings_check["tabs"] == ["model", "experience", "safety", "admin"]
             and settings_check["hasResetWin"]
+            and settings_check["hasFbInput"]
+            and (chat_mode.get("last_feedback") or {}).get("category") == "MissingTool"
             and settings_check["hasSafety"]
             and settings_check["adminFlags"] == 4
             and not settings_check["leaksModel"]

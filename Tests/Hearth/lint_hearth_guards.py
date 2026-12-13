@@ -151,6 +151,14 @@ def check_cs(src: str) -> list[str]:
     if "HasTerminalNavigationStep" not in src:
         errs.append("CS:Chat [nav-roundtrip-shortcircuit] Must short-circuit tool loop via HasTerminalNavigationStep when navigate/back is queued")
 
+    # 18. Server-side approval-bound idempotency, persistent Interaction telemetry, and submit_feedback tool
+    if "_approvalExecutions" not in src or "idempotentReplay" not in src:
+        errs.append("CS:Approve [approval-idempotency] Must enforce server-side approval-bound idempotency via _approvalExecutions")
+    if "PersistHearthInteraction" not in src or "HydrateAuditFromInteractionsIfEmpty" not in src:
+        errs.append("CS [persistent-interaction-telemetry] Must persist turns/approvals/feedback to Rock Interaction and hydrate cold-start audit")
+    if '"submit_feedback"' not in src or 'api/Hearth/Feedback' not in src:
+        errs.append("CS [submit-feedback] Must expose submit_feedback tool and POST api/Hearth/Feedback endpoint")
+
     return errs
 
 
