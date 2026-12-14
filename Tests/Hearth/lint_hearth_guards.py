@@ -212,6 +212,8 @@ def check_cs(src: str) -> list[str]:
         errs.append("CS [persistent-interaction-telemetry] Must persist turns/approvals/feedback to Rock Interaction and hydrate cold-start audit")
     if '"submit_feedback"' not in src or 'api/Hearth/Feedback' not in src:
         errs.append("CS [submit-feedback] Must expose submit_feedback tool and POST api/Hearth/Feedback endpoint")
+    if "IsSameNormalizedRoute" not in src:
+        errs.append("CS [no-same-page-renav] TryValidateDomPlanSteps & TryDeterministicPersonNavigation must prevent redundant same-page reloads")
 
     return errs
 
@@ -251,6 +253,10 @@ def check_driver(src: str) -> list[str]:
         errs.append("DRIVER [icon-delete-submit-guard] isSubmitGuarded must block icon-only delete/trash buttons (.ti-trash/.fa-trash)")
     if "window.ace?.edit ? window.ace.edit(el)" in src.split("function setCodeEditorValue")[0]:
         errs.append("DRIVER:readCodeEditorValue [readonly-ace-mutation] Never call window.ace.edit(el) inside read-only readCodeEditorValue scan")
+    if "isSameCurrentRoute(" not in src:
+        errs.append("DRIVER [no-same-page-renav] runPlan navigate step must skip redundant same-page reloads via isSameCurrentRoute()")
+    if '"dots-vertical"' not in src or ".note-view-item" not in src:
+        errs.append("DRIVER [overflow-menu-indexing] Must label ti-dots-vertical / .btn-overflow menus with contextual note/row labels (filtering sensitive notes)")
 
     return errs
 
@@ -359,6 +365,9 @@ def run_negative_self_tests() -> list[str]:
         ("no-rejected-link-double-escape", check_drawer, "if (ok) {} else { out += esc(label); }"),
         ("rckipid-double-equals", check_cs, 'return _sensitiveQueryParamRegex.Replace( raw, "$1=[REDACTED]" );'),
         ("token-burn-before-authz", check_cs, "public IHttpActionResult Approve() { if (priorExec.PersonId != person.Id) return; _approvals.TryRemove(t, out _); }\n        #region"),
+        ("no-same-page-renav", check_cs, "public class HearthController { private static bool TryValidateDomPlanSteps(JArray r) { return true; } }"),
+        ("no-same-page-renav", check_driver, "async function runPlan(plan) { location.href = step.route; }"),
+        ("overflow-menu-indexing", check_driver, "function elementLabel(el) { return el.textContent; }"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:
@@ -367,16 +376,16 @@ def run_negative_self_tests() -> list[str]:
             got = []
         if not any(expected_tag in e for e in got):
             failures.append(f"SELF-TEST FAILED: guard '{expected_tag}' did not catch bad snippet")
-    return failures
+    return failures, len(cases)
 
 
 def main() -> int:
     if "--self-test" in sys.argv:
-        sf = run_negative_self_tests()
+        sf, total = run_negative_self_tests()
         if sf:
             print("\n".join(sf))
             return 1
-        print("HEARTH STATIC GUARD NEGATIVE SELF-TESTS PASSED (28/28 bad patterns caught).")
+        print(f"HEARTH STATIC GUARD NEGATIVE SELF-TESTS PASSED ({total}/{total} bad patterns caught).")
         return 0
 
     errors: list[str] = []
@@ -384,7 +393,8 @@ def main() -> int:
     errors.extend(check_driver(DRIVER_PATH.read_text(encoding="utf-8")))
     errors.extend(check_drawer(DRAWER_PATH.read_text(encoding="utf-8")))
     errors.extend(check_loader(LOADER_PATH.read_text(encoding="utf-8")))
-    errors.extend(run_negative_self_tests())
+    sf, total = run_negative_self_tests()
+    errors.extend(sf)
 
     if errors:
         print(f"HEARTH STATIC GUARDS FAILED ({len(errors)} violation(s)):")
@@ -392,7 +402,7 @@ def main() -> int:
             print(f"  - {e}")
         return 1
 
-    print("HEARTH STATIC GUARDS PASSED (0 violations across CS, driver, drawer, loader + 28/28 negative self-tests).")
+    print(f"HEARTH STATIC GUARDS PASSED (0 violations across CS, driver, drawer, loader + {total}/{total} negative self-tests).")
     return 0
 
 

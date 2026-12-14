@@ -880,6 +880,11 @@
     "info-circle": "Info",
     "chevron-down": "Expand",
     "chevron-up": "Collapse",
+    "dots-vertical": "More Actions",
+    dots: "More Actions",
+    "ellipsis-v": "More Actions",
+    "ellipsis-h": "More Actions",
+    "menu-2": "Menu",
   };
 
   function isDirectVisible(el) {
@@ -1050,13 +1055,50 @@
 
     const isValBtn = el.tagName === "INPUT" && (el.type === "submit" || el.type === "button" || el.type === "reset");
     const textVal = String(el.textContent || "").replace(/\s+/g, " ").trim();
-    const raw = isValBtn && el.value
+    let base = isValBtn && el.value
       ? el.value
       : textVal || el.placeholder || attrPlaceholder || inferIconOrIdLabel(el) || el.name || el.id || el.tagName;
-    return String(raw || "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 72);
+    base = String(base || "").replace(/\s+/g, " ").trim();
+
+    // Contextualize overflow/row-action menus (e.g. Obsidian Note 3-dots .btn-overflow, grid row menus) so Hearth sees exact item + menu actions
+    const isOverflowMenu =
+      base === "More Actions" ||
+      el.classList?.contains("btn-overflow") ||
+      !!el.querySelector?.(".ti-dots-vertical, .ti-dots, .fa-ellipsis-v, .fa-ellipsis-h");
+    if (isOverflowMenu) {
+      const dropdown = el.closest(".dropdown, .btn-group");
+      const menuActions = dropdown
+        ? [...dropdown.querySelectorAll(".dropdown-menu button, .dropdown-menu a")]
+            .map((m) => (m.textContent || "").replace(/\s+/g, " ").trim())
+            .filter(Boolean)
+            .slice(0, 4)
+        : [];
+      const actTag = menuActions.length ? ` (${menuActions.join("/")})` : "";
+
+      const noteItem = el.closest(".note-view-item, li.note");
+      if (noteItem) {
+        const noteType = (noteItem.querySelector(".note-type-heading")?.textContent || "").replace(/\s+/g, " ").trim();
+        const noteText = (noteItem.querySelector(".note-text")?.textContent || "").replace(/\s+/g, " ").trim();
+        // Never expose sensitive notes (Pastoral Care / Counseling / HR / BGC) in button labels
+        if (SENSITIVE_FIELD_RE.test(`${noteType} ${noteText}`)) {
+          return "";
+        }
+        const preview = noteText ? `: "${noteText.slice(0, 28)}"` : noteType ? `: ${noteType}` : "";
+        return `Note menu${actTag}${preview}`.slice(0, 72);
+      }
+
+      const row = el.closest("tr");
+      if (row) {
+        const firstCell = [...row.querySelectorAll("td")].map((td) => td.textContent.replace(/\s+/g, " ").trim()).find(Boolean);
+        if (firstCell && !SENSITIVE_FIELD_RE.test(firstCell)) {
+          return `More${actTag}: ${firstCell.slice(0, 32)}`.slice(0, 72);
+        }
+      }
+
+      return `More Actions${actTag}`.slice(0, 72);
+    }
+
+    return base.slice(0, 72);
   }
 
   function collectSubmitInspectNodes(el) {
@@ -1083,12 +1125,16 @@
       const idAndName = `${node.id || ""} ${node.getAttribute?.("name") || ""}`;
       const isImplicitFormSubmit = node.tagName === "BUTTON" && nativeType === "submit" && !!node.closest("form");
       const hasDangerTrashIcon = !!node.querySelector?.(".ti-trash, .fa-trash, .fa-trash-o, .ti-trash-x");
+      const isOverflowMenuTrigger =
+        node.classList?.contains("btn-overflow") ||
+        node.classList?.contains("dropdown-toggle") ||
+        !!node.querySelector?.(".ti-dots-vertical, .ti-dots, .fa-ellipsis-v, .fa-ellipsis-h");
       if (
         nativeType === "submit" ||
         nativeType === "reset" ||
         isImplicitFormSubmit ||
         hasDangerTrashIcon ||
-        SUBMIT_GUARD_RE.test(label) ||
+        (!isOverflowMenuTrigger && SUBMIT_GUARD_RE.test(label)) ||
         POSTBACK_SUBMIT_RE.test(href) ||
         POSTBACK_SUBMIT_RE.test(onclick) ||
         WEBFORMS_SUBMIT_ID_RE.test(idAndName)
@@ -1453,12 +1499,48 @@
     if (byRef) return byRef;
 
     const lower = query.toLowerCase();
+    // Prefer controls inside an open dropdown menu or modal first (e.g. after clicking a Note's 3-dots menu -> "Delete")
+    const openMenuCandidates = [
+      ...document.querySelectorAll(".dropdown-menu button, .dropdown-menu a, .modal.in button, .modal.show button, [role='menu'] [role='menuitem']"),
+    ].filter(isVisible);
+    const inOpenMenu =
+      openMenuCandidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
+      openMenuCandidates.find((el) => elementLabel(el).toLowerCase().includes(lower));
+    if (inOpenMenu) return inOpenMenu;
+
     const candidates = [...document.querySelectorAll(FIND_CANDIDATE_SELECTOR)].filter(isVisible);
     return (
       candidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
       candidates.find((el) => elementLabel(el).toLowerCase().includes(lower)) ||
       null
     );
+  }
+
+  async function waitForElement(query, maxMs = 700) {
+    let el = findElement(query);
+    if (el) return el;
+    const deadline = Date.now() + maxMs;
+    while (Date.now() < deadline) {
+      await sleep(35);
+      el = findElement(query);
+      if (el) return el;
+    }
+    return null;
+  }
+
+  function isSameCurrentRoute(destHref) {
+    try {
+      const target = new URL(destHref, location.origin);
+      const normPath = (p) => (p || "/").replace(/\/+$/, "").toLowerCase() || "/";
+      return (
+        target.origin === location.origin &&
+        normPath(target.pathname) === normPath(location.pathname) &&
+        target.search.toLowerCase() === location.search.toLowerCase() &&
+        target.hash.toLowerCase() === location.hash.toLowerCase()
+      );
+    } catch {
+      return false;
+    }
   }
 
   function readCodeEditorValue(el, kind) {
@@ -1592,7 +1674,7 @@
   }
 
   async function clickSafe(query) {
-    const el = findElement(query);
+    const el = await waitForElement(query, 650);
     if (!el) return { ok: false, error: `Could not find visible control "${query}".` };
     const interactive = el.closest(INTERACTIVE_ANCESTOR_SELECTOR) || el;
     const visual = getVisualTarget(interactive) || interactive;
@@ -1864,6 +1946,15 @@
             emitStep(stepIdx, "error", check.error);
             return { ok: false, navigating: false, log };
           }
+          if (isSameCurrentRoute(check.href)) {
+            const msg = `Already on ${check.href} (skipped redundant reload)`;
+            log.push(msg);
+            emitStep(stepIdx, "done", msg);
+            if (stepIdx === steps.length - 1) {
+              return { ok: true, navigating: false, alreadyHere: true, log };
+            }
+            continue;
+          }
           if (step.label) rememberPersonRoute(step.label, check.href);
           const niceLabel = step.label ? `${step.label} (${check.href})` : check.href;
           log.push(`Opening ${niceLabel}…`);
@@ -1886,7 +1977,7 @@
           emitStep(stepIdx, res.stoppedBeforeSubmit ? "stopped" : res.ok ? "done" : "error", msg);
           if (res.stoppedBeforeSubmit) {
             stoppedOnSubmit = true;
-            return { ok: true, stoppedBeforeSubmit: true, log };
+            return { ok: true, stoppedBeforeSubmit: true, submitLabel: res.label, log };
           }
         } else if (step.type === "fill") {
           emitStep(stepIdx, "active", `Filling "${step.target}"…`);
@@ -1908,7 +1999,7 @@
           if (isGuidedMotionEnabled()) await sleep(140);
         } else if (step.type === "stop_before_submit") {
           emitStep(stepIdx, "active", `Locating "${step.target}"…`);
-          const el = findElement(step.target);
+          const el = await waitForElement(step.target, 700);
           if (!el) {
             const msg = `Could not locate submit target "${step.target}" — stopped safely.`;
             log.push(msg);

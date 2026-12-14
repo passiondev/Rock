@@ -596,11 +596,53 @@ def main() -> int:
             const slashFocusedHearth = slashOnPage.defaultPrevented && sr.activeElement === sr.getElementById('hearth-input');
             const focusPersisted = sessionStorage.getItem('passion.hearth.inputFocused.v1') === '1';
 
+            // Exact Rock Obsidian Note 3-dots menu (.btn-overflow + ti-dots-vertical) + fail-forward click->stop_before_submit("Delete") + no same-page re-nav
+            const noteCard = document.createElement('div');
+            noteCard.innerHTML = `
+              <article class="note-view-item">
+                <header class="meta">
+                  <span class="note-type-heading">Personal Note</span>
+                  <div class="dropdown">
+                    <button id="r2NoteDots" class="btn btn-link btn-overflow" type="button" onclick="document.getElementById('r2NoteMenu').style.display='block'"><i class="ti ti-dots-vertical"></i></button>
+                    <ul id="r2NoteMenu" class="dropdown-menu" style="display:none">
+                      <li><button type="button" class="btn-link"><i class="ti ti-pencil"></i> Edit</button></li>
+                      <li><button id="r2NoteDelBtn" type="button" class="btn-link remove-note" onclick="window.__r2NoteDeleted=true"><i class="ti ti-trash"></i> Delete</button></li>
+                    </ul>
+                  </div>
+                </header>
+                <div class="note-content"><div class="note-text">Best coworker ever</div></div>
+              </article>
+              <article class="note-view-item">
+                <header class="meta">
+                  <span class="note-type-heading">Pastoral Care</span>
+                  <div class="dropdown">
+                    <button id="r2PastoralDots" class="btn btn-link btn-overflow" type="button"><i class="ti ti-dots-vertical"></i></button>
+                  </div>
+                </header>
+                <div class="note-content"><div class="note-text">Private counseling</div></div>
+              </article>
+            `;
+            box.appendChild(noteCard);
+            const idxNote = d.indexPage();
+            const noteDotsIndexed = idxNote.buttons.some(b => b.id === 'r2NoteDots' && /Best coworker ever/i.test(b.label) && /Delete/i.test(b.label));
+            const pastoralDotsOmitted = !idxNote.buttons.some(b => b.id === 'r2PastoralDots' || /Private counseling/i.test(b.label || ''));
+            const failForwardRes = await d.runPlan({
+                steps: [
+                    { type: 'click', target: '#r2NoteDots' },
+                    { type: 'stop_before_submit', target: 'Delete' },
+                ],
+            });
+            const failForwardStoppedDelete = failForwardRes.stoppedBeforeSubmit === true && /delete/i.test(failForwardRes.submitLabel || '') && !window.__r2NoteDeleted;
+            d.dismissAllHelpers();
+            const samePageNav = await d.runPlan({ steps: [{ type: 'navigate', route: location.pathname + location.search }] });
+            const skippedSamePageNav = samePageNav.ok === true && samePageNav.navigating === false && samePageNav.alreadyHere === true;
+
             box.remove();
             return {
                 rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
                 autoStopPickedSave, hoverDismissHidden, singleTooltipOnly, cursorAtBottomRight,
                 trackedUserSave, omittedSensitiveAct,
+                noteDotsIndexed, pastoralDotsOmitted, failForwardStoppedDelete, skippedSamePageNav,
                 slashIgnoredInRockInput, slashFocusedHearth, focusPersisted,
                 staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
                 sliderSafe, mdEscaped, fbDraftPreserved,
