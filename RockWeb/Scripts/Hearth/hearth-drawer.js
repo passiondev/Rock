@@ -7,6 +7,13 @@
 
   const cfg = window.__HEARTH__ || {};
   const API_BASE = (cfg.apiBase || "/api/Hearth").replace(/\/+$/, "");
+  const ASSET_BASE = (cfg.assetBase || "/Scripts/Hearth/assets").replace(/\/+$/, "");
+  const ASSET_V = encodeURIComponent(cfg.version || "1.0.16");
+  const spriteUrl = (file) => `${ASSET_BASE}/${file}?v=${ASSET_V}`;
+  const prefersReducedMotion = () => {
+    try { return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true; } catch { return false; }
+  };
+  const motionAllowed = () => !prefersReducedMotion() && window.__HEARTH_DRIVER__?.isGuidedMotionEnabled?.() !== false;
   const STORAGE_OPEN_KEY = "passion.hearth.open.v1";
   const STORAGE_MSGS_KEY = "passion.hearth.messages.v1";
   const STORAGE_RECT_KEY = "passion.hearth.windowRect.v1";
@@ -609,8 +616,45 @@
       .fab:active { transform: scale(0.96); }
       .fab.hidden { display: none; }
       .fab kbd { font: 600 10.5px/1 var(--font); padding: 3px 5px; border-radius: 5px; background: var(--wash-strong); box-shadow: inset 0 -1px 0 var(--hairline); color: var(--ink-2); }
-      .flame { display: inline-flex; border-radius: 50%; color: var(--ember); }
-      .flame.busy { animation: emberBreathe 2.4s ease-in-out infinite; }
+      .flame {
+        position: relative; display: inline-flex; align-items: center; justify-content: center;
+        border-radius: 50%; color: var(--ember);
+        transition: transform 340ms var(--spring), filter 260ms ease;
+      }
+      .flame .hearth-sprite {
+        display: block; object-fit: contain; pointer-events: none; user-select: none; -webkit-user-select: none;
+        filter: drop-shadow(0 2px 6px rgb(249 115 22 / 0.28));
+        transition: transform 340ms var(--spring), filter 260ms ease;
+      }
+      .fab .hearth-sprite { width: 26px; height: 26px; }
+      .head .hearth-sprite { width: 24px; height: 24px; }
+      .flame.mood-listening { transform: scale(1.07) rotate(-4deg); filter: drop-shadow(0 2px 9px rgb(249 115 22 / 0.42)); }
+      .flame.mood-busy { animation: emberBreathe 1.8s ease-in-out infinite; filter: drop-shadow(0 2px 10px rgb(249 115 22 / 0.55)); }
+      .flame.mood-shield { transform: scale(1.06); filter: drop-shadow(0 2px 10px rgb(245 158 11 / 0.52)); }
+      .flame.mood-celebrate { animation: hearthCelebrate 700ms var(--spring) 1; filter: drop-shadow(0 0 14px rgb(249 115 22 / 0.72)); }
+      @keyframes hearthCelebrate {
+        0% { transform: scale(1); }
+        35% { transform: scale(1.22) rotate(-6deg); }
+        70% { transform: scale(0.97) rotate(3deg); }
+        100% { transform: scale(1); }
+      }
+      .welcome-hero {
+        display: flex; align-items: center; gap: 12px; margin-bottom: 8px;
+      }
+      .welcome-lantern {
+        width: 54px; height: 54px; flex: none; object-fit: contain;
+        filter: drop-shadow(0 6px 14px rgb(41 33 20 / 0.24));
+        animation: lanternFloat 4.2s ease-in-out infinite;
+      }
+      @keyframes lanternFloat {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-2.5px); }
+      }
+      .welcome-title { font-size: 14px; font-weight: 680; letter-spacing: -0.02em; color: var(--ink); line-height: 1.25; }
+      .welcome-sub { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+      .thinking-sprite { width: 20px; height: 20px; flex: none; object-fit: contain; filter: drop-shadow(0 1px 4px rgb(249 115 22 / 0.35)); }
+      .approval-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+      .approval-shield { width: 22px; height: 22px; flex: none; object-fit: contain; filter: drop-shadow(0 2px 6px rgb(245 158 11 / 0.35)); }
 
       /* Floating movable/resizable window */
       .drawer {
@@ -861,8 +905,8 @@
     </style>
 
     <button class="fab ${state.open ? "hidden" : ""}" id="hearth-fab" aria-label="Open Hearth">
-      <span class="flame" id="fab-flame">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+      <span class="flame" id="fab-flame" data-mood="idle">
+        <img class="hearth-sprite" id="fab-sprite" src="${esc(spriteUrl("hearth-badge-idle.webp"))}" alt="" aria-hidden="true" width="26" height="26" />
       </span>
       <span>Hearth</span>
       <kbd>⌘K</kbd>
@@ -876,8 +920,8 @@
 
       <header class="head" id="hearth-head" title="Drag to move Hearth">
         <div class="brand">
-          <span class="flame" id="head-flame">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+          <span class="flame" id="head-flame" data-mood="idle">
+            <img class="hearth-sprite" id="head-sprite" src="${esc(spriteUrl("hearth-badge-idle.webp"))}" alt="" aria-hidden="true" width="24" height="24" />
           </span>
           <span>Hearth</span>
         </div>
@@ -1557,6 +1601,73 @@
     bindTierAndThinkingControls(quickPopEl);
   }
 
+  let externalPresenceMood = null; // "shield" while stop_before_submit spotlight is active
+  let inputFocusedState = false;
+  let celebrateTimer = null;
+  let celebrating = false;
+
+  function computeHearthMood() {
+    if (state.busy) return "busy";
+    const hasOpenApproval = state.messages.some((m) => m.approval && !m.approval.applied);
+    if (externalPresenceMood === "shield" || hasOpenApproval) return "shield";
+    if (celebrating) return "celebrate";
+    if (inputFocusedState && state.open) return "listening";
+    return "idle";
+  }
+
+  function spriteFileForMood(mood) {
+    if (mood === "shield") return "hearth-shield.webp";
+    if (!motionAllowed()) return "hearth-badge-still.webp";
+    if (mood === "busy" || mood === "celebrate") return "hearth-badge-active.webp";
+    return "hearth-badge-idle.webp";
+  }
+
+  function syncHearthPresence() {
+    const mood = computeHearthMood();
+    const targetSrc = spriteUrl(spriteFileForMood(mood));
+    for (const [wrapId, imgId] of [["head-flame", "head-sprite"], ["fab-flame", "fab-sprite"]]) {
+      const wrap = shadow.getElementById(wrapId);
+      const img = shadow.getElementById(imgId);
+      if (wrap) {
+        wrap.dataset.mood = mood;
+        wrap.classList.toggle("mood-listening", mood === "listening");
+        wrap.classList.toggle("mood-busy", mood === "busy");
+        wrap.classList.toggle("mood-shield", mood === "shield");
+        wrap.classList.toggle("mood-celebrate", mood === "celebrate");
+      }
+      if (img && img.dataset.spriteSrc !== targetSrc) {
+        img.dataset.spriteSrc = targetSrc;
+        img.src = targetSrc;
+      }
+    }
+  }
+
+  function triggerCelebratePulse() {
+    celebrating = true;
+    clearTimeout(celebrateTimer);
+    syncHearthPresence();
+    celebrateTimer = setTimeout(() => {
+      celebrating = false;
+      syncHearthPresence();
+    }, 1500);
+  }
+
+  // Graceful inline SVG fallback if sprite assets ever fail to load in offline test harnesses
+  for (const [wrapId, imgId] of [["head-flame", "head-sprite"], ["fab-flame", "fab-sprite"]]) {
+    const img = shadow.getElementById(imgId);
+    if (img) {
+      img.addEventListener("error", () => {
+        const wrap = shadow.getElementById(wrapId);
+        if (!wrap || wrap.querySelector("svg")) return;
+        img.style.display = "none";
+        wrap.insertAdjacentHTML(
+          "beforeend",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`
+        );
+      });
+    }
+  }
+
   function render() {
     state.ctx = getLiveContext();
     const fenced = isFencedRoute(state.ctx.route);
@@ -1570,8 +1681,7 @@
     }
     shadow.getElementById("ctx-dot").classList.toggle("fenced", fenced);
     shadow.getElementById("ctx-role").textContent = state.staff?.roleLabel || "Rock Session";
-    shadow.getElementById("head-flame").classList.toggle("busy", state.busy);
-    shadow.getElementById("fab-flame").classList.toggle("busy", state.busy);
+    syncHearthPresence();
     sendBtn.disabled = !inputEl.value.trim() || state.busy;
 
     const inSettings = state.view === "settings";
@@ -1624,7 +1734,10 @@
         const ap = m.approval;
         extra += `
           <div class="approval-card ${ap.applied ? "applied" : ""}">
-            <div class="approval-title">${esc(ap.title)}</div>
+            <div class="approval-head">
+              <img class="approval-shield" src="${esc(spriteUrl("hearth-shield.webp"))}" alt="" aria-hidden="true" width="22" height="22" onerror="this.remove()" />
+              <div class="approval-title">${esc(ap.title)}</div>
+            </div>
             <div class="approval-sub">${esc(ap.summary)}</div>
             ${ap.beforeText || ap.afterText
               ? `<div class="diff-box">${ap.beforeText ? `<div class="diff-before">${esc(ap.beforeText)}</div>` : ""}${ap.afterText ? `<div class="diff-after">${esc(ap.afterText)}</div>` : ""}</div>`
@@ -1644,9 +1757,24 @@
       const badgeParts = ["Hearth"];
       if (m.tier) badgeParts.push(m.tier);
       if (m.thinking && m.thinking !== "off") badgeParts.push(thinkingLabel(m.thinking));
+      let welcomeHeroHtml = "";
+      if (m.isWelcome) {
+        const firstName = String(state.staff?.name || "").trim().split(/\s+/)[0];
+        const greeting = firstName ? `Hey ${firstName} — I'm Hearth.` : "I'm Hearth.";
+        const lanternSrc = spriteUrl(motionAllowed() ? "hearth-hero-idle.webp" : "hearth-badge-still.webp");
+        welcomeHeroHtml = `
+          <div class="welcome-hero">
+            <img class="welcome-lantern" src="${esc(lanternSrc)}" alt="" aria-hidden="true" width="54" height="54" onerror="this.remove()" />
+            <div>
+              <div class="welcome-title">${esc(greeting)}</div>
+              <div class="welcome-sub">Your companion inside CONNECT · Press / anytime</div>
+            </div>
+          </div>
+        `;
+      }
       msgsHtml.push(`
         <div class="msg hearth ${m.fenced ? "fenced" : ""}">
-          <div class="msg-badge">${esc(badgeParts.join(" · "))}</div>
+          ${m.isWelcome ? welcomeHeroHtml : `<div class="msg-badge">${esc(badgeParts.join(" · "))}</div>`}
           <div class="md-body">${renderMarkdown(m.text)}</div>
           ${extra}
         </div>
@@ -1655,8 +1783,9 @@
 
     if (state.busy) {
       const secs = state.busyStartMs ? ((Date.now() - state.busyStartMs) / 1000).toFixed(1) : "0.0";
+      const activeSrc = spriteUrl(motionAllowed() ? "hearth-badge-active.webp" : "hearth-badge-still.webp");
       msgsHtml.push(
-        `<div class="thinking-bar" id="hearth-thinking-bar" aria-label="Hearth is working"><span id="hearth-thinking-phase" style="flex:1">${esc(state.busyPhase || "Working with live Rock context…")}</span><span id="hearth-thinking-elapsed" style="font-family:var(--mono);font-size:11px;opacity:0.7;font-variant-numeric:tabular-nums">${secs}s</span></div>`
+        `<div class="thinking-bar" id="hearth-thinking-bar" aria-label="Hearth is working"><img class="thinking-sprite" src="${esc(activeSrc)}" alt="" aria-hidden="true" width="20" height="20" onerror="this.remove()" /><span id="hearth-thinking-phase" style="flex:1">${esc(state.busyPhase || "Working with live Rock context…")}</span><span id="hearth-thinking-elapsed" style="font-family:var(--mono);font-size:11px;opacity:0.7;font-variant-numeric:tabular-nums">${secs}s</span></div>`
       );
     }
 
@@ -1699,6 +1828,7 @@
         if (res.data?.audit) state.audit = res.data.audit;
         if (res.ok && res.data?.ok) {
           if (target?.approval) target.approval.applied = true;
+          triggerCelebratePulse();
           state.messages.push({
             role: "hearth",
             text: `${res.data.message}${res.data.cacheEvent ? `\nCache event: ${res.data.cacheEvent}` : ""}`,
@@ -2221,9 +2351,17 @@
     }
   });
 
+  window.addEventListener("hearth:presence", (e) => {
+    const mood = e.detail?.mood || "idle";
+    externalPresenceMood = mood === "shield" ? "shield" : null;
+    syncHearthPresence();
+  });
+
   window.addEventListener("hearth:user-action", (e) => {
     const act = e.detail;
     if (!act || !act.confirmedSubmit || !act.label) return;
+    externalPresenceMood = null;
+    triggerCelebratePulse();
     // Reflect confirmed human submit click directly inside Hearth's last assistant card so the user sees Hearth stayed in sync
     const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
     if (!lastHearth) return;
@@ -2237,14 +2375,23 @@
   });
 
   window.addEventListener("hearth:motion-changed", () => {
+    syncHearthPresence();
     if (state.open) render();
   });
 
-  inputEl.addEventListener("focus", () => saveStoredFocus(true));
+  inputEl.addEventListener("focus", () => {
+    inputFocusedState = true;
+    celebrating = false;
+    clearTimeout(celebrateTimer);
+    saveStoredFocus(true);
+    syncHearthPresence();
+  });
   inputEl.addEventListener("blur", () => {
+    inputFocusedState = false;
     if (!isUnloading && document.hasFocus()) {
       saveStoredFocus(false);
     }
+    syncHearthPresence();
   });
   inputEl.addEventListener("input", () => {
     sendBtn.disabled = !inputEl.value.trim() || state.busy;

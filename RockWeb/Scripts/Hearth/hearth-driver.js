@@ -346,6 +346,14 @@
     .hearth-spotlight-ring.submit-stop .hearth-spotlight-tag {
       background: #f97316;
       color: #ffffff;
+      gap: 5px;
+    }
+    .hearth-spotlight-shield {
+      width: 15px;
+      height: 15px;
+      object-fit: contain;
+      flex: none;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
     }
     .hearth-field-filled {
       outline: 2px solid #00ceff !important;
@@ -712,6 +720,7 @@
   }
 
   function clearSpotlight() {
+    const wasShield = !!activeSubmitStopEl;
     if (activeRing) {
       activeRing.remove();
       activeRing = null;
@@ -720,6 +729,9 @@
     if (stopBeaconCleanup) {
       stopBeaconCleanup();
       stopBeaconCleanup = null;
+    }
+    if (wasShield) {
+      window.dispatchEvent(new CustomEvent("hearth:presence", { detail: { mood: "idle" } }));
     }
   }
 
@@ -759,6 +771,17 @@
       if (cursorEl) cursorEl.classList.add("pill-hidden");
       tag = document.createElement("div");
       tag.className = "hearth-spotlight-tag";
+      if (submitStop) {
+        const assetBase = (window.__HEARTH__?.assetBase || "/Scripts/Hearth/assets").replace(/\/+$/, "");
+        const assetV = encodeURIComponent(window.__HEARTH__?.version || "1.0.16");
+        const shieldImg = document.createElement("img");
+        shieldImg.className = "hearth-spotlight-shield";
+        shieldImg.alt = "";
+        shieldImg.setAttribute("aria-hidden", "true");
+        shieldImg.src = `${assetBase}/hearth-shield.webp?v=${assetV}`;
+        shieldImg.onerror = () => shieldImg.remove();
+        tag.appendChild(shieldImg);
+      }
       const lblSpan = document.createElement("span");
       lblSpan.textContent = label;
       const dismissBtn = document.createElement("button");
@@ -778,6 +801,9 @@
     document.body.appendChild(ring);
     activeRing = ring;
     activeSubmitStopEl = submitStop ? el : null;
+    if (submitStop) {
+      window.dispatchEvent(new CustomEvent("hearth:presence", { detail: { mood: "shield" } }));
+    }
 
     let rafId = null;
     const place = () => {

@@ -329,7 +329,26 @@ def check_drawer(src: str) -> list[str]:
         or "sessionStorage.removeItem(STORAGE_PENDING_CONTINUE_KEY)" not in src
     ):
         errs.append("DRAWER [cross-page-continuation] Must persist pending cross-page tasks with TTL, max hop cap, fenced-route check, and immediate consume-once removal")
+    if "syncHearthPresence(" not in src or "prefersReducedMotion" not in src or "hearth-badge-still.webp" not in src:
+        errs.append("DRAWER [living-sprites-reduced-motion] Must drive living Hearth sprites via syncHearthPresence() with prefersReducedMotion static fallback")
 
+    return errs
+
+
+def check_sprite_assets() -> list[str]:
+    errs: list[str] = []
+    assets_dir = DRAWER_PATH.parent / "assets"
+    required = [
+        "hearth-badge-idle.webp",
+        "hearth-badge-active.webp",
+        "hearth-badge-still.webp",
+        "hearth-hero-idle.webp",
+        "hearth-shield.webp",
+    ]
+    for name in required:
+        p = assets_dir / name
+        if not p.exists() or p.stat().st_size < 1000:
+            errs.append(f"ASSETS [missing-sprite] Required Hearth sprite asset missing or empty: {p}")
     return errs
 
 
@@ -379,6 +398,7 @@ def run_negative_self_tests() -> list[str]:
         ("overflow-menu-indexing", check_driver, "function elementLabel(el) { return el.textContent; }"),
         ("descriptive-target-normalization", check_driver, "function findElement(q) { return document.querySelector(q); }"),
         ("cross-page-continuation", check_drawer, "async function sendPrompt(t) { runPlan(x); }"),
+        ("living-sprites-reduced-motion", check_drawer, "function render() { flame.classList.toggle('busy', state.busy); }"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:
@@ -404,6 +424,7 @@ def main() -> int:
     errors.extend(check_driver(DRIVER_PATH.read_text(encoding="utf-8")))
     errors.extend(check_drawer(DRAWER_PATH.read_text(encoding="utf-8")))
     errors.extend(check_loader(LOADER_PATH.read_text(encoding="utf-8")))
+    errors.extend(check_sprite_assets())
     sf, total = run_negative_self_tests()
     errors.extend(sf)
 

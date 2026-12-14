@@ -637,12 +637,30 @@ def main() -> int:
             const samePageNav = await d.runPlan({ steps: [{ type: 'navigate', route: location.pathname + location.search }] });
             const skippedSamePageNav = samePageNav.ok === true && samePageNav.navigating === false && samePageNav.alreadyHere === true;
 
+            // Living sprite presence moods: idle -> listening -> shield -> static fallback when guided motion off
+            const srMood = document.getElementById('hearth-root').shadowRoot;
+            if (srMood.getElementById('hearth-drawer')?.classList.contains('closed')) {
+                srMood.getElementById('hearth-fab')?.click();
+            }
+            const headFlame = srMood.getElementById('head-flame');
+            const headSprite = srMood.getElementById('head-sprite');
+            srMood.getElementById('hearth-input').focus();
+            const moodListening = headFlame?.dataset?.mood === 'listening';
+            d.showSpotlight(document.getElementById('tbNote'), 'Review & click "Save"', { submitStop: true });
+            const moodShield = headFlame?.dataset?.mood === 'shield' && (headSprite?.dataset?.spriteSrc || '').includes('hearth-shield.webp');
+            d.dismissAllHelpers();
+            d.setGuidedMotionEnabled(false);
+            const stillFallbackOk = (headSprite?.dataset?.spriteSrc || '').includes('hearth-badge-still.webp');
+            d.setGuidedMotionEnabled(true);
+            const hasWelcomeLantern = !!srMood.querySelector('.welcome-hero');
+
             box.remove();
             return {
                 rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
                 autoStopPickedSave, hoverDismissHidden, singleTooltipOnly, cursorAtBottomRight,
                 trackedUserSave, omittedSensitiveAct,
                 noteDotsIndexed, pastoralDotsOmitted, failForwardStoppedDelete, skippedSamePageNav,
+                moodListening, moodShield, stillFallbackOk, hasWelcomeLantern,
                 slashIgnoredInRockInput, slashFocusedHearth, focusPersisted,
                 staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
                 sliderSafe, mdEscaped, fbDraftPreserved,
