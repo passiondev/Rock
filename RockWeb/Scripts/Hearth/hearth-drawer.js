@@ -1358,6 +1358,7 @@
       settingsPagesEl.querySelector("[data-action='clear-chat']")?.addEventListener("click", () => {
         state.messages = defaultWelcome();
         saveStoredMessages(state.messages);
+        window.__HEARTH_DRIVER__?.clearUserActivity?.();
         state.view = "chat";
         render();
       });
@@ -1860,9 +1861,13 @@
         return;
       }
 
-      // Skip expensive full-page DOM indexing for pure person-lookup nav prompts (saves 50-120ms main-thread layout work)
+      // Skip expensive full-page DOM indexing for pure person-lookup nav prompts (still attach recent user activity!)
       const skipDomScan = isLikelyPureNavPrompt(clean);
-      const domSnapshot = coBrowseAllowed && !skipDomScan && window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.indexPage() : null;
+      const domSnapshot = coBrowseAllowed && window.__HEARTH_DRIVER__
+        ? (skipDomScan
+            ? { recentActivity: window.__HEARTH_DRIVER__.getRecentActivity?.() || [] }
+            : window.__HEARTH_DRIVER__.indexPage())
+        : null;
       const ctx = getLiveContext();
       // Exclude welcome banner, fenced/blocked replies, and their triggering user turns so prior fenced checks never pollute later clean prompts
       const priorMsgs = state.messages.slice(0, -1);
@@ -2017,6 +2022,21 @@
       if (isFiniteNum(d.x)) next.left = Number(d.x);
       if (isFiniteNum(d.y)) next.top = Number(d.y);
       applyWindowRect(next, true);
+    }
+  });
+
+  window.addEventListener("hearth:user-action", (e) => {
+    const act = e.detail;
+    if (!act || !act.confirmedSubmit || !act.label) return;
+    // Reflect confirmed human submit click directly inside Hearth's last assistant card so the user sees Hearth stayed in sync
+    const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+    if (!lastHearth) return;
+    if (!Array.isArray(lastHearth.cobrowseLog)) lastHearth.cobrowseLog = [];
+    const line = `✓ You clicked "${act.label}"`;
+    if (lastHearth.cobrowseLog[lastHearth.cobrowseLog.length - 1] !== line) {
+      lastHearth.cobrowseLog.push(line);
+      saveStoredMessages(state.messages);
+      if (state.open && state.view === "chat") render();
     }
   });
 

@@ -27,9 +27,79 @@
   const STORAGE_GUIDED_KEY = "passion.hearth.guidedMotion.v1";
   const STORAGE_ROUTE_CACHE_KEY = "passion.hearth.routeCache.v1";
   const STORAGE_PENDING_NAV_KEY = "passion.hearth.pendingNav.v1";
+  const STORAGE_ACTIVITY_KEY = "passion.hearth.userActivity.v1";
   let fencedRoutePrefixes = ["/giving", "/finance", "/checkin", "/check-in"];
   let cachedPageIndex = null;
   let navProgressTimer = null;
+  let activeSubmitStopEl = null;
+
+  function loadUserActivity() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_ACTIVITY_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function clearUserActivity() {
+    try {
+      sessionStorage.removeItem(STORAGE_ACTIVITY_KEY);
+    } catch {}
+  }
+
+  function recordUserActivity(entry) {
+    try {
+      const curRoute = redactUrlString(location.pathname + location.search);
+      if (isFencedRoute(curRoute)) return null;
+      const item = {
+        ts: Date.now(),
+        type: String(entry.type || "action").slice(0, 16),
+        route: curRoute.slice(0, 140),
+        label: String(entry.label || "").replace(/\s+/g, " ").trim().slice(0, 64),
+        detail: entry.detail ? String(entry.detail).replace(/\s+/g, " ").trim().slice(0, 64) : undefined,
+        submitGuarded: entry.submitGuarded ? true : undefined,
+        confirmedSubmit: entry.confirmedSubmit ? true : undefined,
+      };
+      const list = loadUserActivity();
+      const prev = list[list.length - 1];
+      // Coalesce identical consecutive visit/edit events within 2s
+      if (
+        prev &&
+        prev.type === item.type &&
+        prev.route === item.route &&
+        prev.label === item.label &&
+        item.ts - prev.ts < 2000 &&
+        !item.confirmedSubmit
+      ) {
+        list[list.length - 1] = item;
+      } else {
+        list.push(item);
+      }
+      sessionStorage.setItem(STORAGE_ACTIVITY_KEY, JSON.stringify(list.slice(-16)));
+      window.dispatchEvent(new CustomEvent("hearth:user-action", { detail: item }));
+      return item;
+    } catch {
+      return null;
+    }
+  }
+
+  function getRecentActivity() {
+    const now = Date.now();
+    return loadUserActivity()
+      .filter((e) => e && !isFencedRoute(e.route))
+      .slice(-10)
+      .map((e) => ({
+        type: e.type,
+        route: e.route,
+        label: e.label,
+        detail: e.detail,
+        submitGuarded: e.submitGuarded,
+        confirmedSubmit: e.confirmedSubmit,
+        ageSec: Math.max(0, Math.round((now - (Number(e.ts) || now)) / 1000)),
+      }));
+  }
 
   function loadRouteCache() {
     try {
@@ -646,6 +716,7 @@
       activeRing.remove();
       activeRing = null;
     }
+    activeSubmitStopEl = null;
     if (stopBeaconCleanup) {
       stopBeaconCleanup();
       stopBeaconCleanup = null;
@@ -706,6 +777,7 @@
     }
     document.body.appendChild(ring);
     activeRing = ring;
+    activeSubmitStopEl = submitStop ? el : null;
 
     let rafId = null;
     const place = () => {
@@ -1351,6 +1423,7 @@
       buttons,
       links,
       inputs,
+      recentActivity: getRecentActivity(),
     };
     return cachedPageIndex;
   }
@@ -2188,11 +2261,62 @@
     observerStarted = true;
     completePendingNavArrival();
     recordCurrentPersonIfApplicable();
+    const initTitle = String(document.title || "").split("|")[0].trim();
+    recordUserActivity({ type: "visit", label: initTitle || location.pathname });
     indexPage();
     bindWebFormsHook();
     window.addEventListener("load", bindWebFormsHook);
-    window.addEventListener("popstate", notifyDomChanged);
+    window.addEventListener("popstate", () => {
+      recordUserActivity({ type: "visit", label: String(document.title || "").split("|")[0].trim() || location.pathname });
+      notifyDomChanged();
+    });
     window.addEventListener("hashchange", notifyDomChanged);
+
+    // Passive privacy-safe session activity observer: keeps Hearth aware of what the staffer clicked/edited on the page
+    document.addEventListener(
+      "click",
+      (e) => {
+        if (activePlanRunning) return;
+        const target = e.target;
+        if (!target || target.nodeType !== 1 || target.closest("#hearth-root") || target.closest("[data-hearth-overlay]")) return;
+        const hit = target.closest(INTERACTIVE_ANCESTOR_SELECTOR);
+        if (!hit) return;
+        const label = elementLabel(hit);
+        if (!label || isSensitiveField(hit, label)) return;
+        const confirmedSubmit = !!(
+          activeSubmitStopEl &&
+          (hit === activeSubmitStopEl || activeSubmitStopEl.contains(hit) || hit.contains(activeSubmitStopEl))
+        );
+        recordUserActivity({
+          type: "click",
+          label,
+          submitGuarded: isSubmitGuarded(hit),
+          confirmedSubmit,
+        });
+      },
+      true
+    );
+
+    document.addEventListener(
+      "change",
+      (e) => {
+        if (activePlanRunning) return;
+        const el = e.target;
+        if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return;
+        const label = elementLabel(el);
+        if (!label || isSensitiveField(el, label)) return;
+        let detail = "";
+        if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+          detail = el.checked ? "checked" : "unchecked";
+        } else if (el.tagName === "SELECT") {
+          detail = (el.options?.[el.selectedIndex]?.textContent || "").trim().slice(0, 48);
+        } else if (typeof el.value === "string") {
+          detail = `updated (${el.value.length} chars)`;
+        }
+        recordUserActivity({ type: "edit", label, detail });
+      },
+      true
+    );
 
     try {
       const isOverlayNode = (n) =>
@@ -2232,6 +2356,8 @@
     validateSameOriginRoute,
     redactUrlString,
     rememberPersonRoute,
+    getRecentActivity,
+    clearUserActivity,
     startDomObserver,
     glideCursorTo,
     ensureElementUnobstructed,

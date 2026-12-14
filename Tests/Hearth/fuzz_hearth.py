@@ -520,6 +520,13 @@ def main() -> int:
             const saveRect = document.getElementById('r2RealSave').getBoundingClientRect();
             const curRect = curEl?.getBoundingClientRect();
             const cursorAtBottomRight = !!curRect && curRect.left >= saveRect.left + saveRect.width * 0.5 && curRect.top >= saveRect.top + saveRect.height * 0.4;
+            // User clicks the highlighted Save button -> Hearth tracks confirmedSubmit in session activity & omits sensitive edits
+            document.getElementById('r2RealSave').click();
+            const ssnEl = document.getElementById('tbSSN');
+            ssnEl.dispatchEvent(new Event('change', { bubbles: true }));
+            const recentActs = d.getRecentActivity();
+            const trackedUserSave = recentActs.some(a => a.type === 'click' && a.label === 'Save' && a.confirmedSubmit === true);
+            const omittedSensitiveAct = !recentActs.some(a => /ssn|pastoral|123-45/i.test(`${a.label} ${a.detail || ''}`));
             d.setGuidedMotionEnabled(false);
             d.dismissAllHelpers();
 
@@ -593,6 +600,7 @@ def main() -> int:
             return {
                 rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
                 autoStopPickedSave, hoverDismissHidden, singleTooltipOnly, cursorAtBottomRight,
+                trackedUserSave, omittedSensitiveAct,
                 slashIgnoredInRockInput, slashFocusedHearth, focusPersisted,
                 staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
                 sliderSafe, mdEscaped, fbDraftPreserved,

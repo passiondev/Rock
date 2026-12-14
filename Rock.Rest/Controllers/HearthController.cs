@@ -48,7 +48,7 @@ namespace Rock.Rest.Controllers
     [Rock.SystemGuid.RestControllerGuid( "C9E4F281-7B3A-4D88-9F1E-42A68C51E201" )]
     public class HearthController : ApiControllerBase
     {
-        private const string HEARTH_VERSION = "1.0.10-staging";
+        private const string HEARTH_VERSION = "1.0.12-staging";
         private const string SETTING_API_KEY = "Passion.Hearth.AnthropicApiKey";
         private const string SETTING_DEFAULT_TIER = "Passion.Hearth.DefaultTier";
         private const string SETTING_DEFAULT_THINKING = "Passion.Hearth.DefaultThinking";
@@ -2314,6 +2314,41 @@ namespace Rock.Rest.Controllers
                            "\"(" + ( tag == "input" && !string.IsNullOrWhiteSpace( type ) ? type : tag ) + extra + ")";
                 } );
                 domSb.AppendLine( string.Join( "; ", items ) );
+            }
+
+            var activity = dom["recentActivity"] as JArray;
+            if ( activity != null && activity.Count > 0 )
+            {
+                var safeActs = new List<string>();
+                foreach ( var a in activity.OfType<JObject>().Take( 10 ) )
+                {
+                    var actRoute = SanitizeRouteForContext( a["route"]?.ToString() ?? safeRoute );
+                    if ( IsFencedRoute( actRoute ) )
+                    {
+                        continue;
+                    }
+
+                    var actType = ( a["type"]?.ToString() ?? "action" ).Truncate( 16 );
+                    var actLabel = ( a["label"]?.ToString() ?? string.Empty ).Truncate( 60 );
+                    var actDetail = ( a["detail"]?.ToString() ?? string.Empty ).Truncate( 60 );
+                    var confirmed = a["confirmedSubmit"]?.Value<bool?>() == true;
+                    var ageSec = TryGetInt( a, "ageSec" );
+                    var line = ( ageSec >= 0 ? ageSec + "s ago: " : string.Empty ) +
+                               actType +
+                               ( !string.IsNullOrWhiteSpace( actLabel ) ? " \"" + actLabel + "\"" : string.Empty ) +
+                               ( confirmed ? " (confirmed submit after Hearth review)" : string.Empty ) +
+                               ( !string.IsNullOrWhiteSpace( actDetail ) ? " [" + actDetail + "]" : string.Empty ) +
+                               " on " + actRoute;
+                    if ( !IsSensitiveText( line ) )
+                    {
+                        safeActs.Add( line );
+                    }
+                }
+
+                if ( safeActs.Count > 0 )
+                {
+                    domSb.Append( "RecentStaffActions: " ).AppendLine( string.Join( "; ", safeActs ) );
+                }
             }
 
             var compact = domSb.ToString();
