@@ -14,6 +14,9 @@
   const STORAGE_THINK_KEY = "passion.hearth.thinking.v1";
   const STORAGE_CHIPS_HIDDEN_KEY = "passion.hearth.chipsHidden.v1";
   const STORAGE_FOCUS_KEY = "passion.hearth.inputFocused.v1";
+  const STORAGE_PENDING_CONTINUE_KEY = "passion.hearth.pendingContinue.v1";
+  const PENDING_CONTINUE_TTL_MS = 45000;
+  const MAX_CONTINUE_HOPS = 2;
 
   const FALLBACK_TIERS = [
     { id: "B", label: "B", description: "Fast" },
@@ -1178,6 +1181,7 @@
           }
         });
       }
+      void maybeResumePendingContinuation();
     }
     return true;
   }
@@ -1739,21 +1743,202 @@
 
   let busyTickTimer = null;
   let activePlanMsgObj = null;
+  let continuationChecked = false;
+
+  const ACTION_VERB_RE = /\b(delete|remove|add|write|edit|update|fill|create|send|click|check|find|inspect|change|set|pin|save|highlight|mark|assign|archive|clear|copy|export|draft)\b/i;
+  const COMPOUND_JOIN_RE = /\s+(?:and(?:\s+then)?|then)\s+|,\s*then\s+/i;
+
+  function normComparableRoute(r) {
+    try {
+      const u = new URL(String(r || "/"), location.origin);
+      const p = (u.pathname || "/").replace(/\/+$/, "").toLowerCase() || "/";
+      return `${p}${u.search.toLowerCase()}`;
+    } catch {
+      return String(r || "/").replace(/\/+$/, "").toLowerCase() || "/";
+    }
+  }
 
   function inferInitialPhase(prompt) {
     const p = String(prompt || "").trim();
-    const navM = p.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+(.{2,48}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
-    if (navM) return `Finding ${navM[1].trim()} in CONNECT…`;
+    if (!COMPOUND_JOIN_RE.test(p)) {
+      const navM = p.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+(.{2,48}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
+      if (navM) return `Finding ${navM[1].trim()} in CONNECT…`;
+    }
     if (/\b(workflow|exception|error|stuck|fail)/i.test(p)) return "Checking Rock workflows & logs…";
-    if (/\b(fill|type|write|note|click|select|check|edit|update|save)\b/i.test(p)) return "Preparing live page actions…";
+    if (/\b(fill|type|write|note|click|select|check|edit|update|save|delete|remove)\b/i.test(p)) return "Preparing live page actions…";
     if (/\b(search|find|who\s+is|brief|person|family|household)\b/i.test(p)) return "Searching CONNECT directory…";
     return "Reading live CONNECT context…";
   }
 
   function isLikelyPureNavPrompt(prompt) {
-    return /^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+[a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i.test(
-      String(prompt || "").trim()
+    const p = String(prompt || "").trim();
+    if (COMPOUND_JOIN_RE.test(p) || ACTION_VERB_RE.test(p)) return false;
+    return /^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+[a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i.test(p);
+  }
+
+  function extractFollowUpTask(prompt) {
+    const p = String(prompt || "").trim();
+    if (!p || isLikelyPureNavPrompt(p)) return "";
+    const compound = p.match(
+      /^(?:please\s+)?(?:open|go\s+to|navigate\s+to|pull\s+up|take\s+me\s+to|switch\s+to|visit|load|view|show(?:\s+me)?)\s+.+?(?:\s+(?:and(?:\s+then)?|then)|,\s*(?:then\s+)?)\s+(.+)$/i
     );
+    if (compound && compound[1]) {
+      return compound[1].trim().replace(/\.+$/, "");
+    }
+    if (ACTION_VERB_RE.test(p)) {
+      return p;
+    }
+    return "";
+  }
+
+  function clearPendingContinuation() {
+    try {
+      sessionStorage.removeItem(STORAGE_PENDING_CONTINUE_KEY);
+    } catch {}
+  }
+
+  function stageContinuationBeforePlan(domPlan, originalPrompt, explicitFollowUp, currentHops) {
+    const steps = domPlan?.steps || [];
+    const navIdx = steps.findIndex((s) => s && s.type === "navigate" && s.route);
+    if (navIdx === -1) return false;
+    const navStep = steps[navIdx];
+    const nextHops = (Number(currentHops) || 0) + 1;
+    if (nextHops > MAX_CONTINUE_HOPS) return false;
+    if (isFencedRoute(navStep.route) || window.__HEARTH_DRIVER__?.isFencedRoute?.(navStep.route)) return false;
+    const remainingSteps = steps.slice(navIdx + 1);
+    const followUpTask = String(explicitFollowUp || "").trim() || extractFollowUpTask(originalPrompt);
+    if (!remainingSteps.length && !followUpTask) return false;
+    try {
+      sessionStorage.setItem(
+        STORAGE_PENDING_CONTINUE_KEY,
+        JSON.stringify({
+          originalPrompt: String(originalPrompt || "").trim(),
+          followUpTask,
+          remainingSteps,
+          fromRoute: location.pathname + location.search,
+          targetRoute: navStep.route,
+          hops: nextHops,
+          createdAt: Date.now(),
+        })
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function consumePendingContinuation() {
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem(STORAGE_PENDING_CONTINUE_KEY);
+      // Consume immediately so a reload or exception can never double-fire or loop
+      sessionStorage.removeItem(STORAGE_PENDING_CONTINUE_KEY);
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    try {
+      const rec = JSON.parse(raw);
+      if (!rec || typeof rec !== "object") return null;
+      const age = Date.now() - Number(rec.createdAt || 0);
+      const hops = Number(rec.hops || 0);
+      if (age < 0 || age > PENDING_CONTINUE_TTL_MS) return null;
+      if (hops < 1 || hops > MAX_CONTINUE_HOPS) return null;
+      return rec;
+    } catch {
+      return null;
+    }
+  }
+
+  async function waitForPageDomReady(maxWaitMs = 2000) {
+    const start = Date.now();
+    if (document.readyState !== "complete") {
+      await new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.removeEventListener("load", done);
+          resolve();
+        };
+        window.addEventListener("load", done, { once: true });
+        setTimeout(done, Math.min(1200, maxWaitMs));
+      });
+    }
+    const driver = window.__HEARTH_DRIVER__;
+    if (!driver?.indexPage) return;
+    let lastSig = "";
+    let stableTicks = 0;
+    while (Date.now() - start < maxWaitMs) {
+      const idx = driver.indexPage();
+      const s = idx?.summary || {};
+      const total = (s.buttons || 0) + (s.inputs || 0) + (s.links || 0);
+      const sig = `${s.buttons || 0}:${s.inputs || 0}:${s.links || 0}`;
+      if (total > 0 && sig === lastSig) {
+        stableTicks++;
+        if (stableTicks >= 2) return;
+      } else {
+        stableTicks = 0;
+        lastSig = sig;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+
+  async function maybeResumePendingContinuation() {
+    if (continuationChecked) return;
+    continuationChecked = true;
+    const rec = consumePendingContinuation();
+    if (!rec) return;
+    if (state.flags?.coBrowse === false) return;
+    const currentRoute = location.pathname + location.search;
+    if (isFencedRoute(currentRoute) || window.__HEARTH_DRIVER__?.isFencedRoute?.(currentRoute)) return;
+    const movedPage =
+      normComparableRoute(currentRoute) !== normComparableRoute(rec.fromRoute) ||
+      normComparableRoute(currentRoute) === normComparableRoute(rec.targetRoute);
+    if (!movedPage) return;
+
+    const shortTask = String(rec.followUpTask || rec.originalPrompt || "continuing task").slice(0, 64);
+    state.view = "chat";
+    state.popOpen = false;
+    if (!state.open) setOpen(true);
+    state.busy = true;
+    startBusyClock(`Continuing on this page: ${shortTask}…`, activeTier());
+    render();
+
+    try {
+      await waitForPageDomReady(2000);
+      const driver = window.__HEARTH_DRIVER__;
+      if (Array.isArray(rec.remainingSteps) && rec.remainingSteps.length && driver?.runPlan) {
+        const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+        if (lastHearth) activePlanMsgObj = lastHearth;
+        const exec = await driver.runPlan({ steps: rec.remainingSteps });
+        activePlanMsgObj = null;
+        if (exec && (exec.ok || exec.stoppedBeforeSubmit)) {
+          if (lastHearth) {
+            lastHearth.cobrowseLog = [...(lastHearth.cobrowseLog || []), ...(exec.log || [])];
+            saveStoredMessages(state.messages);
+          }
+          stopBusyClock();
+          state.busy = false;
+          render();
+          return;
+        }
+      }
+    } catch {}
+
+    stopBusyClock();
+    state.busy = false;
+    const taskDesc = rec.followUpTask || rec.originalPrompt;
+    const resumePrompt = `Continue the user's request now that we arrived on ${currentRoute}: "${taskDesc}". You are already on the destination page — do not navigate away or reload; fail forward on the visible controls right away and stop right before any Save/Send/Delete click.`;
+    await sendPrompt(resumePrompt, {
+      isContinuation: true,
+      continuationHops: rec.hops,
+      displayHint: shortTask,
+    });
+    if (state.open && state.view === "chat" && loadStoredFocus() && !isEditableTarget(document.activeElement)) {
+      inputEl.focus();
+    }
   }
 
   function startBusyClock(initialPhase, tier) {
@@ -1801,25 +1986,32 @@
     }
   });
 
-  async function sendPrompt(text) {
+  async function sendPrompt(text, opts = {}) {
     const clean = String(text || "").trim();
     if (!clean || state.busy) return;
+    const isContinuation = !!opts.isContinuation;
+    const continuationHops = Number(opts.continuationHops || 0);
     state.view = "chat";
     state.popOpen = false;
-    state.messages.push({ role: "user", text: clean });
-    state.messages = state.messages.slice(-40);
-    saveStoredMessages(state.messages);
-    inputEl.value = "";
+    if (!isContinuation) {
+      state.messages.push({ role: "user", text: clean });
+      state.messages = state.messages.slice(-40);
+      saveStoredMessages(state.messages);
+      inputEl.value = "";
+    }
     state.busy = true;
     const chosenTierEarly = activeTier();
-    startBusyClock(inferInitialPhase(clean), chosenTierEarly);
+    startBusyClock(
+      isContinuation ? `Continuing on this page: ${opts.displayHint || "resuming"}…` : inferInitialPhase(clean),
+      chosenTierEarly
+    );
     render();
 
     try {
       const coBrowseAllowed = state.flags?.coBrowse !== false;
       // Zero-LLM fast path (gated by coBrowse feature flag so Admin kill switch disables all DOM inspection & browser nav)
-      let localRes = coBrowseAllowed ? window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean) : null;
-      if (coBrowseAllowed && !localRes && /^(?:open|go\s+to|view)\s+(?:the\s+|their\s+|his\s+|her\s+)?profile\.?$/i.test(clean)) {
+      let localRes = !isContinuation && coBrowseAllowed ? window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean) : null;
+      if (!isContinuation && coBrowseAllowed && !localRes && /^(?:open|go\s+to|view)\s+(?:the\s+|their\s+|his\s+|her\s+)?profile\.?$/i.test(clean)) {
         const lastHearth = [...state.messages].slice(0, -1).reverse().find((m) => m.role === "hearth" && !m.isWelcome && !m.fenced);
         const matches = [...new Set((lastHearth?.text || "").match(/\/Person\/\d+/gi) || [])];
         if (matches.length === 1) {
@@ -1852,9 +2044,11 @@
         render();
 
         if (coBrowseAllowed && localRes.domPlan && window.__HEARTH_DRIVER__) {
+          const staged = stageContinuationBeforePlan(localRes.domPlan, clean, localRes.continueFollowUp, continuationHops);
           activePlanMsgObj = localMsg;
           const exec = await window.__HEARTH_DRIVER__.runPlan(localRes.domPlan);
           activePlanMsgObj = null;
+          if (staged && !exec?.navigating) clearPendingContinuation();
           localMsg.cobrowseLog = exec.log || [];
           saveStoredMessages(state.messages);
         }
@@ -1862,7 +2056,7 @@
       }
 
       // Skip expensive full-page DOM indexing for pure person-lookup nav prompts (still attach recent user activity!)
-      const skipDomScan = isLikelyPureNavPrompt(clean);
+      const skipDomScan = !isContinuation && isLikelyPureNavPrompt(clean);
       const domSnapshot = coBrowseAllowed && window.__HEARTH_DRIVER__
         ? (skipDomScan
             ? { recentActivity: window.__HEARTH_DRIVER__.getRecentActivity?.() || [] }
@@ -1870,7 +2064,7 @@
         : null;
       const ctx = getLiveContext();
       // Exclude welcome banner, fenced/blocked replies, and their triggering user turns so prior fenced checks never pollute later clean prompts
-      const priorMsgs = state.messages.slice(0, -1);
+      const priorMsgs = isContinuation ? state.messages : state.messages.slice(0, -1);
       const cleanHistory = [];
       for (let idx = 0; idx < priorMsgs.length; idx++) {
         const m = priorMsgs[idx];
@@ -1939,9 +2133,11 @@
       render();
 
       if (effectiveCoBrowse && data.domPlan && window.__HEARTH_DRIVER__) {
+        const staged = stageContinuationBeforePlan(data.domPlan, clean, null, continuationHops);
         activePlanMsgObj = msgObj;
         const exec = await window.__HEARTH_DRIVER__.runPlan(data.domPlan);
         activePlanMsgObj = null;
+        if (staged && !exec?.navigating) clearPendingContinuation();
         msgObj.cobrowseLog = exec.log || [];
         saveStoredMessages(state.messages);
       }

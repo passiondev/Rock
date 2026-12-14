@@ -750,6 +750,126 @@ def main() -> int:
             failures.append(f"FAIL [cobrowse-flag-gate]: coBrowse=false still ran local indexer or runPlan ({nocb_chat_calls}, {nocb_res})")
         ctx_nocb.close()
 
+        # Check 13: Cross-page multi-step continuation across full Rock MPA navigation
+        ctx_cont = browser.new_context(viewport={"width": 1280, "height": 800})
+        page_cont = ctx_cont.new_page()
+        cont_calls = {"prompts": [], "routes": []}
+        DEST_NOTE_HTML = """<!doctype html><html><head><title>Justin Barnett | CONNECT</title></head><body>
+            <h1>Justin Barnett</h1>
+            <article class="note-view-item note-type-personal-note">
+                <div class="dropdown">
+                    <button id="cNoteDots" class="btn btn-link btn-overflow" type="button"
+                        onclick="this.parentElement.classList.toggle('open'); this.nextElementSibling.style.display = this.parentElement.classList.contains('open') ? 'block' : 'none';">
+                        <i class="ti ti-dots-vertical"></i>
+                    </button>
+                    <ul class="dropdown-menu" style="display:none">
+                        <li><button id="cNoteDel" class="btn-link remove-note" type="button" onclick="window.__cNoteDeleted = true;"><i class="ti ti-trash"></i> Delete</button></li>
+                    </ul>
+                </div>
+                <div class="note-content"><div class="note-text">Test Note</div></div>
+            </article>
+        </body></html>"""
+        def cont_route(r):
+            u = r.request.url
+            if u == "https://hearth-cont.test/staff/home":
+                r.fulfill(status=200, content_type="text/html", body="<!doctype html><html><body><h1>Staff Home</h1></body></html>")
+            elif u == "https://hearth-cont.test/Person/17009":
+                r.fulfill(status=200, content_type="text/html", body=DEST_NOTE_HTML)
+            elif u == "https://hearth-cont.test/giving":
+                r.fulfill(status=200, content_type="text/html", body="<!doctype html><html><body><h1>Giving</h1></body></html>")
+            elif u.endswith("/api/Hearth/Status"):
+                r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "ok": True, "enabled": True, "configured": True, "defaultTier": "B", "defaultThinking": "off",
+                    "flags": {"enabled": True, "coBrowse": True, "writeApprovals": True, "allowAdmins": True},
+                    "staff": {"id": 1, "name": "Pilot", "isAdmin": True, "roleLabel": "Admin"},
+                    "usage": {"turns": 0, "estimatedUsd": 0, "dailyCapUsd": 5}, "tools": [], "audit": [],
+                }))
+            elif u.endswith("/api/Hearth/Chat"):
+                body = r.request.post_data_json or {}
+                route_now = (body.get("context") or {}).get("route") or ""
+                cont_calls["prompts"].append(body.get("prompt") or "")
+                cont_calls["routes"].append(route_now)
+                if "/staff/home" in route_now:
+                    r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                        "reply": "Opening `/Person/17009`.",
+                        "tier": "B",
+                        "domPlan": {"steps": [{"type": "navigate", "route": "/Person/17009", "label": "Justin Barnett"}]},
+                    }))
+                else:
+                    r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                        "reply": "Opened Test Note menu and paused on Delete.",
+                        "tier": "B",
+                        "domPlan": {"steps": [
+                            {"type": "click", "target": "#cNoteDots"},
+                            {"type": "stop_before_submit", "target": 'Delete (note menu item for "Test Note")'},
+                        ]},
+                    }))
+            else:
+                r.abort()
+        page_cont.route("https://hearth-cont.test/**", cont_route)
+        page_cont.goto("https://hearth-cont.test/staff/home")
+        page_cont.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
+        page_cont.add_script_tag(content=DRIVER_JS)
+        page_cont.add_script_tag(content=DRAWER_JS)
+        page_cont.wait_for_timeout(300)
+        with page_cont.expect_navigation(url="https://hearth-cont.test/Person/17009", timeout=10000):
+            page_cont.evaluate("""() => {
+                window.__HEARTH_DRIVER__.setGuidedMotionEnabled(false);
+                const sr = document.getElementById('hearth-root').shadowRoot;
+                sr.getElementById('hearth-fab').click();
+                const inp = sr.getElementById('hearth-input');
+                inp.value = "open justin barnett's profile and delete the test note";
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                sr.getElementById('hearth-send').click();
+            }""")
+        # Inject Hearth on the newly navigated destination page (simulating Rock's Site #1 header)
+        page_cont.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
+        page_cont.add_script_tag(content=DRIVER_JS)
+        page_cont.add_script_tag(content=DRAWER_JS)
+        page_cont.wait_for_timeout(1200)
+        cont_res = page_cont.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const userBubbles = sr.querySelectorAll('.msg.user').length;
+            const hasSubmitRing = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            const pendingRemaining = sessionStorage.getItem('passion.hearth.pendingContinue.v1');
+            return {
+                userBubbles,
+                hasSubmitRing,
+                pendingRemaining,
+                noteDeleted: !!window.__cNoteDeleted,
+            };
+        }""")
+        # Verify fenced route never auto-continues even if a pending record exists
+        page_cont.evaluate("""() => {
+            sessionStorage.setItem('passion.hearth.pendingContinue.v1', JSON.stringify({
+                originalPrompt: 'open giving and edit',
+                followUpTask: 'edit',
+                remainingSteps: [],
+                fromRoute: '/Person/17009',
+                targetRoute: '/giving',
+                hops: 1,
+                createdAt: Date.now()
+            }));
+        }""")
+        page_cont.goto("https://hearth-cont.test/giving")
+        page_cont.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
+        page_cont.add_script_tag(content=DRIVER_JS)
+        page_cont.add_script_tag(content=DRAWER_JS)
+        page_cont.wait_for_timeout(450)
+        fenced_cleared = page_cont.evaluate("() => sessionStorage.getItem('passion.hearth.pendingContinue.v1') === null")
+        if (
+            len(cont_calls["prompts"]) != 2
+            or "/Person/17009" not in cont_calls["routes"][1]
+            or "delete the test note" not in cont_calls["prompts"][1].lower()
+            or cont_res["userBubbles"] != 1
+            or not cont_res["hasSubmitRing"]
+            or cont_res["pendingRemaining"] is not None
+            or cont_res["noteDeleted"]
+            or not fenced_cleared
+        ):
+            failures.append(f"FAIL [cross-page-continuation]: Unexpected continuation state ({cont_calls}, {cont_res}, fenced_cleared={fenced_cleared})")
+        ctx_cont.close()
+
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")
 

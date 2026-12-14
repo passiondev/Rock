@@ -1755,7 +1755,8 @@
     } else {
       visual.click();
     }
-    return { ok: true, stoppedBeforeSubmit: false, label, message: `Clicked "${label}".` };
+    const niceClicked = label.includes('"') ? label : `"${label}"`;
+    return { ok: true, stoppedBeforeSubmit: false, label, message: `Clicked ${niceClicked}.` };
   }
 
   async function fillField(target, value) {
@@ -2315,16 +2316,47 @@
     }
 
     // 2c. 0ms client-side Person lookup from visible page links or tab-scoped recent people cache
-    const personNavMatch = text.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
+    const hasCompoundJoin = /\s+(?:and(?:\s+then)?|then)\s+|,\s*then\s+/i.test(text);
+    const personNavMatch = !hasCompoundJoin
+      ? text.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i)
+      : null;
     if (personNavMatch) {
       const cached = lookupCachedOrPagePerson(personNavMatch[1]);
       if (cached) {
         const check = validateSameOriginRoute(cached.route);
         if (check.ok) {
+          if (isSameCurrentRoute(check.href)) {
+            return {
+              handled: true,
+              local: true,
+              reply: `You're already on **${escapeMdCell(cached.name)}**'s profile (\`${escapeMdCode(check.href)}\`).`,
+            };
+          }
           return {
             handled: true,
             local: true,
             reply: `Opening **${escapeMdCell(cached.name)}** (\`${escapeMdCode(check.href)}\`).`,
+            domPlan: { steps: [{ type: "navigate", route: check.href, label: cached.name }] },
+          };
+        }
+      }
+    }
+
+    // 2d. 0ms compound navigation (`open <person>'s profile and <follow-up task>`) when destination is cached
+    const compoundPersonNav = hasCompoundJoin
+      ? text.match(/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|pull\s+up|take\s+me\s+to|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)\s+(?:and(?:\s+then)?|then)\s+(.+)$/i)
+      : null;
+    if (compoundPersonNav) {
+      const cached = lookupCachedOrPagePerson(compoundPersonNav[1]);
+      const followUp = String(compoundPersonNav[2] || "").trim().replace(/\.+$/, "");
+      if (cached && followUp) {
+        const check = validateSameOriginRoute(cached.route);
+        if (check.ok && !isSameCurrentRoute(check.href)) {
+          return {
+            handled: true,
+            local: true,
+            continueFollowUp: followUp,
+            reply: `Opening **${escapeMdCell(cached.name)}** (\`${escapeMdCode(check.href)}\`), then continuing: *${escapeMdCell(followUp)}*.`,
             domPlan: { steps: [{ type: "navigate", route: check.href, label: cached.name }] },
           };
         }

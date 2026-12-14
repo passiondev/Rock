@@ -322,6 +322,13 @@ def check_drawer(src: str) -> list[str]:
 
     if "STATUS_RETRY_DELAYS_MS" not in src or "res.status === 404" not in src:
         errs.append("DRAWER:fetchStatus [status-transient-retry] fetchStatus must retry transient 5xx/timeout warmup blips with backoff while bailing cleanly on 401/403/404")
+    if (
+        "STORAGE_PENDING_CONTINUE_KEY" not in src
+        or "PENDING_CONTINUE_TTL_MS" not in src
+        or "MAX_CONTINUE_HOPS" not in src
+        or "sessionStorage.removeItem(STORAGE_PENDING_CONTINUE_KEY)" not in src
+    ):
+        errs.append("DRAWER [cross-page-continuation] Must persist pending cross-page tasks with TTL, max hop cap, fenced-route check, and immediate consume-once removal")
 
     return errs
 
@@ -371,6 +378,7 @@ def run_negative_self_tests() -> list[str]:
         ("no-same-page-renav", check_driver, "async function runPlan(plan) { location.href = step.route; }"),
         ("overflow-menu-indexing", check_driver, "function elementLabel(el) { return el.textContent; }"),
         ("descriptive-target-normalization", check_driver, "function findElement(q) { return document.querySelector(q); }"),
+        ("cross-page-continuation", check_drawer, "async function sendPrompt(t) { runPlan(x); }"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:
