@@ -94,6 +94,48 @@
   document.body.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
 
+  function detectRockDarkTheme() {
+    const html = document.documentElement;
+    const body = document.body;
+    const themeAttr = (html?.getAttribute("theme") || html?.getAttribute("data-theme") || body?.getAttribute("data-theme") || "").trim().toLowerCase();
+    if (themeAttr === "dark") return true;
+    if (themeAttr === "light") return false;
+    if (html?.classList?.contains("dark") || html?.classList?.contains("theme-dark") || body?.classList?.contains("dark") || body?.classList?.contains("theme-dark")) {
+      return true;
+    }
+    if (themeAttr === "system") {
+      try {
+        if (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches) return true;
+      } catch {}
+    }
+    try {
+      const bg = getComputedStyle(body).backgroundColor || "";
+      const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?/i);
+      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.2)) {
+        const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+        return lum < 110;
+      }
+    } catch {}
+    try {
+      return window.matchMedia?.("(prefers-color-scheme: dark)")?.matches === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function syncRockTheme() {
+    host.setAttribute("data-theme", detectRockDarkTheme() ? "dark" : "light");
+  }
+  syncRockTheme();
+  try {
+    const themeObs = new MutationObserver(() => syncRockTheme());
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["theme", "data-theme", "class", "style"] });
+    if (document.body) themeObs.observe(document.body, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (mq?.addEventListener) mq.addEventListener("change", syncRockTheme);
+    else if (mq?.addListener) mq.addListener(syncRockTheme);
+  } catch {}
+
   function loadStoredOpen() {
     try {
       return sessionStorage.getItem(STORAGE_OPEN_KEY) === "1";
@@ -572,6 +614,13 @@
         --add-wash: rgb(22 163 74 / 0.11);
         --del-wash: rgb(220 38 38 / 0.1);
         --warn-wash: rgb(217 119 6 / 0.14);
+        --ok-ink: #166534;
+        --del-ink: #7f1d1d;
+        --warn-ink: #78350f;
+        --user-bg: #1c1a17;
+        --user-ink: #f6f2ea;
+        --user-border: transparent;
+        --switch-knob: #f6f2ea;
         --cyan-ring: rgb(0 206 255 / 0.34);
         --cyan-edge: #0098bd;
         --ambient: 0 28px 64px -28px rgb(41 33 20 / 0.42);
@@ -589,6 +638,44 @@
         :host {
           --panel-hi: rgb(253 251 247 / 0.88);
           --panel-lo: rgb(246 242 234 / 0.82);
+        }
+      }
+      :host([data-theme="dark"]) {
+        --alabaster: #151412;
+        --ink: #f3efe8;
+        --ink-2: #bab3a8;
+        --ink-3: #8e877d;
+        --panel-hi: rgb(28 26 24 / 0.96);
+        --panel-lo: rgb(19 18 17 / 0.97);
+        --surface: rgb(38 35 32 / 0.8);
+        --surface-strong: rgb(46 42 38 / 0.94);
+        --hairline: rgb(255 245 230 / 0.1);
+        --hairline-strong: rgb(255 245 230 / 0.18);
+        --wash: rgb(255 245 230 / 0.05);
+        --wash-strong: rgb(255 245 230 / 0.1);
+        --specular: rgb(255 245 230 / 0.14);
+        --rim: rgb(255 245 230 / 0.12);
+        --glow: rgb(249 115 22 / 0.14);
+        --edge-shade: rgb(0 0 0 / 0.45);
+        --add-wash: rgb(34 197 94 / 0.16);
+        --del-wash: rgb(239 68 68 / 0.18);
+        --warn-wash: rgb(245 158 11 / 0.18);
+        --ok-ink: #86efac;
+        --del-ink: #fca5a5;
+        --warn-ink: #fcd34d;
+        --user-bg: #2c2824;
+        --user-ink: #faf6ef;
+        --user-border: rgb(255 245 230 / 0.12);
+        --switch-knob: #faf6ef;
+        --cyan-ring: rgb(0 206 255 / 0.36);
+        --cyan-edge: #38bdf8;
+        --ambient: 0 28px 68px -20px rgb(0 0 0 / 0.72);
+        color-scheme: dark;
+      }
+      @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :host([data-theme="dark"]) {
+          --panel-hi: rgb(28 26 24 / 0.86);
+          --panel-lo: rgb(18 17 16 / 0.84);
         }
       }
       * { box-sizing: border-box; }
@@ -723,17 +810,17 @@
       .body::-webkit-scrollbar { width: 8px; }
       .body::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--hairline-strong); background-clip: padding-box; }
 
-      .fenced-banner { padding: 12px 14px; border-radius: 14px; background: var(--del-wash); border: 1px solid rgb(220 38 38 / 0.24); color: #7f1d1d; font-size: 12.5px; line-height: 1.5; animation: enterUp 380ms var(--spring) both; }
+      .fenced-banner { padding: 12px 14px; border-radius: 14px; background: var(--del-wash); border: 1px solid rgb(220 38 38 / 0.24); color: var(--del-ink); font-size: 12.5px; line-height: 1.5; animation: enterUp 380ms var(--spring) both; }
       .fenced-banner strong { display: block; margin-bottom: 3px; font-weight: 650; }
-      .setup-banner { padding: 12px 14px; border-radius: 14px; background: var(--warn-wash); border: 1px solid rgb(217 119 6 / 0.28); color: #78350f; font-size: 12px; line-height: 1.5; }
+      .setup-banner { padding: 12px 14px; border-radius: 14px; background: var(--warn-wash); border: 1px solid rgb(217 119 6 / 0.28); color: var(--warn-ink); font-size: 12px; line-height: 1.5; }
       .setup-banner strong { display: block; margin-bottom: 3px; font-weight: 650; }
 
       .msg { padding: 11px 14px 12px; border-radius: 16px; font-size: 13px; line-height: 1.52; overflow-wrap: anywhere; animation: enterUp 380ms var(--spring) both; }
       .msg.hearth { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px 16px 16px 5px; box-shadow: inset 0 1px 0 var(--specular); color: var(--ink); }
-      .msg.hearth.fenced { background: var(--del-wash); border-color: rgb(220 38 38 / 0.3); box-shadow: none; color: #7f1d1d; }
-      .msg.user { align-self: flex-end; max-width: 88%; white-space: pre-wrap; background: var(--ink); color: var(--alabaster); border-radius: 16px 16px 5px 16px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1); }
+      .msg.hearth.fenced { background: var(--del-wash); border-color: rgb(220 38 38 / 0.3); box-shadow: none; color: var(--del-ink); }
+      .msg.user { align-self: flex-end; max-width: 88%; white-space: pre-wrap; background: var(--user-bg); color: var(--user-ink); border: 1px solid var(--user-border); border-radius: 16px 16px 5px 16px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1); }
       .msg-badge { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 10px; font-weight: 700; line-height: 1; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); }
-      .sec-banner { margin-top: 8px; padding: 6px 9px; border-left: 2px solid var(--warn); border-radius: 0 7px 7px 0; background: var(--warn-wash); color: #8a4b0f; font-size: 11px; font-weight: 600; }
+      .sec-banner { margin-top: 8px; padding: 6px 9px; border-left: 2px solid var(--warn); border-radius: 0 7px 7px 0; background: var(--warn-wash); color: var(--warn-ink); font-size: 11px; font-weight: 600; }
 
       /* Rich Markdown */
       .md-body { display: flex; flex-direction: column; gap: 7px; }
@@ -788,9 +875,9 @@
       .btn.ghost { background: transparent; border-color: transparent; color: var(--ink-3); }
       .btn.ghost:hover { background: var(--wash-strong); color: var(--ink); }
       .tag { flex: none; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; line-height: 1; text-transform: uppercase; letter-spacing: 0.06em; }
-      .tag.ok { background: var(--add-wash); color: #166534; }
-      .tag.no { background: var(--del-wash); color: #991b1b; }
-      .tag.warn { background: var(--warn-wash); color: #8a4b0f; }
+      .tag.ok { background: var(--add-wash); color: var(--ok-ink); }
+      .tag.no { background: var(--del-wash); color: var(--del-ink); }
+      .tag.warn { background: var(--warn-wash); color: var(--warn-ink); }
 
       /* Composer Dock + Quick Model Pop-Out */
       .dock { position: relative; padding: 6px 14px 13px; display: flex; flex-direction: column; gap: 8px; }
@@ -866,7 +953,7 @@
       .row strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); }
       .row span { display: block; font-size: 11px; color: var(--ink-3); }
       .switch { position: relative; flex: none; width: 34px; height: 20px; border: 0; border-radius: 999px; background: var(--wash-strong); box-shadow: inset 0 0 0 1px var(--hairline-strong); cursor: pointer; transition: background-color 220ms ease; }
-      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--alabaster); box-shadow: inset 0 1px 0 var(--specular), 0 1px 3px rgb(28 26 23 / 0.25); transition: transform 420ms var(--spring); }
+      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-knob); box-shadow: inset 0 1px 0 var(--specular), 0 1px 3px rgb(28 26 23 / 0.25); transition: transform 420ms var(--spring); }
       .switch[aria-checked="true"] { background: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan-edge); }
       .switch[aria-checked="true"]::after { transform: translateX(14px); }
 

@@ -654,13 +654,23 @@ def main() -> int:
             d.setGuidedMotionEnabled(true);
             const hasWelcomeLantern = !!srMood.querySelector('.welcome-hero');
 
+            // Adaptive Dark Mode sync with Rock <html theme="dark|light">
+            const rootHost = document.getElementById('hearth-root');
+            document.documentElement.setAttribute('theme', 'dark');
+            await new Promise(r => setTimeout(r, 30));
+            const darkModeSynced = rootHost?.getAttribute('data-theme') === 'dark';
+            document.documentElement.setAttribute('theme', 'light');
+            await new Promise(r => setTimeout(r, 30));
+            const lightModeSynced = rootHost?.getAttribute('data-theme') === 'light';
+            document.documentElement.removeAttribute('theme');
+
             box.remove();
             return {
                 rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
                 autoStopPickedSave, hoverDismissHidden, singleTooltipOnly, cursorAtBottomRight,
                 trackedUserSave, omittedSensitiveAct,
                 noteDotsIndexed, pastoralDotsOmitted, failForwardStoppedDelete, skippedSamePageNav,
-                moodListening, moodShield, stillFallbackOk, hasWelcomeLantern,
+                moodListening, moodShield, stillFallbackOk, hasWelcomeLantern, darkModeSynced, lightModeSynced,
                 slashIgnoredInRockInput, slashFocusedHearth, focusPersisted,
                 staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
                 sliderSafe, mdEscaped, fbDraftPreserved,

@@ -331,6 +331,8 @@ def check_drawer(src: str) -> list[str]:
         errs.append("DRAWER [cross-page-continuation] Must persist pending cross-page tasks with TTL, max hop cap, fenced-route check, and immediate consume-once removal")
     if "syncHearthPresence(" not in src or "prefersReducedMotion" not in src or "hearth-badge-still.webp" not in src:
         errs.append("DRAWER [living-sprites-reduced-motion] Must drive living Hearth sprites via syncHearthPresence() with prefersReducedMotion static fallback")
+    if ':host([data-theme="dark"])' not in src or "detectRockDarkTheme(" not in src:
+        errs.append("DRAWER [dark-mode-theme-sync] Must adapt Hearth Shadow DOM to Rock's Light/Dark theme via :host([data-theme='dark']) and detectRockDarkTheme()")
 
     return errs
 
@@ -399,6 +401,7 @@ def run_negative_self_tests() -> list[str]:
         ("descriptive-target-normalization", check_driver, "function findElement(q) { return document.querySelector(q); }"),
         ("cross-page-continuation", check_drawer, "async function sendPrompt(t) { runPlan(x); }"),
         ("living-sprites-reduced-motion", check_drawer, "function render() { flame.classList.toggle('busy', state.busy); }"),
+        ("dark-mode-theme-sync", check_drawer, ":host { color-scheme: light; }"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:
