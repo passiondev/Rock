@@ -13,6 +13,7 @@
   const STORAGE_TIER_KEY = "passion.hearth.tier.v2";
   const STORAGE_THINK_KEY = "passion.hearth.thinking.v1";
   const STORAGE_CHIPS_HIDDEN_KEY = "passion.hearth.chipsHidden.v1";
+  const STORAGE_FOCUS_KEY = "passion.hearth.inputFocused.v1";
 
   const FALLBACK_TIERS = [
     { id: "B", label: "B", description: "Fast" },
@@ -95,6 +96,29 @@
     try {
       sessionStorage.setItem(STORAGE_OPEN_KEY, val ? "1" : "0");
     } catch {}
+  }
+
+  function loadStoredFocus() {
+    try {
+      return sessionStorage.getItem(STORAGE_FOCUS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function saveStoredFocus(val) {
+    try {
+      sessionStorage.setItem(STORAGE_FOCUS_KEY, val ? "1" : "0");
+    } catch {}
+  }
+
+  function isEditableTarget(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = el.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    const ce = el.getAttribute?.("contenteditable");
+    if (el.isContentEditable === true || ce === "" || ce === "true" || ce === "plaintext-only") return true;
+    return !!el.closest?.(".ace_editor, .monaco-editor, .CodeMirror");
   }
 
   function defaultWelcome() {
@@ -878,7 +902,7 @@
               <button type="button" class="chips-dismiss" id="btn-dismiss-chips" title="Dismiss suggestions" aria-label="Dismiss suggestions">&times;</button>
             </div>
             <div class="composer">
-              <textarea id="hearth-input" rows="1" placeholder="Ask Hearth about this Rock page…"></textarea>
+              <textarea id="hearth-input" rows="1" placeholder="Ask Hearth about this Rock page… (/ to focus)"></textarea>
               <div class="dock-row">
                 <button class="quick-pill" id="btn-quick-model" aria-haspopup="dialog" aria-expanded="false" aria-controls="quick-pop">
                   <span id="quick-tier-lbl">B</span><i>·</i><span id="quick-think-lbl">Off</span>
@@ -1069,6 +1093,7 @@
     state.open = val;
     if (!val) {
       state.popOpen = false;
+      saveStoredFocus(false);
       window.__HEARTH_DRIVER__?.dismissAllHelpers?.();
     }
     saveStoredOpen(val);
@@ -1080,13 +1105,17 @@
       }
       void fetchStatus();
       setTimeout(() => {
-        if (state.view === "chat") inputEl.focus();
-      }, 180);
+        if (state.open && state.view === "chat") inputEl.focus();
+      }, 120);
     }
   }
 
   let statusRetryTimer = null;
   let statusRetryCount = 0;
+  let initialFocusApplied = false;
+  let isUnloading = false;
+  window.addEventListener("beforeunload", () => { isUnloading = true; });
+  window.addEventListener("pagehide", () => { isUnloading = true; });
   const STATUS_RETRY_DELAYS_MS = [2000, 5000, 10000];
 
   async function fetchStatus() {
@@ -1140,6 +1169,16 @@
     state.tools = data.tools || [];
     state.audit = data.audit || [];
     render();
+    if (!initialFocusApplied) {
+      initialFocusApplied = true;
+      if (state.open && state.view === "chat" && loadStoredFocus() && !isEditableTarget(document.activeElement)) {
+        requestAnimationFrame(() => {
+          if (state.open && state.view === "chat" && !isEditableTarget(document.activeElement)) {
+            inputEl.focus();
+          }
+        });
+      }
+    }
     return true;
   }
 
@@ -1985,22 +2024,47 @@
     if (state.open) render();
   });
 
+  inputEl.addEventListener("focus", () => saveStoredFocus(true));
+  inputEl.addEventListener("blur", () => {
+    if (!isUnloading && document.hasFocus()) {
+      saveStoredFocus(false);
+    }
+  });
   inputEl.addEventListener("input", () => {
     sendBtn.disabled = !inputEl.value.trim() || state.busy;
   });
   inputEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!sendBtn.disabled) void sendPrompt(inputEl.value);
+      if (!sendBtn.disabled) {
+        saveStoredFocus(true);
+        void sendPrompt(inputEl.value);
+      }
     }
   });
-  sendBtn.addEventListener("click", () => void sendPrompt(inputEl.value));
+  sendBtn.addEventListener("click", () => {
+    saveStoredFocus(true);
+    void sendPrompt(inputEl.value);
+  });
 
   window.addEventListener("keydown", (e) => {
     if (!state.enabled) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       setOpen(!state.open);
+      return;
+    }
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const origin = (typeof e.composedPath === "function" && e.composedPath()[0]) || e.target;
+      if (isEditableTarget(origin)) return;
+      e.preventDefault();
+      state.view = "chat";
+      state.popOpen = false;
+      if (!state.open) {
+        setOpen(true);
+      }
+      render();
+      inputEl.focus();
     }
   });
 

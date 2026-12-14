@@ -510,6 +510,17 @@ def main() -> int:
 
             const fillRes = await d.runPlan({ steps: [{ type: 'fill', target: '#r2PubInput', value: 'hello' }] });
             const autoStopPickedSave = fillRes.stoppedBeforeSubmit === true && /save/i.test(fillRes.submitLabel || '') && !/delete/i.test(fillRes.submitLabel || '');
+            // Verify single tooltip (no duplicate cursor pill) and hover-only dismiss X (opacity 0 at rest)
+            const dismissAtRest = document.querySelector('.hearth-spotlight-dismiss');
+            const hoverDismissHidden = !!dismissAtRest && getComputedStyle(dismissAtRest).opacity === '0';
+            d.setGuidedMotionEnabled(true);
+            await d.clickSafe('#r2RealSave');
+            const curEl = document.querySelector('.hearth-cursor');
+            const singleTooltipOnly = !!curEl && curEl.classList.contains('pill-hidden') && !!document.querySelector('.hearth-spotlight-tag');
+            const saveRect = document.getElementById('r2RealSave').getBoundingClientRect();
+            const curRect = curEl?.getBoundingClientRect();
+            const cursorAtBottomRight = !!curRect && curRect.left >= saveRect.left + saveRect.width * 0.5 && curRect.top >= saveRect.top + saveRect.height * 0.4;
+            d.setGuidedMotionEnabled(false);
             d.dismissAllHelpers();
 
             // Tab switch stale ref cleanup
@@ -566,10 +577,24 @@ def main() -> int:
             const fbDraftPreserved = sr.getElementById('fb-summary')?.value === 'abc' && sr.getElementById('fb-category')?.value === 'Bug';
             sr.getElementById('btn-settings-back').click();
 
+            // Check '/' shortcut focuses Hearth input (and does NOT hijack when already typing in a Rock input)
+            const tbPub = document.getElementById('r2PubInput');
+            tbPub.focus();
+            const slashInInput = new KeyboardEvent('keydown', { key: '/', cancelable: true, bubbles: true });
+            tbPub.dispatchEvent(slashInInput);
+            const slashIgnoredInRockInput = !slashInInput.defaultPrevented;
+            tbPub.blur();
+            const slashOnPage = new KeyboardEvent('keydown', { key: '/', cancelable: true, bubbles: true });
+            window.dispatchEvent(slashOnPage);
+            const slashFocusedHearth = slashOnPage.defaultPrevented && sr.activeElement === sr.getElementById('hearth-input');
+            const focusPersisted = sessionStorage.getItem('passion.hearth.inputFocused.v1') === '1';
+
             box.remove();
             return {
                 rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
-                autoStopPickedSave, staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
+                autoStopPickedSave, hoverDismissHidden, singleTooltipOnly, cursorAtBottomRight,
+                slashIgnoredInRockInput, slashFocusedHearth, focusPersisted,
+                staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
                 sliderSafe, mdEscaped, fbDraftPreserved,
             };
         }""")

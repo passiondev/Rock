@@ -219,7 +219,7 @@
     .hearth-spotlight-ring {
       position: fixed;
       pointer-events: none;
-      z-index: 2147483000;
+      z-index: 99990;
       border-radius: 8px;
       border: 2px solid #00ceff;
       box-shadow: 0 0 0 4px rgba(0, 206, 255, 0.22), 0 8px 24px -6px rgba(0, 206, 255, 0.45);
@@ -233,39 +233,47 @@
     }
     .hearth-spotlight-tag {
       position: absolute;
-      top: -30px;
+      top: calc(100% + 10px);
       left: 0;
       white-space: nowrap;
-      padding: 4px 8px 4px 10px;
+      padding: 5px 10px;
       border-radius: 999px;
       background: #1c1a17;
       color: #ffffff;
-      font: 700 11px/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      font: 700 11px/1.15 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
       letter-spacing: 0.02em;
       box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.35);
       display: inline-flex;
       align-items: center;
-      gap: 6px;
       pointer-events: auto;
     }
     .hearth-spotlight-dismiss {
-      width: 16px;
+      width: 0;
       height: 16px;
+      margin-left: 0;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
       border: 0;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.2);
       color: #ffffff;
       font: 700 11px/1 -apple-system, sans-serif;
       display: inline-grid;
       place-items: center;
       cursor: pointer;
       padding: 0;
+      transition: width 160ms ease, opacity 140ms ease, margin-left 160ms ease, background-color 140ms ease;
     }
-    .hearth-spotlight-dismiss:hover { background: rgba(255, 255, 255, 0.34); }
+    .hearth-spotlight-tag:hover .hearth-spotlight-dismiss,
+    .hearth-spotlight-tag:focus-within .hearth-spotlight-dismiss {
+      width: 16px;
+      margin-left: 6px;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .hearth-spotlight-dismiss:hover { background: rgba(255, 255, 255, 0.36); }
     .hearth-spotlight-ring.submit-stop .hearth-spotlight-tag {
-      top: 50%;
-      left: calc(100% + 10px);
-      transform: translateY(-50%);
       background: #f97316;
       color: #ffffff;
     }
@@ -279,7 +287,7 @@
       position: fixed;
       top: 0;
       left: 0;
-      z-index: 2147483002;
+      z-index: 99995;
       pointer-events: none;
       display: flex;
       align-items: flex-start;
@@ -289,6 +297,7 @@
       transition: opacity 200ms ease;
     }
     .hearth-cursor.visible { opacity: 1; }
+    .hearth-cursor.pill-hidden .hearth-cursor-pill { display: none; }
     .hearth-cursor-svg {
       width: 24px;
       height: 24px;
@@ -333,7 +342,7 @@
       border-radius: 50%;
       border: 2px solid #00ceff;
       background: rgba(0, 206, 255, 0.24);
-      z-index: 2147483001;
+      z-index: 99994;
       pointer-events: none;
       animation: hearthRipple 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
@@ -505,10 +514,18 @@
     setTimeout(() => r.remove(), 520);
   }
 
-  async function glideCursorTo(x, y, label, { submitStop = false, durationMs = 280 } = {}) {
+  function getBottomRightPoint(rect, insetX = 6, insetY = 5) {
+    return {
+      x: Math.max(rect.left + 8, rect.right - insetX),
+      y: Math.max(rect.top + 8, rect.bottom - insetY),
+    };
+  }
+
+  async function glideCursorTo(x, y, label, { submitStop = false, durationMs = 280, hidePill = false } = {}) {
     if (!isGuidedMotionEnabled()) return;
     clearTimeout(cursorHideTimer);
     const cur = ensureCursor();
+    cur.classList.toggle("pill-hidden", !!hidePill);
     setCursorLabel(label, submitStop);
 
     const start = cursorPos || getDrawerActionOrigin();
@@ -657,30 +674,36 @@
     }
   });
 
-  function showSpotlight(el, label, { submitStop = false, autoClearMs = 0 } = {}) {
+  function showSpotlight(el, label, { submitStop = false, autoClearMs = 0, showTag = true } = {}) {
     clearSpotlight();
     if (!el || !el.getBoundingClientRect) return;
 
     const ring = document.createElement("div");
     ring.className = "hearth-spotlight-ring" + (submitStop ? " submit-stop" : "");
     ring.dataset.hearthOverlay = "1";
-    const tag = document.createElement("div");
-    tag.className = "hearth-spotlight-tag";
-    const lblSpan = document.createElement("span");
-    lblSpan.textContent = label;
-    const dismissBtn = document.createElement("button");
-    dismissBtn.type = "button";
-    dismissBtn.className = "hearth-spotlight-dismiss";
-    dismissBtn.title = "Dismiss highlight & cursor (Esc)";
-    dismissBtn.setAttribute("aria-label", "Dismiss highlight");
-    dismissBtn.textContent = "×";
-    dismissBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      dismissAllHelpers();
-    });
-    tag.appendChild(lblSpan);
-    tag.appendChild(dismissBtn);
-    ring.appendChild(tag);
+
+    let tag = null;
+    if (showTag && label) {
+      // Never stack two tooltips: hide the cursor's floating pill whenever the spotlight displays its own badge
+      if (cursorEl) cursorEl.classList.add("pill-hidden");
+      tag = document.createElement("div");
+      tag.className = "hearth-spotlight-tag";
+      const lblSpan = document.createElement("span");
+      lblSpan.textContent = label;
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "hearth-spotlight-dismiss";
+      dismissBtn.title = "Dismiss highlight & cursor (Esc)";
+      dismissBtn.setAttribute("aria-label", "Dismiss highlight");
+      dismissBtn.textContent = "×";
+      dismissBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dismissAllHelpers();
+      });
+      tag.appendChild(lblSpan);
+      tag.appendChild(dismissBtn);
+      ring.appendChild(tag);
+    }
     document.body.appendChild(ring);
     activeRing = ring;
 
@@ -694,13 +717,24 @@
       ring.style.top = `${Math.max(4, r.top - 4)}px`;
       ring.style.width = `${r.width + 8}px`;
       ring.style.height = `${r.height + 8}px`;
-      if (submitStop) {
-        const spaceRight = window.innerWidth - r.right;
-        if (spaceRight < 260) {
-          tag.style.left = "auto";
-          tag.style.right = "calc(100% + 10px)";
+      if (tag) {
+        const drawerRect = getDrawerRect();
+        const rightLimit = drawerRect && drawerRect.left > r.left + 20 ? drawerRect.left - 12 : window.innerWidth - 12;
+        const tagW = tag.offsetWidth || 210;
+        const nearBottom = window.innerHeight - r.bottom < 54;
+        if (nearBottom) {
+          tag.style.top = "auto";
+          tag.style.bottom = "calc(100% + 10px)";
         } else {
-          tag.style.left = "calc(100% + 10px)";
+          tag.style.top = "calc(100% + 10px)";
+          tag.style.bottom = "auto";
+        }
+        // Keep the single tooltip clear of BOTH the bottom-right cursor arrow AND the open Hearth drawer
+        if (r.left + tagW > rightLimit || (submitStop && isGuidedMotionEnabled())) {
+          tag.style.left = "auto";
+          tag.style.right = submitStop && isGuidedMotionEnabled() ? "24px" : "0";
+        } else {
+          tag.style.left = "0";
           tag.style.right = "auto";
         }
       }
@@ -1495,14 +1529,13 @@
     await ensureElementUnobstructed(visual);
     if (!visual.isConnected) return { ok: false, error: `Control "${label}" left the page before clicking.` };
     const r = visual.getBoundingClientRect();
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
+    const pt = getBottomRightPoint(r, 6, 5);
 
     if (isSubmitGuarded(el)) {
       if (guided) {
-        await glideCursorTo(Math.max(12, r.left - 8), cy, `Stopped before "${label}"`, { submitStop: true });
+        await glideCursorTo(pt.x, pt.y, `Review & click "${label}"`, { submitStop: true, hidePill: true });
       }
-      showSpotlight(visual, `Stopped before "${label}" — review & click to submit`, { submitStop: true });
+      showSpotlight(visual, `Review & click "${label}"`, { submitStop: true, showTag: true });
       return {
         ok: true,
         stoppedBeforeSubmit: true,
@@ -1512,10 +1545,10 @@
     }
 
     if (guided) {
-      await glideCursorTo(cx, cy, `Clicking ${label}`);
-      showSpotlight(visual, `Hearth clicking: ${label}`, { autoClearMs: 900 });
+      await glideCursorTo(pt.x, pt.y, `Clicking ${label}`);
+      showSpotlight(visual, null, { autoClearMs: 900, showTag: false });
       await sleep(110);
-      await animateClickAt(cx, cy);
+      await animateClickAt(pt.x, pt.y);
       if (!visual.isConnected) return { ok: false, error: `Control "${label}" left the page before clicking.` };
       visual.click();
       await sleep(80);
@@ -1555,13 +1588,12 @@
       return { ok: false, error: `Input "${label}" left the page before filling.` };
     }
     const r = visual.getBoundingClientRect();
-    const cx = r.left + Math.min(r.width * 0.35, 80);
-    const cy = r.top + r.height / 2;
+    const pt = getBottomRightPoint(r, 14, 6);
 
     if (guided) {
-      await glideCursorTo(cx, cy, `Filling ${label}`);
-      showSpotlight(visual, `Hearth filling: ${label}`);
-      await animateClickAt(cx, cy);
+      await glideCursorTo(pt.x, pt.y, `Filling ${label}`);
+      showSpotlight(visual, null, { showTag: false });
+      await animateClickAt(pt.x, pt.y);
       if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page before filling.` };
     }
 
@@ -1816,11 +1848,12 @@
           await ensureElementUnobstructed(visual);
           if (isAborted()) return { ok: false, aborted: true, log };
           const r = visual.getBoundingClientRect();
+          const pt = getBottomRightPoint(r, 6, 5);
           if (isGuidedMotionEnabled()) {
-            await glideCursorTo(Math.max(12, r.left - 8), r.top + r.height / 2, `Review & click "${label}"`, { submitStop: true });
+            await glideCursorTo(pt.x, pt.y, `Review & click "${label}"`, { submitStop: true, hidePill: true });
           }
           if (isAborted()) return { ok: false, aborted: true, log };
-          showSpotlight(visual, step.banner || `Ready for your review — click "${label}"`, { submitStop: true });
+          showSpotlight(visual, step.banner || `Review & click "${label}"`, { submitStop: true, showTag: true });
           const msg = `Stopped right before "${label}" for human review`;
           log.push(msg);
           emitStep(stepIdx, "stopped", msg);
@@ -1839,11 +1872,12 @@
           await ensureElementUnobstructed(visual);
           if (isAborted()) return { ok: false, aborted: true, log };
           const r = visual.getBoundingClientRect();
+          const pt = getBottomRightPoint(r, 6, 5);
           if (isGuidedMotionEnabled()) {
-            await glideCursorTo(Math.max(12, r.left - 8), r.top + r.height / 2, `Review & click "${label}"`, { submitStop: true });
+            await glideCursorTo(pt.x, pt.y, `Review & click "${label}"`, { submitStop: true, hidePill: true });
           }
           if (isAborted()) return { ok: false, aborted: true, log };
-          showSpotlight(visual, `Ready for your review — click "${label}"`, { submitStop: true });
+          showSpotlight(visual, `Review & click "${label}"`, { submitStop: true, showTag: true });
           const msg = `Auto-stopped before "${label}" for human review`;
           log.push(msg);
           emitStep(steps.length, "stopped", msg);
