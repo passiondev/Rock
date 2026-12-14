@@ -181,7 +181,7 @@ namespace RockWeb.Blocks.CheckIn
                 if ( !Page.IsPostBack )
                 {
                     var person = CurrentCheckInState.CheckIn.CurrentPerson;
-                    if ( person == null )
+                    if ( person == null || CurrentCheckInState.CheckIn.CurrentFamily == null )
                     {
                         GoBack();
                         base.OnLoad( e );
@@ -270,7 +270,7 @@ namespace RockWeb.Blocks.CheckIn
                             pnlNoOptions.Visible = true;
                             rSelection.Visible = false;
                             lNoOptions.Text = string.Format( GetAttributeValue( AttributeKey.NoOptionMessage ),
-                                person.Person.NickName,
+                                person.Person?.NickName,
                                 person.CurrentSchedule != null ? person.CurrentSchedule.ToString() : "this time" );
                         }
                     }
@@ -318,13 +318,13 @@ namespace RockWeb.Blocks.CheckIn
 
             var mergeFields = new Dictionary<string, object>
             {
-                { LavaMergeFieldName.Family, CurrentCheckInState.CheckIn.CurrentFamily.Group },
-                { LavaMergeFieldName.Individual, checkinPerson.Person },
+                { LavaMergeFieldName.Family, CurrentCheckInState.CheckIn.CurrentFamily?.Group },
+                { LavaMergeFieldName.Individual, checkinPerson?.Person },
                 { LavaMergeFieldName.SelectedGroup, selectedGroup },
                 { LavaMergeFieldName.SelectedSchedule, checkinPerson.CurrentSchedule?.Schedule }
             };
 
-            var locationSelectHeaderLavaTemplate = CurrentCheckInState.CheckInType.LocationSelectHeaderLavaTemplate ?? string.Empty;
+            var locationSelectHeaderLavaTemplate = CurrentCheckInState.CheckInType?.LocationSelectHeaderLavaTemplate ?? string.Empty;
             return locationSelectHeaderLavaTemplate.ResolveMergeFields( mergeFields );
         }
 
