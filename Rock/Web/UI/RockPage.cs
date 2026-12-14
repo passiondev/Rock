@@ -2238,12 +2238,15 @@ namespace Rock.Web.UI
             base.OnLoad( e );
 
             // Attempt to restore the original interaction unique identifier.
-            if ( IsPostBack && Guid.TryParse( _hfInteractionGuid.Value, out var originalInteractionGuid ) )
+            if ( IsPostBack && _hfInteractionGuid != null && RequestContext != null && Guid.TryParse( _hfInteractionGuid.Value, out var originalInteractionGuid ) )
             {
                 RequestContext.RelatedInteractionGuid = originalInteractionGuid;
             }
 
-            Page.Header.DataBind();
+            if ( Page.Header != null )
+            {
+                Page.Header.DataBind();
+            }
         }
 
         /// <inheritdoc/>
