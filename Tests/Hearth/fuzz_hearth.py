@@ -629,10 +629,10 @@ def main() -> int:
             const failForwardRes = await d.runPlan({
                 steps: [
                     { type: 'click', target: '#r2NoteDots' },
-                    { type: 'stop_before_submit', target: 'Delete' },
+                    { type: 'stop_before_submit', target: 'Delete (in Note menu for "Best coworker ever")' },
                 ],
             });
-            const failForwardStoppedDelete = failForwardRes.stoppedBeforeSubmit === true && /delete/i.test(failForwardRes.submitLabel || '') && !window.__r2NoteDeleted;
+            const failForwardStoppedDelete = failForwardRes.ok === true && failForwardRes.stoppedBeforeSubmit === true && /delete/i.test(failForwardRes.submitLabel || '') && !window.__r2NoteDeleted;
             d.dismissAllHelpers();
             const samePageNav = await d.runPlan({ steps: [{ type: 'navigate', route: location.pathname + location.search }] });
             const skippedSamePageNav = samePageNav.ok === true && samePageNav.navigating === false && samePageNav.alreadyHere === true;

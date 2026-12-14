@@ -1486,6 +1486,54 @@
     return new Promise((r) => setTimeout(r, ms));
   }
 
+  function buildTargetQueryVariants(query) {
+    const raw = String(query || "").trim().toLowerCase();
+    if (!raw) return [];
+    const seen = new Set();
+    const out = [];
+    const push = (v) => {
+      const clean = String(v || "").replace(/^["'`]+|["'`]+$/g, "").replace(/\s+/g, " ").trim();
+      if (clean.length >= 2 && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    };
+    push(raw);
+    // Strip parenthetical/bracketed LLM clarifiers like `Delete (in Note menu for "...")`
+    const noParens = raw.replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, " ").trim();
+    push(noParens);
+    // Strip trailing ` - ...` / ` — ...` / ` in ...` / ` for ...` clarifiers
+    const noClause = noParens.replace(/\s+(?:in|on|for|under|from)\s+.+$/i, "").replace(/\s+[—–-]\s+.+$/, "").trim();
+    push(noClause);
+    // Strip generic UI noun suffixes (`Delete button`, `Save option`, `Edit menu item`)
+    for (const base of [noParens, noClause]) {
+      push(base.replace(/\s+(?:menu\s+item|button|option|link|item|control|tab|action)$/i, "").trim());
+    }
+    return out;
+  }
+
+  function matchCandidateList(list, variants, allowLabelPrefix) {
+    if (!list.length || !variants.length) return null;
+    const labeled = list.map((el) => ({ el, lbl: elementLabel(el).toLowerCase() })).filter((x) => x.lbl);
+    for (const v of variants) {
+      const exact = labeled.find((x) => x.lbl === v);
+      if (exact) return exact.el;
+    }
+    for (const v of variants) {
+      if (v.length < 3) continue;
+      const inc = labeled.find((x) => x.lbl.includes(v));
+      if (inc) return inc.el;
+    }
+    if (allowLabelPrefix) {
+      const primary = variants[0];
+      const pref = labeled.find(
+        (x) => x.lbl.length >= 3 && (primary.startsWith(`${x.lbl} `) || primary.startsWith(`${x.lbl}(`))
+      );
+      if (pref) return pref.el;
+    }
+    return null;
+  }
+
   function findElement(query) {
     if (!query) return null;
     try {
@@ -1498,22 +1546,18 @@
     const byRef = [...document.querySelectorAll(`[data-hearth-ref="${CSS.escape(query)}"]`)].find(isVisible);
     if (byRef) return byRef;
 
-    const lower = query.toLowerCase();
+    const variants = buildTargetQueryVariants(query);
+    if (!variants.length) return null;
+
     // Prefer controls inside an open dropdown menu or modal first (e.g. after clicking a Note's 3-dots menu -> "Delete")
     const openMenuCandidates = [
       ...document.querySelectorAll(".dropdown-menu button, .dropdown-menu a, .modal.in button, .modal.show button, [role='menu'] [role='menuitem']"),
     ].filter(isVisible);
-    const inOpenMenu =
-      openMenuCandidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
-      openMenuCandidates.find((el) => elementLabel(el).toLowerCase().includes(lower));
+    const inOpenMenu = matchCandidateList(openMenuCandidates, variants, true);
     if (inOpenMenu) return inOpenMenu;
 
     const candidates = [...document.querySelectorAll(FIND_CANDIDATE_SELECTOR)].filter(isVisible);
-    return (
-      candidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
-      candidates.find((el) => elementLabel(el).toLowerCase().includes(lower)) ||
-      null
-    );
+    return matchCandidateList(candidates, variants, false);
   }
 
   async function waitForElement(query, maxMs = 700) {

@@ -257,6 +257,8 @@ def check_driver(src: str) -> list[str]:
         errs.append("DRIVER [no-same-page-renav] runPlan navigate step must skip redundant same-page reloads via isSameCurrentRoute()")
     if '"dots-vertical"' not in src or ".note-view-item" not in src:
         errs.append("DRIVER [overflow-menu-indexing] Must label ti-dots-vertical / .btn-overflow menus with contextual note/row labels (filtering sensitive notes)")
+    if "buildTargetQueryVariants(" not in src:
+        errs.append("DRIVER [descriptive-target-normalization] findElement must normalize parenthetical/clause LLM target labels via buildTargetQueryVariants()")
 
     return errs
 
@@ -368,6 +370,7 @@ def run_negative_self_tests() -> list[str]:
         ("no-same-page-renav", check_cs, "public class HearthController { private static bool TryValidateDomPlanSteps(JArray r) { return true; } }"),
         ("no-same-page-renav", check_driver, "async function runPlan(plan) { location.href = step.route; }"),
         ("overflow-menu-indexing", check_driver, "function elementLabel(el) { return el.textContent; }"),
+        ("descriptive-target-normalization", check_driver, "function findElement(q) { return document.querySelector(q); }"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:
