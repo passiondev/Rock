@@ -2072,7 +2072,7 @@
           emitStep(stepIdx, "active", `Locating "${step.target}"…`);
           const el = await waitForElement(step.target, 700);
           if (!el) {
-            const msg = `Could not locate submit target "${step.target}" — stopped safely.`;
+            const msg = `Could not find "${step.target}", so I stopped safely.`;
             log.push(msg);
             emitStep(stepIdx, "stopped", msg);
             return { ok: false, stoppedBeforeSubmit: true, log };

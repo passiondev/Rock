@@ -178,7 +178,7 @@
       {
         role: "hearth",
         isWelcome: true,
-        text: "I am Hearth, running inside CONNECT on your existing Rock session. I can read your current page, glide over and highlight buttons, fill forms live (stopping right before Save or Send), look up people and workflows, and propose approval-gated edits.",
+        text: "I run right inside CONNECT using your Rock login. Ask me to open profiles, fill out forms (I always stop before Save, Send, or Delete), look up people or workflows, or draft edits for your approval.",
       },
     ];
   }
@@ -1016,7 +1016,7 @@
         <button class="icon-btn" id="btn-settings" aria-label="Settings" aria-expanded="false" aria-controls="settings-view" title="Settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
-        <button class="icon-btn" id="btn-close" title="Minimize to pill (⌘K) — session keeps running" aria-label="Minimize Hearth">
+        <button class="icon-btn" id="btn-close" title="Minimize to pill (⌘K). Your session stays active." aria-label="Minimize Hearth">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 12h12"/></svg>
         </button>
       </header>
@@ -1762,7 +1762,7 @@
     ctxLabelEl.textContent = screenLabel(state.ctx);
     const cachedIdx = state.flags?.coBrowse !== false ? window.__HEARTH_DRIVER__?.getCachedIndex?.() : null;
     if (cachedIdx?.summary) {
-      ctxLabelEl.parentElement.title = `${cachedIdx.url} — ${cachedIdx.summary.buttons} action(s), ${cachedIdx.summary.links} link(s), ${cachedIdx.summary.inputs} input(s)`;
+      ctxLabelEl.parentElement.title = `${cachedIdx.url} (${cachedIdx.summary.buttons} actions, ${cachedIdx.summary.links} links, ${cachedIdx.summary.inputs} inputs)`;
     } else {
       ctxLabelEl.parentElement.title = state.ctx.url || state.ctx.route || "";
     }
@@ -1847,14 +1847,14 @@
       let welcomeHeroHtml = "";
       if (m.isWelcome) {
         const firstName = String(state.staff?.name || "").trim().split(/\s+/)[0];
-        const greeting = firstName ? `Hey ${firstName} — I'm Hearth.` : "I'm Hearth.";
+        const greeting = firstName ? `Hey ${firstName}, I'm Hearth.` : "I'm Hearth.";
         const lanternSrc = spriteUrl(motionAllowed() ? "hearth-hero-idle.webp" : "hearth-badge-still.webp");
         welcomeHeroHtml = `
           <div class="welcome-hero">
             <img class="welcome-lantern" src="${esc(lanternSrc)}" alt="" aria-hidden="true" width="54" height="54" onerror="this.remove()" />
             <div>
               <div class="welcome-title">${esc(greeting)}</div>
-              <div class="welcome-sub">Your companion inside CONNECT · Press / anytime</div>
+              <div class="welcome-sub">Built into CONNECT · Press / anytime</div>
             </div>
           </div>
         `;
@@ -1939,7 +1939,7 @@
         const msg = state.messages.find((m) => m.approval?.token === token);
         if (!msg?.approval || msg.approval.inFlight) return;
         msg.approval = null;
-        state.messages.push({ role: "hearth", text: "Canceled — zero changes written to Rock." });
+        state.messages.push({ role: "hearth", text: "Canceled. Nothing changed in Rock." });
         state.messages = state.messages.slice(-40);
         saveStoredMessages(state.messages);
         render();
@@ -2147,7 +2147,7 @@
     stopBusyClock();
     state.busy = false;
     const taskDesc = rec.followUpTask || rec.originalPrompt;
-    const resumePrompt = `Continue the user's request now that we arrived on ${currentRoute}: "${taskDesc}". You are already on the destination page — do not navigate away or reload; fail forward on the visible controls right away and stop right before any Save/Send/Delete click.`;
+    const resumePrompt = `Continue the user's request now that we arrived on ${currentRoute}: "${taskDesc}". You are already on the destination page. Do not navigate away or reload. Act on the visible controls right away and stop right before any Save, Send, or Delete click.`;
     await sendPrompt(resumePrompt, {
       isContinuation: true,
       continuationHops: rec.hops,
@@ -2523,7 +2523,7 @@
     const idx = state.flags?.coBrowse !== false ? (e?.detail || window.__HEARTH_DRIVER__?.getCachedIndex?.()) : null;
     const ctxLabelEl = shadow.getElementById("ctx-label");
     if (ctxLabelEl && idx?.summary) {
-      ctxLabelEl.parentElement.title = `${idx.url} — ${idx.summary.buttons} action(s), ${idx.summary.links} link(s), ${idx.summary.inputs} input(s)`;
+      ctxLabelEl.parentElement.title = `${idx.url} (${idx.summary.buttons} actions, ${idx.summary.links} links, ${idx.summary.inputs} inputs)`;
     }
     if (nextCtx.route !== state.ctx.route || nextCtx.pageId !== state.ctx.pageId) {
       state.ctx = nextCtx;

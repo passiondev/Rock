@@ -333,6 +333,10 @@ def check_drawer(src: str) -> list[str]:
         errs.append("DRAWER [living-sprites-reduced-motion] Must drive living Hearth sprites via syncHearthPresence() with prefersReducedMotion static fallback")
     if ':host([data-theme="dark"])' not in src or "detectRockDarkTheme(" not in src:
         errs.append("DRAWER [dark-mode-theme-sync] Must adapt Hearth Shadow DOM to Rock's Light/Dark theme via :host([data-theme='dark']) and detectRockDarkTheme()")
+    for idx, line in enumerate(src.splitlines(), 1):
+        stripped = line.strip()
+        if "—" in stripped and not stripped.startswith("//"):
+            errs.append(f"DRAWER:L{idx} [no-em-dash-ui] Em-dash found in Hearth UI code/copy; use commas, periods, or parentheses instead")
 
     return errs
 
@@ -402,6 +406,7 @@ def run_negative_self_tests() -> list[str]:
         ("cross-page-continuation", check_drawer, "async function sendPrompt(t) { runPlan(x); }"),
         ("living-sprites-reduced-motion", check_drawer, "function render() { flame.classList.toggle('busy', state.busy); }"),
         ("dark-mode-theme-sync", check_drawer, ":host { color-scheme: light; }"),
+        ("no-em-dash-ui", check_drawer, 'const msg = "Canceled — nothing written.";'),
     ]
     for expected_tag, fn, bad_src in cases:
         try:
