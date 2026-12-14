@@ -175,6 +175,8 @@
     tools: [],
     audit: [],
     busy: false,
+    busyPhase: "Working with live Rock context…",
+    busyStartMs: 0,
     savingConfig: false,
     sendingFeedback: false,
     feedbackCategory: "MissingTool",
@@ -1083,11 +1085,18 @@
     }
   }
 
+  let statusRetryTimer = null;
+  let statusRetryCount = 0;
+  const STATUS_RETRY_DELAYS_MS = [2000, 5000, 10000];
+
   async function fetchStatus() {
+    clearTimeout(statusRetryTimer);
+    statusRetryTimer = null;
     const reqSeq = ++state.statusSeq;
     const res = await safeJsonFetch(`${API_BASE}/Status`, { method: "GET", timeoutMs: 15000 });
     if (reqSeq !== state.statusSeq) return false;
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      statusRetryCount = 0;
       state.enabled = false;
       host.style.display = "none";
       return false;
@@ -1096,9 +1105,14 @@
       if (state.enabled) {
         state.statusError = res.data?.error || `Hearth API returned HTTP ${res.status}.`;
         render();
+      } else if ((res.status === 0 || res.status >= 500) && statusRetryCount < STATUS_RETRY_DELAYS_MS.length) {
+        // Recover cleanly from transient IIS warmup / BlueGreen slot-boot timeouts without requiring manual refresh
+        const delayMs = STATUS_RETRY_DELAYS_MS[statusRetryCount++];
+        statusRetryTimer = setTimeout(() => { void fetchStatus(); }, delayMs);
       }
       return false;
     }
+    statusRetryCount = 0;
     const data = res.data || {};
     if (!data.enabled) {
       state.enabled = false;
@@ -1596,11 +1610,26 @@
     });
 
     if (state.busy) {
-      msgsHtml.push(`<div class="thinking-bar" aria-label="Hearth is working">Working with live Rock context…</div>`);
+      const secs = state.busyStartMs ? ((Date.now() - state.busyStartMs) / 1000).toFixed(1) : "0.0";
+      msgsHtml.push(
+        `<div class="thinking-bar" id="hearth-thinking-bar" aria-label="Hearth is working"><span id="hearth-thinking-phase" style="flex:1">${esc(state.busyPhase || "Working with live Rock context…")}</span><span id="hearth-thinking-elapsed" style="font-family:var(--mono);font-size:11px;opacity:0.7;font-variant-numeric:tabular-nums">${secs}s</span></div>`
+      );
     }
 
     bodyEl.innerHTML = msgsHtml.join("");
     bodyEl.scrollTop = bodyEl.scrollHeight;
+
+    // Prefetch internal Rock links on hover so clicking a link in Hearth replies warms the destination before click
+    bodyEl.querySelectorAll("a.md-link[href^='/']").forEach((a) => {
+      a.addEventListener("pointerenter", () => {
+        const href = a.getAttribute("href");
+        if (!href || isFencedRoute(href) || document.head.querySelector(`link[rel="prefetch"][href="${CSS.escape(href)}"]`)) return;
+        const lnk = document.createElement("link");
+        lnk.rel = "prefetch";
+        lnk.href = href;
+        document.head.appendChild(lnk);
+      }, { once: true });
+    });
 
     bodyEl.querySelectorAll("[data-copy-idx]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1668,6 +1697,70 @@
     });
   }
 
+  let busyTickTimer = null;
+  let activePlanMsgObj = null;
+
+  function inferInitialPhase(prompt) {
+    const p = String(prompt || "").trim();
+    const navM = p.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+(.{2,48}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
+    if (navM) return `Finding ${navM[1].trim()} in CONNECT…`;
+    if (/\b(workflow|exception|error|stuck|fail)/i.test(p)) return "Checking Rock workflows & logs…";
+    if (/\b(fill|type|write|note|click|select|check|edit|update|save)\b/i.test(p)) return "Preparing live page actions…";
+    if (/\b(search|find|who\s+is|brief|person|family|household)\b/i.test(p)) return "Searching CONNECT directory…";
+    return "Reading live CONNECT context…";
+  }
+
+  function isLikelyPureNavPrompt(prompt) {
+    return /^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+[a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i.test(
+      String(prompt || "").trim()
+    );
+  }
+
+  function startBusyClock(initialPhase, tier) {
+    clearTimeout(busyTickTimer);
+    state.busyStartMs = Date.now();
+    state.busyPhase = initialPhase;
+    const tick = () => {
+      if (!state.busy) {
+        busyTickTimer = null;
+        return;
+      }
+      const secs = (Date.now() - state.busyStartMs) / 1000;
+      const phaseEl = shadow.getElementById("hearth-thinking-phase");
+      const elapsedEl = shadow.getElementById("hearth-thinking-elapsed");
+      if (secs >= 5.5 && state.busyPhase === `Reasoning (Level ${tier})…`) {
+        state.busyPhase = `Waiting on CONNECT & Level ${tier}…`;
+      } else if (secs >= 1.8 && state.busyPhase === initialPhase) {
+        state.busyPhase = `Reasoning (Level ${tier})…`;
+      }
+      if (phaseEl) phaseEl.textContent = state.busyPhase;
+      if (elapsedEl) elapsedEl.textContent = `${secs.toFixed(1)}s`;
+      busyTickTimer = setTimeout(tick, 100);
+    };
+    busyTickTimer = setTimeout(tick, 100);
+  }
+
+  function stopBusyClock() {
+    clearTimeout(busyTickTimer);
+    busyTickTimer = null;
+  }
+
+  window.addEventListener("hearth:step-progress", (e) => {
+    const d = e.detail || {};
+    if (!activePlanMsgObj) return;
+    const prefix = d.state === "done" ? "✓ " : d.state === "stopped" ? "⏸ " : d.state === "error" ? "✕ " : "→ ";
+    if (!Array.isArray(activePlanMsgObj.cobrowseLog)) activePlanMsgObj.cobrowseLog = [];
+    const idx = Number.isInteger(d.index) && d.index >= 0 ? d.index : activePlanMsgObj.cobrowseLog.length;
+    activePlanMsgObj.cobrowseLog[idx] = `${prefix}${d.text || ""}`;
+    // Update the last message's live checklist in place (zero full DOM rebuild)
+    const logs = bodyEl.querySelectorAll(".cobrowse-log");
+    const lastLog = logs[logs.length - 1];
+    if (lastLog) {
+      lastLog.innerHTML = activePlanMsgObj.cobrowseLog.map((line) => `<div>${esc(line)}</div>`).join("");
+      bodyEl.scrollTop = bodyEl.scrollHeight;
+    }
+  });
+
   async function sendPrompt(text) {
     const clean = String(text || "").trim();
     if (!clean || state.busy) return;
@@ -1678,6 +1771,8 @@
     saveStoredMessages(state.messages);
     inputEl.value = "";
     state.busy = true;
+    const chosenTierEarly = activeTier();
+    startBusyClock(inferInitialPhase(clean), chosenTierEarly);
     render();
 
     try {
@@ -1708,22 +1803,27 @@
           thinking: "off",
           text: localRes.reply || "Done.",
           fenced: !!localRes.fenced,
-          cobrowseLog: [],
+          cobrowseLog: localRes.domPlan?.steps?.length ? ["Starting…"] : [],
         };
         state.messages.push(localMsg);
         state.messages = state.messages.slice(-40);
         saveStoredMessages(state.messages);
+        stopBusyClock();
         render();
 
         if (coBrowseAllowed && localRes.domPlan && window.__HEARTH_DRIVER__) {
+          activePlanMsgObj = localMsg;
           const exec = await window.__HEARTH_DRIVER__.runPlan(localRes.domPlan);
+          activePlanMsgObj = null;
           localMsg.cobrowseLog = exec.log || [];
           saveStoredMessages(state.messages);
         }
         return;
       }
 
-      const domSnapshot = coBrowseAllowed && window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.indexPage() : null;
+      // Skip expensive full-page DOM indexing for pure person-lookup nav prompts (saves 50-120ms main-thread layout work)
+      const skipDomScan = isLikelyPureNavPrompt(clean);
+      const domSnapshot = coBrowseAllowed && !skipDomScan && window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.indexPage() : null;
       const ctx = getLiveContext();
       // Exclude welcome banner, fenced/blocked replies, and their triggering user turns so prior fenced checks never pollute later clean prompts
       const priorMsgs = state.messages.slice(0, -1);
@@ -1767,7 +1867,7 @@
       const effectiveCoBrowse = state.flags?.coBrowse !== false;
       const plannedLabels = effectiveCoBrowse
         ? (data.domPlan?.steps || []).map((s) => {
-            if (s.type === "navigate") return `Opening ${s.route}…`;
+            if (s.type === "navigate") return `Opening ${s.label ? `${s.label} (${s.route})` : s.route}…`;
             if (s.type === "back") return "Going back…";
             if (s.type === "click") return `Clicking "${s.target}"…`;
             if (s.type === "fill") return `Filling "${s.target}"…`;
@@ -1791,10 +1891,13 @@
       state.messages.push(msgObj);
       state.messages = state.messages.slice(-40);
       saveStoredMessages(state.messages);
+      stopBusyClock();
       render();
 
       if (effectiveCoBrowse && data.domPlan && window.__HEARTH_DRIVER__) {
+        activePlanMsgObj = msgObj;
         const exec = await window.__HEARTH_DRIVER__.runPlan(data.domPlan);
+        activePlanMsgObj = null;
         msgObj.cobrowseLog = exec.log || [];
         saveStoredMessages(state.messages);
       }
@@ -1802,6 +1905,8 @@
       state.messages.push({ role: "hearth", text: `Error talking to Hearth: ${err?.message || err}`, fenced: true });
       saveStoredMessages(state.messages);
     } finally {
+      activePlanMsgObj = null;
+      stopBusyClock();
       state.busy = false;
       render();
     }

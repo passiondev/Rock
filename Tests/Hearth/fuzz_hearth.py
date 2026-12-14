@@ -525,9 +525,19 @@ def main() -> int:
             const swInInputs = idx2.inputs.some(i => i.id === 'r2SwitchBtn');
             const switchSingleRef = !swInBtns && swInInputs;
 
-            // Trailing dot stripped in "open /Person/17009."
+            // Trailing dot stripped in "open /Person/17009." + named staff screen zero-LLM nav
             const navDot = d.tryDeterministicCommand('open /Person/17009.');
             const navDotClean = navDot?.domPlan?.steps?.[0]?.route === '/Person/17009';
+            const navConn = d.tryDeterministicCommand('open connections');
+            const navShort = d.tryDeterministicCommand('go to short links');
+            const navEdit = d.tryDeterministicCommand('edit this person');
+            d.rememberPersonRoute('Shea Tipton', '/Person/265516');
+            const navCachedPerson = d.tryDeterministicCommand("open Shea's profile");
+            const namedScreensOk =
+                navConn?.domPlan?.steps?.[0]?.route === '/connections' &&
+                navShort?.domPlan?.steps?.[0]?.route === '/admin/cms/short-links' &&
+                navEdit?.domPlan?.steps?.[0]?.route === '/Person/42/Edit' &&
+                navCachedPerson?.domPlan?.steps?.[0]?.route === '/Person/265516';
 
             // ARIA slider does not crash fillField
             let sliderSafe = false;
@@ -559,7 +569,7 @@ def main() -> int:
             box.remove();
             return {
                 rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
-                autoStopPickedSave, staleRefsCleared, switchSingleRef, navDotClean,
+                autoStopPickedSave, staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
                 sliderSafe, mdEscaped, fbDraftPreserved,
             };
         }""")

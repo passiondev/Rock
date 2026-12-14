@@ -25,8 +25,101 @@
   const INTERACTIVE_ANCESTOR_SELECTOR = "button, a, input, label, [role='button'], [role='tab'], [role='menuitem'], [role='switch']";
   const FIND_CANDIDATE_SELECTOR = `${BUTTON_SELECTOR}, a[href], ${INPUT_SELECTOR}`;
   const STORAGE_GUIDED_KEY = "passion.hearth.guidedMotion.v1";
+  const STORAGE_ROUTE_CACHE_KEY = "passion.hearth.routeCache.v1";
+  const STORAGE_PENDING_NAV_KEY = "passion.hearth.pendingNav.v1";
   let fencedRoutePrefixes = ["/giving", "/finance", "/checkin", "/check-in"];
   let cachedPageIndex = null;
+  let navProgressTimer = null;
+
+  function loadRouteCache() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_ROUTE_CACHE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function rememberPersonRoute(name, route) {
+    try {
+      const cleanName = String(name || "").replace(/\s+/g, " ").trim();
+      const cleanRoute = String(route || "").trim();
+      if (!cleanName || cleanName.length < 2 || !/^\/Person\/\d+$/i.test(cleanRoute)) return;
+      if (isFencedRoute(cleanRoute)) return;
+      const list = loadRouteCache().filter((e) => e.route.toLowerCase() !== cleanRoute.toLowerCase());
+      list.unshift({ name: cleanName.slice(0, 80), route: cleanRoute, ts: Date.now() });
+      sessionStorage.setItem(STORAGE_ROUTE_CACHE_KEY, JSON.stringify(list.slice(0, 40)));
+    } catch {}
+  }
+
+  function lookupCachedOrPagePerson(query) {
+    const q = String(query || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (!q || q.length < 2) return null;
+    const tokens = q.split(" ").filter(Boolean);
+    const matchesName = (full) => {
+      const low = String(full || "").trim().toLowerCase();
+      if (!low) return false;
+      if (low === q) return true;
+      const words = low.split(/\s+/);
+      return tokens.every((tok) => words.some((w) => w.startsWith(tok)));
+    };
+
+    // 1. Check visible /Person/<id> links on the current screen first (0ms, zero network)
+    const linkMatches = new Map();
+    document.querySelectorAll("a[href*='/Person/'], a[href*='/person/']").forEach((a) => {
+      const rawHref = (a.getAttribute("href") || "").trim();
+      const m = rawHref.match(/^\/Person\/(\d+)(?:[/?#]|$)/i);
+      if (!m) return;
+      const lbl = (a.textContent || "").replace(/\s+/g, " ").trim();
+      if (lbl && matchesName(lbl)) {
+        const dest = `/Person/${m[1]}`;
+        if (!linkMatches.has(dest)) linkMatches.set(dest, { name: lbl, route: dest });
+      }
+    });
+    if (linkMatches.size === 1) return [...linkMatches.values()][0];
+
+    // 2. Check tab-scoped sessionStorage recent people cache (0ms, zero network on repeat visits)
+    const cacheMatches = loadRouteCache().filter((e) => matchesName(e.name));
+    if (cacheMatches.length === 1) return cacheMatches[0];
+    return null;
+  }
+
+  function recordCurrentPersonIfApplicable() {
+    try {
+      const m = location.pathname.match(/^\/Person\/(\d+)$/i);
+      if (!m) return;
+      const titlePart = String(document.title || "").split("|")[0].trim();
+      const h1 = document.querySelector("h1, .page-title")?.textContent?.replace(/\s+/g, " ").trim() || "";
+      const name = h1 && !/person\s+profile|edit\s+person/i.test(h1) ? h1 : titlePart;
+      if (name && !/^(rock|connect|home|login|person)$/i.test(name)) {
+        rememberPersonRoute(name, `/Person/${m[1]}`);
+      }
+    } catch {}
+  }
+
+  function completePendingNavArrival() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_PENDING_NAV_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(STORAGE_PENDING_NAV_KEY);
+      const nav = JSON.parse(raw);
+      if (!nav || !nav.startedAt || Date.now() - nav.startedAt > 60000) return;
+      const bar = document.createElement("div");
+      bar.className = "hearth-nav-bar";
+      bar.dataset.hearthOverlay = "1";
+      bar.style.width = "88%";
+      bar.style.transition = "width 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease";
+      document.body.appendChild(bar);
+      requestAnimationFrame(() => {
+        bar.style.width = "100%";
+        setTimeout(() => {
+          bar.style.opacity = "0";
+          setTimeout(() => bar.remove(), 300);
+        }, 260);
+      });
+    } catch {}
+  }
 
   function setFencedRoutes(prefixes) {
     if (Array.isArray(prefixes) && prefixes.length) {
@@ -359,8 +452,9 @@
 
   async function ensureElementUnobstructed(el) {
     if (!el || !el.getBoundingClientRect) return;
-    el.scrollIntoView({ behavior: isGuidedMotionEnabled() ? "smooth" : "auto", block: "center", inline: "center" });
-    if (isGuidedMotionEnabled()) await sleep(240);
+    const guided = isGuidedMotionEnabled();
+    el.scrollIntoView({ behavior: guided ? "smooth" : "auto", block: "center", inline: "center" });
+    if (guided) await sleep(120);
 
     const drawerRect = getDrawerRect();
     if (!drawerRect) return;
@@ -378,7 +472,7 @@
     const drawerOnRight = drawerRect.left > window.innerWidth / 2;
     const targetSide = drawerOnRight ? "left" : "right";
     window.dispatchEvent(new CustomEvent("hearth:dock-side", { detail: { side: targetSide, reason: "auto-dodge" } }));
-    await sleep(isGuidedMotionEnabled() ? 360 : 40);
+    if (guided) await sleep(180);
   }
 
   function resetDrawerDodge() {
@@ -411,7 +505,7 @@
     setTimeout(() => r.remove(), 520);
   }
 
-  async function glideCursorTo(x, y, label, { submitStop = false, durationMs = 520 } = {}) {
+  async function glideCursorTo(x, y, label, { submitStop = false, durationMs = 280 } = {}) {
     if (!isGuidedMotionEnabled()) return;
     clearTimeout(cursorHideTimer);
     const cur = ensureCursor();
@@ -421,10 +515,10 @@
     const dx = x - start.x;
     const dy = y - start.y;
     const dist = Math.hypot(dx, dy);
-    const dur = Math.max(220, Math.min(700, Math.round(durationMs * Math.min(1.25, Math.max(0.55, dist / 480)))));
+    const dur = Math.max(150, Math.min(360, Math.round(durationMs * Math.min(1.2, Math.max(0.55, dist / 460)))));
 
     const cx = (start.x + x) / 2;
-    const cy = (start.y + y) / 2 - Math.min(90, Math.max(24, dist * 0.14));
+    const cy = (start.y + y) / 2 - Math.min(72, Math.max(20, dist * 0.12));
 
     cur.style.transform = `translate3d(${start.x}px, ${start.y}px, 0)`;
     cur.classList.add("visible");
@@ -439,7 +533,7 @@
         resolve();
       };
       // Wall-clock fallback prevents background tabs (throttled rAF) from hanging runPlan
-      const fallbackTimer = setTimeout(finish, dur + 250);
+      const fallbackTimer = setTimeout(finish, dur + 200);
       const t0 = performance.now();
       const step = (now) => {
         if (done) return;
@@ -465,20 +559,31 @@
     const cur = ensureCursor();
     cur.classList.add("pressing");
     spawnClickRipple(x, y);
-    await sleep(130);
+    await sleep(75);
     cur.classList.remove("pressing");
-    await sleep(90);
+    await sleep(45);
   }
 
-  function showNavigationProgress(label) {
+  function showNavigationProgress(label, destRoute = null) {
     try {
+      clearTimeout(navProgressTimer);
+      navProgressTimer = null;
       document.querySelectorAll(".hearth-nav-bar, .hearth-nav-toast").forEach((n) => n.remove());
+      const startedAt = Date.now();
+      if (destRoute) {
+        try {
+          sessionStorage.setItem(STORAGE_PENDING_NAV_KEY, JSON.stringify({ route: destRoute, label, startedAt }));
+        } catch {}
+      }
+
       const bar = document.createElement("div");
       bar.className = "hearth-nav-bar";
       bar.dataset.hearthOverlay = "1";
+      bar.style.transition = "width 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+      bar.style.width = "18%";
       document.body.appendChild(bar);
       requestAnimationFrame(() => {
-        bar.style.width = "84%";
+        bar.style.width = "42%";
       });
 
       const toast = document.createElement("div");
@@ -488,15 +593,34 @@
       dot.className = "hearth-nav-dot";
       const txt = document.createElement("span");
       txt.textContent = label;
+      const elapsed = document.createElement("span");
+      elapsed.style.opacity = "0.72";
+      elapsed.style.fontVariantNumeric = "tabular-nums";
+      elapsed.textContent = "0.0s";
       toast.appendChild(dot);
       toast.appendChild(txt);
+      toast.appendChild(elapsed);
       document.body.appendChild(toast);
 
-      // Auto-expire if browser navigation is canceled or history.back() is a no-op
-      setTimeout(() => {
-        bar.remove();
-        toast.remove();
-      }, 8000);
+      // Asymptotic bar creep + live 100ms elapsed timer (self-scheduling timeout, zero setInterval leaks)
+      const tick = () => {
+        if (!bar.isConnected) {
+          navProgressTimer = null;
+          return;
+        }
+        const secs = (Date.now() - startedAt) / 1000;
+        const pct = Math.min(94, 42 + 52 * (1 - Math.exp(-secs / 4.5)));
+        bar.style.width = `${pct.toFixed(1)}%`;
+        elapsed.textContent = secs >= 1.2 ? `CONNECT loading · ${secs.toFixed(1)}s` : `${secs.toFixed(1)}s`;
+        if (secs >= 45) {
+          navProgressTimer = null;
+          bar.remove();
+          toast.remove();
+          return;
+        }
+        navProgressTimer = setTimeout(tick, 100);
+      };
+      navProgressTimer = setTimeout(tick, 100);
     } catch {}
   }
 
@@ -516,6 +640,8 @@
     activePlanRunning = false;
     clearTimeout(cursorHideTimer);
     clearTimeout(dodgeRestoreTimer);
+    clearTimeout(navProgressTimer);
+    navProgressTimer = null;
     clearSpotlight();
     if (cursorEl) cursorEl.classList.remove("visible");
     cursorPos = null;
@@ -1387,13 +1513,13 @@
 
     if (guided) {
       await glideCursorTo(cx, cy, `Clicking ${label}`);
-      showSpotlight(visual, `Hearth clicking: ${label}`, { autoClearMs: 1100 });
-      await sleep(300);
+      showSpotlight(visual, `Hearth clicking: ${label}`, { autoClearMs: 900 });
+      await sleep(110);
       await animateClickAt(cx, cy);
       if (!visual.isConnected) return { ok: false, error: `Control "${label}" left the page before clicking.` };
       visual.click();
-      await sleep(200);
-      hideCursorSoon(900);
+      await sleep(80);
+      hideCursorSoon(750);
     } else {
       visual.click();
     }
@@ -1499,17 +1625,17 @@
 
     if (isCE) {
       el.click();
-      await sleep(guided ? 120 : 40);
+      if (guided) await sleep(60);
       if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page before filling.` };
       el.focus();
       if (!guided) {
         setContentEditableValue(el, str, { emitChange: true });
       } else {
-        const step = str.length > 90 ? Math.max(4, Math.ceil(str.length / 22)) : Math.max(1, Math.ceil(str.length / 18));
+        const step = str.length > 90 ? Math.max(6, Math.ceil(str.length / 18)) : Math.max(2, Math.ceil(str.length / 14));
         for (let i = step; i < str.length; i += step) {
           if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page mid-fill.` };
           setContentEditableValue(el, str.slice(0, i), { emitChange: false });
-          await sleep(22);
+          await sleep(10);
         }
         setContentEditableValue(el, str, { emitChange: true });
       }
@@ -1559,13 +1685,13 @@
       }
     } else {
       // Emit input events during visual typing, and emit change ONCE at final value (avoids WebForms AutoPostBack firing mid-typing)
-      const step = str.length > 90 ? Math.max(4, Math.ceil(str.length / 22)) : Math.max(1, Math.ceil(str.length / 18));
+      const step = str.length > 90 ? Math.max(6, Math.ceil(str.length / 18)) : Math.max(2, Math.ceil(str.length / 14));
       for (let i = step; i < str.length; i += step) {
         if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page mid-fill.` };
         if (!setNativeValue(el, str.slice(0, i), { emitChange: false })) {
           return { ok: false, error: `Control "${label}" does not accept direct text input.` };
         }
-        await sleep(22);
+        await sleep(10);
       }
       setNativeValue(el, str, { emitChange: true });
     }
@@ -1614,9 +1740,14 @@
     clearTimeout(dodgeRestoreTimer);
     let stoppedOnSubmit = false;
     let lastFilledEl = null;
+    const steps = plan?.steps || [];
+    const emitStep = (index, state, text) => {
+      window.dispatchEvent(new CustomEvent("hearth:step-progress", { detail: { index, total: steps.length, state, text } }));
+    };
     const isAborted = () => myPlanId !== activePlanId;
     try {
-      for (const step of plan?.steps || []) {
+      for (let stepIdx = 0; stepIdx < steps.length; stepIdx++) {
+        const step = steps[stepIdx];
         if (isAborted()) {
           log.push("Plan cancelled by user.");
           return { ok: false, aborted: true, log };
@@ -1625,42 +1756,58 @@
           const check = validateSameOriginRoute(step.route);
           if (!check.ok) {
             log.push(check.error);
+            emitStep(stepIdx, "error", check.error);
             return { ok: false, navigating: false, log };
           }
-          log.push(`Opening ${check.href}…`);
-          showNavigationProgress(`Hearth opening ${check.href}…`);
+          if (step.label) rememberPersonRoute(step.label, check.href);
+          const niceLabel = step.label ? `${step.label} (${check.href})` : check.href;
+          log.push(`Opening ${niceLabel}…`);
+          emitStep(stepIdx, "active", `Opening ${niceLabel}…`);
+          showNavigationProgress(`Opening ${niceLabel}`, check.href);
           location.assign(check.href);
           return { ok: true, navigating: true, log };
         } else if (step.type === "back") {
           log.push("Going back to previous page…");
-          showNavigationProgress("Hearth returning to previous page…");
+          emitStep(stepIdx, "active", "Going back to previous page…");
+          showNavigationProgress("Returning to previous page", "back");
           history.back();
           return { ok: true, navigating: true, log };
         } else if (step.type === "click") {
+          emitStep(stepIdx, "active", `Clicking "${step.target}"…`);
           const res = await clickSafe(step.target);
           if (isAborted()) return { ok: false, aborted: true, log };
-          log.push(res.message || res.error);
+          const msg = res.message || res.error;
+          log.push(msg);
+          emitStep(stepIdx, res.stoppedBeforeSubmit ? "stopped" : res.ok ? "done" : "error", msg);
           if (res.stoppedBeforeSubmit) {
             stoppedOnSubmit = true;
             return { ok: true, stoppedBeforeSubmit: true, log };
           }
         } else if (step.type === "fill") {
+          emitStep(stepIdx, "active", `Filling "${step.target}"…`);
           const elBefore = findElement(step.target);
           const res = await fillField(step.target, step.value);
           if (isAborted()) return { ok: false, aborted: true, log };
           if (res.ok && elBefore) lastFilledEl = elBefore;
-          log.push(res.ok ? `Filled "${res.label}"` : res.error);
+          const msg = res.ok ? `Filled "${res.label}"` : res.error;
+          log.push(msg);
+          emitStep(stepIdx, res.ok ? "done" : "error", msg);
         } else if (step.type === "window") {
           const action = String(step.action || "compact").toLowerCase();
           window.dispatchEvent(new CustomEvent("hearth:window-control", {
             detail: { action, side: step.side, x: step.x, y: step.y, width: step.width, height: step.height },
           }));
-          log.push(`Adjusted Hearth window (${action})`);
-          await sleep(isGuidedMotionEnabled() ? 240 : 25);
+          const msg = `Adjusted Hearth window (${action})`;
+          log.push(msg);
+          emitStep(stepIdx, "done", msg);
+          if (isGuidedMotionEnabled()) await sleep(140);
         } else if (step.type === "stop_before_submit") {
+          emitStep(stepIdx, "active", `Locating "${step.target}"…`);
           const el = findElement(step.target);
           if (!el) {
-            log.push(`Could not locate submit target "${step.target}" — stopped safely.`);
+            const msg = `Could not locate submit target "${step.target}" — stopped safely.`;
+            log.push(msg);
+            emitStep(stepIdx, "stopped", msg);
             return { ok: false, stoppedBeforeSubmit: true, log };
           }
           const interactive = el.closest(INTERACTIVE_ANCESTOR_SELECTOR) || el;
@@ -1674,7 +1821,9 @@
           }
           if (isAborted()) return { ok: false, aborted: true, log };
           showSpotlight(visual, step.banner || `Ready for your review — click "${label}"`, { submitStop: true });
-          log.push(`Stopped right before "${label}" for human review`);
+          const msg = `Stopped right before "${label}" for human review`;
+          log.push(msg);
+          emitStep(stepIdx, "stopped", msg);
           stoppedOnSubmit = true;
           return { ok: true, stoppedBeforeSubmit: true, submitLabel: label, log };
         }
@@ -1695,20 +1844,22 @@
           }
           if (isAborted()) return { ok: false, aborted: true, log };
           showSpotlight(visual, `Ready for your review — click "${label}"`, { submitStop: true });
-          log.push(`Auto-stopped before "${label}" for human review`);
+          const msg = `Auto-stopped before "${label}" for human review`;
+          log.push(msg);
+          emitStep(steps.length, "stopped", msg);
           stoppedOnSubmit = true;
           return { ok: true, stoppedBeforeSubmit: true, submitLabel: label, log };
         }
       }
 
-      if (!isAborted()) hideCursorSoon(900);
+      if (!isAborted()) hideCursorSoon(750);
       return { ok: true, stoppedBeforeSubmit: false, log };
     } finally {
       if (myPlanId === activePlanId) {
         activePlanRunning = false;
         if (!stoppedOnSubmit) {
           clearSpotlight();
-          dodgeRestoreTimer = setTimeout(resetDrawerDodge, 1200);
+          dodgeRestoreTimer = setTimeout(resetDrawerDodge, 900);
         }
       }
     }
@@ -1862,7 +2013,7 @@
       };
     }
 
-    // 2. Direct browser navigation (`go back`, `open /Person/17009`)
+    // 2. Direct browser navigation (`go back`, `open /Person/17009`, named staff screens, or `edit this person`)
     if (/^(?:go\s+back|back|previous\s+page|navigate\s+back)\.?$/i.test(text)) {
       return {
         handled: true,
@@ -1883,6 +2034,59 @@
         reply: `Opening \`${escapeMdCode(check.href)}\`.`,
         domPlan: { steps: [{ type: "navigate", route: check.href }] },
       };
+    }
+
+    // 2b. Zero-LLM navigation for top CONNECT staff screens (grounded in Friday staging telemetry)
+    const NAMED_SCREEN_ROUTES = [
+      { re: /^(?:go\s+(?:to\s+)?|navigate\s+to\s+|open\s+)(?:staff\s+)?home(?:\s+page)?\.?$/i, route: "/staff/home", name: "Staff Home" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+(?:my\s+)?connections?(?:\s+page)?\.?$/i, route: "/connections", name: "Connections" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+groups?(?:\s+(?:and|&)\s+serving)?\.?$/i, route: "/groups", name: "Groups & Serving" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+workflows?(?:\s+config(?:uration)?)?\.?$/i, route: "/admin/general/workflows", name: "Workflow Configuration" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+short\s*links?\.?$/i, route: "/admin/cms/short-links", name: "Short Links" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+exception(?:\s+log|\s+list|s)\.?$/i, route: "/admin/system/exceptions", name: "Exception List" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+(?:system\s+|rock\s+)?settings\.?$/i, route: "/admin/settings", name: "System Settings" },
+    ];
+    for (const screen of NAMED_SCREEN_ROUTES) {
+      if (screen.re.test(text)) {
+        const check = validateSameOriginRoute(screen.route);
+        if (check.ok) {
+          return {
+            handled: true,
+            local: true,
+            reply: `Opening **${screen.name}** (\`${escapeMdCode(check.href)}\`).`,
+            domPlan: { steps: [{ type: "navigate", route: check.href }] },
+          };
+        }
+      }
+    }
+    if (/^(?:edit\s+(?:this\s+)?(?:person|profile)|open\s+edit\s+(?:person|profile))\.?$/i.test(text)) {
+      const ctx = extractRockContext();
+      if (ctx.personId) {
+        const dest = `/Person/${ctx.personId}/Edit`;
+        return {
+          handled: true,
+          local: true,
+          reply: `Opening **Edit Person** (\`${dest}\`).`,
+          domPlan: { steps: [{ type: "navigate", route: dest, label: `Edit Person #${ctx.personId}` }] },
+        };
+      }
+    }
+
+    // 2c. 0ms client-side Person lookup from visible page links or tab-scoped recent people cache
+    const personNavMatch = text.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
+    if (personNavMatch) {
+      const cached = lookupCachedOrPagePerson(personNavMatch[1]);
+      if (cached) {
+        const check = validateSameOriginRoute(cached.route);
+        if (check.ok) {
+          return {
+            handled: true,
+            local: true,
+            reply: `Opening **${escapeMdCell(cached.name)}** (\`${escapeMdCode(check.href)}\`).`,
+            domPlan: { steps: [{ type: "navigate", route: check.href, label: cached.name }] },
+          };
+        }
+      }
     }
 
     // 3. Deterministic URL / Rock screen location query
@@ -1948,6 +2152,8 @@
   function startDomObserver() {
     if (observerStarted || !document.body) return;
     observerStarted = true;
+    completePendingNavArrival();
+    recordCurrentPersonIfApplicable();
     indexPage();
     bindWebFormsHook();
     window.addEventListener("load", bindWebFormsHook);
@@ -1991,6 +2197,7 @@
     isFencedRoute,
     validateSameOriginRoute,
     redactUrlString,
+    rememberPersonRoute,
     startDomObserver,
     glideCursorTo,
     ensureElementUnobstructed,

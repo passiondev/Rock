@@ -312,6 +312,9 @@ def check_drawer(src: str) -> list[str]:
     if "if (m.isWelcome || m.fenced) continue;" not in src:
         errs.append("DRAWER [fenced-history-exclude] sendPrompt must omit fenced replies and their triggering user prompt from historyPayload")
 
+    if "STATUS_RETRY_DELAYS_MS" not in src or "res.status === 404" not in src:
+        errs.append("DRAWER:fetchStatus [status-transient-retry] fetchStatus must retry transient 5xx/timeout warmup blips with backoff while bailing cleanly on 401/403/404")
+
     return errs
 
 

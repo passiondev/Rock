@@ -48,6 +48,7 @@ namespace Rock.Rest.Controllers
     [Rock.SystemGuid.RestControllerGuid( "C9E4F281-7B3A-4D88-9F1E-42A68C51E201" )]
     public class HearthController : ApiControllerBase
     {
+        private const string HEARTH_VERSION = "1.0.10-staging";
         private const string SETTING_API_KEY = "Passion.Hearth.AnthropicApiKey";
         private const string SETTING_DEFAULT_TIER = "Passion.Hearth.DefaultTier";
         private const string SETTING_DEFAULT_THINKING = "Passion.Hearth.DefaultThinking";
@@ -228,7 +229,7 @@ namespace Rock.Rest.Controllers
                         ok = true,
                         enabled = false,
                         flags = flags,
-                        version = "1.0.8-staging"
+                        version = HEARTH_VERSION
                     } );
                 }
 
@@ -239,7 +240,7 @@ namespace Rock.Rest.Controllers
                     ok = true,
                     enabled = true,
                     flags = flags,
-                    version = "1.0.8-staging",
+                    version = HEARTH_VERSION,
                     configured = hasKey,
                     defaultTier = defaultTier.Id,
                     defaultThinking = defaultThinking.Id,
@@ -475,15 +476,16 @@ namespace Rock.Rest.Controllers
                 } );
             }
 
-            // Deterministic zero-LLM server fast path for "open <name>'s profile" (single authorized match -> instant navigate, 0 LLM rounds!)
+            // Deterministic zero-LLM server fast path for "open <name>'s profile" or "open <name>" (single authorized match -> instant navigate, 0 LLM rounds!)
             if ( flags.CoBrowse && TryDeterministicPersonNavigation( prompt, personId, personFullName, safeRoute, out var fastNavReply, out var fastDomPlan ) )
             {
-                PersistHearthInteraction(
+                var targetRoute = fastDomPlan?["steps"]?[0]?["route"]?.ToString() ?? "/";
+                PersistHearthInteractionAsync(
                     _hearthCompTurnsGuid,
                     "Chat Turns",
                     "InstantNav",
-                    "Instant nav from " + safeRoute + " (" + ( fastDomPlan?["steps"]?[0]?["route"]?.ToString() ?? "/" ) + ")",
-                    new { route = safeRoute, tier = "Instant", thinking = "off", targetRoute = fastDomPlan?["steps"]?[0]?["route"]?.ToString() },
+                    "Instant nav from " + safeRoute + " (" + targetRoute + ")",
+                    new { route = safeRoute, tier = "Instant", thinking = "off", targetRoute = targetRoute },
                     personPrimaryAliasId,
                     channelCustom1: "Instant",
                     channelCustom2: safeRoute,
@@ -734,7 +736,7 @@ namespace Rock.Rest.Controllers
                 "ALLOWED",
                 turnDetail );
 
-            PersistHearthInteraction(
+            PersistHearthInteractionAsync(
                 _hearthCompTurnsGuid,
                 "Chat Turns",
                 "Chat",
@@ -2866,9 +2868,17 @@ namespace Rock.Rest.Controllers
         }
 
         private static readonly Regex _openPersonProfileRegex = new Regex(
-            @"^(?:open|go\s+to|navigate\s+to|pull\s+up|view)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:'s|’s)?\s+(?:person\s+)?profile\.?$",
+            @"^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled,
             _regexTimeout );
+
+        private static readonly HashSet<string> _nonPersonNavKeywords = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        {
+            "my", "the", "their", "his", "her", "this", "that", "page", "screen", "profile",
+            "home", "staff home", "connections", "groups", "workflows", "shortlinks", "short links",
+            "exceptions", "exception list", "exception log", "settings", "system settings", "admin",
+            "giving", "finance", "checkin", "check-in", "edit", "back", "buttons", "links", "inputs", "fields"
+        };
 
         private static bool TryDeterministicPersonNavigation(
             string prompt,
@@ -2901,11 +2911,7 @@ namespace Rock.Rest.Controllers
             }
 
             var nameQuery = m.Groups[1].Value.Trim();
-            if ( nameQuery.Length < 2 || string.Equals( nameQuery, "my", StringComparison.OrdinalIgnoreCase ) ||
-                 string.Equals( nameQuery, "the", StringComparison.OrdinalIgnoreCase ) ||
-                 string.Equals( nameQuery, "their", StringComparison.OrdinalIgnoreCase ) ||
-                 string.Equals( nameQuery, "his", StringComparison.OrdinalIgnoreCase ) ||
-                 string.Equals( nameQuery, "her", StringComparison.OrdinalIgnoreCase ) )
+            if ( nameQuery.Length < 2 || _nonPersonNavKeywords.Contains( nameQuery ) || nameQuery.Split( new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries ).Length > 3 )
             {
                 return false;
             }
@@ -2940,7 +2946,8 @@ namespace Rock.Rest.Controllers
                         new JObject
                         {
                             ["type"] = "navigate",
-                            ["route"] = dest
+                            ["route"] = dest,
+                            ["label"] = target.FullName
                         }
                     }
                 };
@@ -3537,6 +3544,32 @@ namespace Rock.Rest.Controllers
                 _componentIdCache[componentGuid] = comp.Id;
                 return comp.Id;
             }
+        }
+
+        private static void PersistHearthInteractionAsync(
+            Guid componentGuid,
+            string componentName,
+            string operation,
+            string summary,
+            object dataObj,
+            int? personAliasId,
+            int? entityId = null,
+            string channelCustom1 = null,
+            string channelCustom2 = null,
+            string channelCustomIndexed1 = null )
+        {
+            // Keep telemetry SQL INSERT off the interactive HTTP response critical path
+            Task.Run( () => PersistHearthInteraction(
+                componentGuid,
+                componentName,
+                operation,
+                summary,
+                dataObj,
+                personAliasId,
+                entityId,
+                channelCustom1,
+                channelCustom2,
+                channelCustomIndexed1 ) );
         }
 
         private static int? PersistHearthInteraction(
