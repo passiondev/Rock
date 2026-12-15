@@ -898,6 +898,101 @@ def main() -> int:
             failures.append(f"FAIL [cross-page-continuation]: Unexpected continuation state ({cont_calls}, {cont_res}, fenced_cleared={fenced_cleared})")
         ctx_cont.close()
 
+        # Check 14: Ghost highlight elimination + live state sync (click-off, Obsidian note collapse, DOM removal, drawer click preservation)
+        ghost_res = page.evaluate("""async () => {
+            const d = window.__HEARTH_DRIVER__;
+            d.setGuidedMotionEnabled(false);
+            d.dismissAllHelpers();
+
+            const host = document.createElement('div');
+            host.id = 'ghostNoteWrap';
+            host.style.cssText = 'position:relative;margin:16px;padding:12px;border:1px solid #444;';
+            host.innerHTML = `
+              <div id="ghostOutsideBg" style="width:200px;height:40px;margin-bottom:8px;">Outside Area</div>
+              <form id="ghostNoteForm">
+                <div id="ghostComposer" class="note-composer">
+                  <textarea id="ghostNoteInput" placeholder="Write a note..."></textarea>
+                  <div id="ghostFooter" style="display:flex;gap:8px;margin-top:8px;">
+                    <button id="ghostSaveBtn" type="button" class="btn btn-primary">Save Note</button>
+                    <button id="ghostCancelBtn" type="button" class="btn btn-link">Cancel</button>
+                  </div>
+                </div>
+              </form>
+            `;
+            document.body.appendChild(host);
+
+            // Case A: Fill + submit-stop highlight -> click inside Hearth drawer keeps highlight alive; click on empty background clears BOTH ring & filled border and records dismissal
+            const planA = await d.runPlan({ steps: [{ type: 'fill', target: '#ghostNoteInput', value: 'Follow up Sunday' }] });
+            const hadRingA = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            const hadFilledA = document.getElementById('ghostNoteInput').classList.contains('hearth-field-filled');
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            sr.getElementById('hearth-input').click();
+            await new Promise(r => setTimeout(r, 60));
+            const keptOnDrawerClick = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+
+            document.getElementById('ghostOutsideBg').click();
+            await new Promise(r => setTimeout(r, 80));
+            const ringAfterBgClick = !!document.querySelector('.hearth-spotlight-ring');
+            const filledAfterBgClick = !!document.querySelector('.hearth-field-filled');
+            const actsAfterBg = d.getRecentActivity();
+            const recordedBgDismiss = actsAfterBg.some(a => a.type === 'dismiss' && a.dismissedSubmit === true && /Save Note/i.test(a.label || ''));
+            const drawerLogAfterBg = [...sr.querySelectorAll('.cobrowse-log')].map(el => el.textContent || '').join(' ');
+            const drawerSyncedBg = drawerLogAfterBg.includes('Highlight cleared ("Save Note")');
+
+            // Case B: Obsidian composer hides footer via display:none (v-show collapse without clicking Save Note) -> zero ghost ring & zero filled outline
+            await d.runPlan({ steps: [{ type: 'fill', target: '#ghostNoteInput', value: 'Collapse test' }] });
+            const hadRingB = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            document.getElementById('ghostFooter').style.display = 'none';
+            await new Promise(r => setTimeout(r, 120));
+            const ringAfterHide = !!document.querySelector('.hearth-spotlight-ring');
+            const filledAfterHide = !!document.querySelector('.hearth-field-filled');
+            const actsAfterHide = d.getRecentActivity();
+            const recordedCloseDismiss = actsAfterHide.some(a => a.type === 'dismiss' && a.detail === 'control closed' && /Save Note/i.test(a.label || ''));
+
+            // Case C: Highlighted button unmounted from DOM -> zero ghost ring
+            document.getElementById('ghostFooter').style.display = 'flex';
+            await d.clickSafe('#ghostSaveBtn');
+            const hadRingC = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            document.getElementById('ghostSaveBtn').remove();
+            await new Promise(r => setTimeout(r, 120));
+            const ringAfterRemove = !!document.querySelector('.hearth-spotlight-ring');
+
+            host.remove();
+            return {
+                stoppedOk: planA.stoppedBeforeSubmit === true,
+                hadRingA,
+                hadFilledA,
+                keptOnDrawerClick,
+                ringAfterBgClick,
+                filledAfterBgClick,
+                recordedBgDismiss,
+                drawerSyncedBg,
+                hadRingB,
+                ringAfterHide,
+                filledAfterHide,
+                recordedCloseDismiss,
+                hadRingC,
+                ringAfterRemove,
+            };
+        }""")
+        if (
+            not ghost_res["stoppedOk"]
+            or not ghost_res["hadRingA"]
+            or not ghost_res["hadFilledA"]
+            or not ghost_res["keptOnDrawerClick"]
+            or ghost_res["ringAfterBgClick"]
+            or ghost_res["filledAfterBgClick"]
+            or not ghost_res["recordedBgDismiss"]
+            or not ghost_res["drawerSyncedBg"]
+            or not ghost_res["hadRingB"]
+            or ghost_res["ringAfterHide"]
+            or ghost_res["filledAfterHide"]
+            or not ghost_res["recordedCloseDismiss"]
+            or not ghost_res["hadRingC"]
+            or ghost_res["ringAfterRemove"]
+        ):
+            failures.append(f"FAIL [no-ghost-spotlight]: Unexpected ghost-highlight lifecycle result: {ghost_res}")
+
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")
 

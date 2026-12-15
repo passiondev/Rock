@@ -259,6 +259,14 @@ def check_driver(src: str) -> list[str]:
         errs.append("DRIVER [overflow-menu-indexing] Must label ti-dots-vertical / .btn-overflow menus with contextual note/row labels (filtering sensitive notes)")
     if "buildTargetQueryVariants(" not in src:
         errs.append("DRIVER [descriptive-target-normalization] findElement must normalize parenthetical/clause LLM target labels via buildTargetQueryVariants()")
+    if (
+        "function isSpotlightTargetAlive(" not in src
+        or "function reconcileActiveOverlays(" not in src
+        or "function clearFilledHighlights(" not in src
+        or "attributeFilter:" not in src
+        or 'reason: "clicked off on page"' not in src
+    ):
+        errs.append("DRIVER [no-ghost-spotlight] Must track target visibility/collapse via isSpotlightTargetAlive + attributeFilter MutationObserver + reconcileActiveOverlays and clear rings/filled borders on outside clicks")
 
     return errs
 
@@ -333,6 +341,8 @@ def check_drawer(src: str) -> list[str]:
         errs.append("DRAWER [living-sprites-reduced-motion] Must drive living Hearth sprites via syncHearthPresence() with prefersReducedMotion static fallback")
     if ':host([data-theme="dark"])' not in src or "detectRockDarkTheme(" not in src:
         errs.append("DRAWER [dark-mode-theme-sync] Must adapt Hearth Shadow DOM to Rock's Light/Dark theme via :host([data-theme='dark']) and detectRockDarkTheme()")
+    if "act.dismissedSubmit" not in src:
+        errs.append("DRAWER [dismissed-submit-state-sync] hearth:user-action listener must handle act.dismissedSubmit to clear shield mood and sync drawer state when user clicks off or closes a highlighted control")
     for idx, line in enumerate(src.splitlines(), 1):
         stripped = line.strip()
         if "—" in stripped and not stripped.startswith("//"):
@@ -407,6 +417,8 @@ def run_negative_self_tests() -> list[str]:
         ("living-sprites-reduced-motion", check_drawer, "function render() { flame.classList.toggle('busy', state.busy); }"),
         ("dark-mode-theme-sync", check_drawer, ":host { color-scheme: light; }"),
         ("no-em-dash-ui", check_drawer, 'const msg = "Canceled — nothing written.";'),
+        ("no-ghost-spotlight", check_driver, "function showSpotlight(el) { if (!document.body.contains(el)) clearSpotlight(); }"),
+        ("dismissed-submit-state-sync", check_drawer, "window.addEventListener('hearth:user-action', (e) => { if (!e.detail?.confirmedSubmit) return; });"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:

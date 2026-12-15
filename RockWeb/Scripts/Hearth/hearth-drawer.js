@@ -2446,18 +2446,40 @@
 
   window.addEventListener("hearth:user-action", (e) => {
     const act = e.detail;
-    if (!act || !act.confirmedSubmit || !act.label) return;
-    externalPresenceMood = null;
-    triggerCelebratePulse();
-    // Reflect confirmed human submit click directly inside Hearth's last assistant card so the user sees Hearth stayed in sync
-    const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
-    if (!lastHearth) return;
-    if (!Array.isArray(lastHearth.cobrowseLog)) lastHearth.cobrowseLog = [];
-    const line = `✓ You clicked "${act.label}"`;
-    if (lastHearth.cobrowseLog[lastHearth.cobrowseLog.length - 1] !== line) {
-      lastHearth.cobrowseLog.push(line);
-      saveStoredMessages(state.messages);
-      if (state.open && state.view === "chat") render();
+    if (!act || !act.label) return;
+    if (act.confirmedSubmit) {
+      externalPresenceMood = null;
+      triggerCelebratePulse();
+      // Reflect confirmed human submit click directly inside Hearth's last assistant card so the user sees Hearth stayed in sync
+      const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+      if (!lastHearth) return;
+      if (!Array.isArray(lastHearth.cobrowseLog)) lastHearth.cobrowseLog = [];
+      const line = `✓ You clicked "${act.label}"`;
+      if (lastHearth.cobrowseLog[lastHearth.cobrowseLog.length - 1] !== line) {
+        lastHearth.cobrowseLog.push(line);
+        saveStoredMessages(state.messages);
+        if (state.open && state.view === "chat") render();
+      }
+      return;
+    }
+    if (act.dismissedSubmit) {
+      externalPresenceMood = null;
+      syncHearthPresence();
+      const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+      if (!lastHearth) return;
+      if (!Array.isArray(lastHearth.cobrowseLog)) lastHearth.cobrowseLog = [];
+      const targetName = act.dismissedSubmitLabel || act.label;
+      const line =
+        act.type === "click" && act.label && act.label !== targetName
+          ? `You clicked "${act.label}" (cleared "${targetName}" highlight)`
+          : act.detail === "control closed"
+            ? `"${targetName}" closed (highlight cleared)`
+            : `Highlight cleared ("${targetName}")`;
+      if (lastHearth.cobrowseLog[lastHearth.cobrowseLog.length - 1] !== line) {
+        lastHearth.cobrowseLog.push(line);
+        saveStoredMessages(state.messages);
+        if (state.open && state.view === "chat") render();
+      }
     }
   });
 

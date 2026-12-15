@@ -32,6 +32,8 @@
   let cachedPageIndex = null;
   let navProgressTimer = null;
   let activeSubmitStopEl = null;
+  let activeSubmitStopLabel = "";
+  let activeSpotlightEl = null;
 
   function loadUserActivity() {
     try {
@@ -61,6 +63,10 @@
         detail: entry.detail ? String(entry.detail).replace(/\s+/g, " ").trim().slice(0, 64) : undefined,
         submitGuarded: entry.submitGuarded ? true : undefined,
         confirmedSubmit: entry.confirmedSubmit ? true : undefined,
+        dismissedSubmit: entry.dismissedSubmit ? true : undefined,
+        dismissedSubmitLabel: entry.dismissedSubmitLabel
+          ? String(entry.dismissedSubmitLabel).replace(/\s+/g, " ").trim().slice(0, 64)
+          : undefined,
       };
       const list = loadUserActivity();
       const prev = list[list.length - 1];
@@ -71,7 +77,8 @@
         prev.route === item.route &&
         prev.label === item.label &&
         item.ts - prev.ts < 2000 &&
-        !item.confirmedSubmit
+        !item.confirmedSubmit &&
+        !item.dismissedSubmit
       ) {
         list[list.length - 1] = item;
       } else {
@@ -97,6 +104,8 @@
         detail: e.detail,
         submitGuarded: e.submitGuarded,
         confirmedSubmit: e.confirmedSubmit,
+        dismissedSubmit: e.dismissedSubmit,
+        dismissedSubmitLabel: e.dismissedSubmitLabel,
         ageSec: Math.max(0, Math.round((now - (Number(e.ts) || now)) / 1000)),
       }));
   }
@@ -719,47 +728,114 @@
     } catch {}
   }
 
-  function clearSpotlight() {
+  function isSpotlightTargetAlive(el) {
+    if (!el || el.nodeType !== 1 || !el.isConnected || !document.body.contains(el)) return false;
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") return false;
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    const r = el.getBoundingClientRect();
+    if (!Number.isFinite(r.width) || !Number.isFinite(r.height) || r.width < 2 || r.height < 2) return false;
+    let cur = el;
+    while (cur && cur !== document.body && cur.nodeType === 1) {
+      if (cur.hidden || cur.getAttribute("aria-hidden") === "true") return false;
+      const cs = getComputedStyle(cur);
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return false;
+      const op = parseFloat(cs.opacity);
+      if (Number.isFinite(op) && op <= 0.01) return false;
+      if (
+        cur !== el &&
+        (cs.overflow === "hidden" ||
+          cs.overflowY === "hidden" ||
+          cs.overflowX === "hidden" ||
+          cs.overflow === "clip" ||
+          cs.overflowY === "clip")
+      ) {
+        const cr = cur.getBoundingClientRect();
+        if (cr.width < 2 || cr.height < 2) return false;
+      }
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
+  function clearFilledHighlights() {
+    document.querySelectorAll(".hearth-field-filled").forEach((n) => n.classList.remove("hearth-field-filled"));
+  }
+
+  function clearSpotlight({ clearFilled = !activePlanRunning, hideCursor = false, reason = null } = {}) {
     const wasShield = !!activeSubmitStopEl;
+    const prevSubmitLabel = activeSubmitStopLabel;
     if (activeRing) {
       activeRing.remove();
       activeRing = null;
     }
+    activeSpotlightEl = null;
     activeSubmitStopEl = null;
+    activeSubmitStopLabel = "";
     if (stopBeaconCleanup) {
       stopBeaconCleanup();
       stopBeaconCleanup = null;
     }
+    if (clearFilled) {
+      clearFilledHighlights();
+    }
+    if (hideCursor) {
+      clearTimeout(cursorHideTimer);
+      if (cursorEl) cursorEl.classList.remove("visible");
+    }
     if (wasShield) {
       window.dispatchEvent(new CustomEvent("hearth:presence", { detail: { mood: "idle" } }));
+      if (reason && prevSubmitLabel) {
+        recordUserActivity({
+          type: "dismiss",
+          label: prevSubmitLabel,
+          detail: reason,
+          dismissedSubmit: true,
+          dismissedSubmitLabel: prevSubmitLabel,
+        });
+      }
     }
   }
 
-  function dismissAllHelpers() {
+  function reconcileActiveOverlays(reason = "control closed") {
+    if (activePlanRunning) return;
+    if (activeRing && activeSpotlightEl && !isSpotlightTargetAlive(activeSpotlightEl)) {
+      clearSpotlight({ clearFilled: true, hideCursor: true, reason });
+      notifyDomChanged();
+      return;
+    }
+    document.querySelectorAll(".hearth-field-filled").forEach((n) => {
+      if (!isSpotlightTargetAlive(n)) n.classList.remove("hearth-field-filled");
+    });
+  }
+
+  function dismissAllHelpers({ silent = true, reason = null } = {}) {
+    const wasRunning = activePlanRunning;
     activePlanId++;
     activePlanRunning = false;
     clearTimeout(cursorHideTimer);
     clearTimeout(dodgeRestoreTimer);
     clearTimeout(navProgressTimer);
     navProgressTimer = null;
-    clearSpotlight();
-    if (cursorEl) cursorEl.classList.remove("visible");
+    clearSpotlight({
+      clearFilled: true,
+      hideCursor: true,
+      reason: !silent && !wasRunning ? reason || "dismissed highlight" : null,
+    });
     cursorPos = null;
     document.querySelectorAll(".hearth-click-ripple, .hearth-nav-bar, .hearth-nav-toast").forEach((n) => n.remove());
-    document.querySelectorAll(".hearth-field-filled").forEach((n) => n.classList.remove("hearth-field-filled"));
   }
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (activeRing || activePlanRunning || (cursorEl && cursorEl.classList.contains("visible"))) {
-        dismissAllHelpers();
+        dismissAllHelpers({ silent: false, reason: "pressed Escape" });
       }
     }
   });
 
   function showSpotlight(el, label, { submitStop = false, autoClearMs = 0, showTag = true } = {}) {
-    clearSpotlight();
-    if (!el || !el.getBoundingClientRect) return;
+    clearSpotlight({ clearFilled: false });
+    if (!el || !el.getBoundingClientRect || !isSpotlightTargetAlive(el)) return;
 
     const ring = document.createElement("div");
     ring.className = "hearth-spotlight-ring" + (submitStop ? " submit-stop" : "");
@@ -773,7 +849,7 @@
       tag.className = "hearth-spotlight-tag";
       if (submitStop) {
         const assetBase = (window.__HEARTH__?.assetBase || "/Scripts/Hearth/assets").replace(/\/+$/, "");
-        const assetV = encodeURIComponent(window.__HEARTH__?.version || "1.0.16");
+        const assetV = encodeURIComponent(window.__HEARTH__?.version || "1.0.19");
         const shieldImg = document.createElement("img");
         shieldImg.className = "hearth-spotlight-shield";
         shieldImg.alt = "";
@@ -792,7 +868,7 @@
       dismissBtn.textContent = "×";
       dismissBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        dismissAllHelpers();
+        dismissAllHelpers({ silent: false, reason: "dismissed highlight" });
       });
       tag.appendChild(lblSpan);
       tag.appendChild(dismissBtn);
@@ -800,7 +876,9 @@
     }
     document.body.appendChild(ring);
     activeRing = ring;
+    activeSpotlightEl = el;
     activeSubmitStopEl = submitStop ? el : null;
+    activeSubmitStopLabel = submitStop ? elementLabel(el) || label || "" : "";
     if (submitStop) {
       window.dispatchEvent(new CustomEvent("hearth:presence", { detail: { mood: "shield" } }));
     }
@@ -809,7 +887,15 @@
     const place = () => {
       rafId = null;
       if (activeRing !== ring) return;
-      if (!document.body.contains(el)) return clearSpotlight();
+      if (!isSpotlightTargetAlive(el)) {
+        clearSpotlight({
+          clearFilled: !activePlanRunning,
+          hideCursor: !activePlanRunning,
+          reason: !activePlanRunning && submitStop ? "control closed" : null,
+        });
+        notifyDomChanged();
+        return;
+      }
       const r = el.getBoundingClientRect();
       ring.style.left = `${Math.max(4, r.left - 4)}px`;
       ring.style.top = `${Math.max(4, r.top - 4)}px`;
@@ -845,15 +931,51 @@
 
     window.addEventListener("scroll", schedulePlace, { passive: true, capture: true });
     window.addEventListener("resize", schedulePlace, { passive: true });
+    document.addEventListener("transitionend", schedulePlace, { passive: true, capture: true });
+    document.addEventListener("animationend", schedulePlace, { passive: true, capture: true });
+
     let ro = null;
     if (typeof ResizeObserver === "function") {
       ro = new ResizeObserver(schedulePlace);
       ro.observe(el);
+      if (el.parentElement && el.parentElement !== document.body) {
+        ro.observe(el.parentElement);
+      }
+    }
+
+    let io = null;
+    if (typeof IntersectionObserver === "function") {
+      io = new IntersectionObserver(schedulePlace);
+      io.observe(el);
+    }
+
+    let spotMo = null;
+    if (typeof MutationObserver === "function" && document.body) {
+      const isOverlayNode = (n) =>
+        n && n.nodeType === 1 && (n.id === "hearth-root" || n.dataset?.hearthOverlay === "1");
+      spotMo = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          if (isOverlayNode(m.target)) continue;
+          if (
+            m.type === "attributes" ||
+            [...m.addedNodes].some((n) => !isOverlayNode(n)) ||
+            [...m.removedNodes].some((n) => !isOverlayNode(n))
+          ) {
+            schedulePlace();
+            break;
+          }
+        }
+      });
+      spotMo.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["style", "class", "hidden", "aria-hidden", "disabled"],
+      });
     }
 
     const onUserClick = () => {
-      clearSpotlight();
-      if (cursorEl) cursorEl.classList.remove("visible");
+      clearSpotlight({ clearFilled: true, hideCursor: true });
     };
     if (submitStop) el.addEventListener("click", onUserClick, { once: true });
 
@@ -864,13 +986,17 @@
       }
       window.removeEventListener("scroll", schedulePlace, { capture: true });
       window.removeEventListener("resize", schedulePlace);
+      document.removeEventListener("transitionend", schedulePlace, { capture: true });
+      document.removeEventListener("animationend", schedulePlace, { capture: true });
       if (ro) ro.disconnect();
+      if (io) io.disconnect();
+      if (spotMo) spotMo.disconnect();
       if (submitStop) el.removeEventListener("click", onUserClick);
     };
 
     if (autoClearMs > 0) {
       setTimeout(() => {
-        if (activeRing === ring) clearSpotlight();
+        if (activeRing === ring) clearSpotlight({ clearFilled: false });
       }, autoClearMs);
     }
   }
@@ -2127,7 +2253,7 @@
       if (myPlanId === activePlanId) {
         activePlanRunning = false;
         if (!stoppedOnSubmit) {
-          clearSpotlight();
+          clearSpotlight({ clearFilled: !lastFilledEl });
           dodgeRestoreTimer = setTimeout(resetDrawerDodge, 900);
         }
       }
@@ -2460,12 +2586,16 @@
     bindWebFormsHook();
     window.addEventListener("load", bindWebFormsHook);
     window.addEventListener("popstate", () => {
+      clearSpotlight({ clearFilled: true, hideCursor: true, reason: "navigated away" });
       recordUserActivity({ type: "visit", label: String(document.title || "").split("|")[0].trim() || location.pathname });
       notifyDomChanged();
     });
-    window.addEventListener("hashchange", notifyDomChanged);
+    window.addEventListener("hashchange", () => {
+      clearSpotlight({ clearFilled: true, hideCursor: true, reason: "navigated away" });
+      notifyDomChanged();
+    });
 
-    // Passive privacy-safe session activity observer: keeps Hearth aware of what the staffer clicked/edited on the page
+    // Passive privacy-safe session activity observer + live ghost-highlight dismissal when the user interacts with the page
     document.addEventListener(
       "click",
       (e) => {
@@ -2473,19 +2603,76 @@
         const target = e.target;
         if (!target || target.nodeType !== 1 || target.closest("#hearth-root") || target.closest("[data-hearth-overlay]")) return;
         const hit = target.closest(INTERACTIVE_ANCESTOR_SELECTOR);
-        if (!hit) return;
-        const label = elementLabel(hit);
-        if (!label || isSensitiveField(hit, label)) return;
+        const label = hit ? elementLabel(hit) : "";
+        const safeInteractive = !!(hit && label && !isSensitiveField(hit, label));
         const confirmedSubmit = !!(
           activeSubmitStopEl &&
-          (hit === activeSubmitStopEl || activeSubmitStopEl.contains(hit) || hit.contains(activeSubmitStopEl))
+          (target === activeSubmitStopEl ||
+            activeSubmitStopEl.contains(target) ||
+            (hit && (hit === activeSubmitStopEl || activeSubmitStopEl.contains(hit) || hit.contains(activeSubmitStopEl))))
         );
-        recordUserActivity({
-          type: "click",
-          label,
-          submitGuarded: isSubmitGuarded(hit),
-          confirmedSubmit,
-        });
+        if (confirmedSubmit) {
+          const submitName = (safeInteractive ? label : "") || activeSubmitStopLabel;
+          if (submitName) {
+            recordUserActivity({
+              type: "click",
+              label: submitName,
+              submitGuarded: true,
+              confirmedSubmit: true,
+            });
+          }
+          clearSpotlight({ clearFilled: true, hideCursor: true });
+          notifyDomChanged();
+          return;
+        }
+
+        const hadHighlight = !!(activeRing || activeSubmitStopEl || document.querySelector(".hearth-field-filled"));
+        const prevSubmitLabel = activeSubmitStopLabel;
+        if (safeInteractive) {
+          recordUserActivity({
+            type: "click",
+            label,
+            detail: prevSubmitLabel ? `cleared "${prevSubmitLabel}" highlight` : undefined,
+            submitGuarded: isSubmitGuarded(hit),
+            dismissedSubmit: !!prevSubmitLabel,
+            dismissedSubmitLabel: prevSubmitLabel || undefined,
+          });
+          if (hadHighlight) {
+            clearSpotlight({ clearFilled: true, hideCursor: true });
+            notifyDomChanged();
+          }
+          return;
+        }
+
+        if (hadHighlight) {
+          clearSpotlight({ clearFilled: true, hideCursor: true, reason: "clicked off on page" });
+          notifyDomChanged();
+        }
+      },
+      true
+    );
+
+    document.addEventListener(
+      "focusout",
+      (e) => {
+        if (activePlanRunning) return;
+        const el = e.target;
+        if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return;
+        if (!activeRing && !document.querySelector(".hearth-field-filled")) return;
+        requestAnimationFrame(() => reconcileActiveOverlays("control closed"));
+        setTimeout(() => reconcileActiveOverlays("control closed"), 180);
+      },
+      true
+    );
+
+    document.addEventListener(
+      "input",
+      (e) => {
+        if (activePlanRunning) return;
+        const el = e.target;
+        if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return;
+        const filled = el.classList.contains("hearth-field-filled") ? el : el.closest(".hearth-field-filled");
+        if (filled) filled.classList.remove("hearth-field-filled");
       },
       true
     );
@@ -2496,6 +2683,8 @@
         if (activePlanRunning) return;
         const el = e.target;
         if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return;
+        const filled = el.classList.contains("hearth-field-filled") ? el : el.closest(".hearth-field-filled");
+        if (filled) filled.classList.remove("hearth-field-filled");
         const label = elementLabel(el);
         if (!label || isSensitiveField(el, label)) return;
         let detail = "";
@@ -2521,6 +2710,7 @@
             [...m.addedNodes].some((n) => !isOverlayNode(n)) ||
             [...m.removedNodes].some((n) => !isOverlayNode(n));
           if (touchedApp) {
+            reconcileActiveOverlays("control closed");
             notifyDomChanged();
             break;
           }
@@ -2540,6 +2730,7 @@
     fillField,
     runPlan,
     clearSpotlight,
+    reconcileActiveOverlays,
     dismissAllHelpers,
     showSpotlight,
     isGuidedMotionEnabled,
