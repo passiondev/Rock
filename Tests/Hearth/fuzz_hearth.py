@@ -132,6 +132,16 @@ def main() -> int:
                     content_type="application/json",
                     body=json.dumps({"ok": True, "feedbackId": 901, "category": fb_json.get("category") or "Idea"}),
                 )
+            elif url.endswith("/api/Hearth/Approve"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "ok": True,
+                        "message": 'Created draft Page #3901 ("Hearth Sandbox") at /page/3901.',
+                        "cacheEvent": "PageCache.FlushPage(3673) + PageCache.FlushPage(3901)",
+                    }),
+                )
             elif url.endswith("/api/Hearth/Chat"):
                 chat_mode["calls"] = chat_mode.get("calls", 0) + 1
                 if chat_mode["kind"] == "html_502":
@@ -139,6 +149,25 @@ def main() -> int:
                     return
                 body_json = route.request.post_data_json or {}
                 chat_mode["last_req"] = body_json
+                if chat_mode["kind"] == "approval_card":
+                    chat_mode["kind"] = "md_fuzz"
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({
+                            "reply": "Ready for your approval to create Hearth Sandbox.",
+                            "tier": "A",
+                            "thinking": "low",
+                            "approval": {
+                                "token": "tok-page-3901",
+                                "title": 'Create Draft Page "Hearth Sandbox"',
+                                "summary": "Creates a draft page.",
+                                "beforeText": "Not created yet.",
+                                "afterText": "Name: Hearth Sandbox",
+                            },
+                        }),
+                    )
+                    return
                 adversarial_md = "\n".join([
                     "# ",
                     "## ",
@@ -1081,6 +1110,46 @@ def main() -> int:
             or not modal_res["navReportsOk"]
         ):
             failures.append(f"FAIL [modal-iframe-cobrowse]: Unexpected modal iframe result: {modal_res}")
+
+        # Check 16: Approval confirmation sends server result as user role on next turn & renders direct Open /page/3901 button
+        page.unroute("https://hearth-fuzz.test/api/Hearth/Chat", md_batch_handler)
+        chat_mode["kind"] = "approval_card"
+        page.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const inp = sr.getElementById('hearth-input');
+            inp.value = 'propose draft page sandbox';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            sr.getElementById('hearth-send').click();
+        }""")
+        page.wait_for_function("""() => {
+            const sr = document.getElementById('hearth-root')?.shadowRoot;
+            return !!sr?.querySelector('[data-approve-token="tok-page-3901"]');
+        }""", timeout=5000)
+        page.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            sr.querySelector('[data-approve-token="tok-page-3901"]').click();
+        }""")
+        page.wait_for_function("""() => {
+            const sr = document.getElementById('hearth-root')?.shadowRoot;
+            return !!sr?.querySelector('[data-open-route="/page/3901"]');
+        }""", timeout=5000)
+        page.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const inp = sr.getElementById('hearth-input');
+            inp.value = 'navigate to this page';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            sr.getElementById('hearth-send').click();
+        }""")
+        page.wait_for_timeout(450)
+        ap_hist = (chat_mode.get("last_req") or {}).get("history") or []
+        ap_acts = page.evaluate("() => window.__HEARTH_DRIVER__.getRecentActivity()")
+        has_user_confirm_turn = any(
+            h.get("role") == "user" and "[Staff clicked Approve & Apply; server confirmed]" in (h.get("text") or "") and "/page/3901" in (h.get("text") or "")
+            for h in ap_hist
+        )
+        has_approve_activity = any(a.get("type") == "approve" and "/page/3901" in (a.get("detail") or "") for a in ap_acts)
+        if not has_user_confirm_turn or not has_approve_activity:
+            failures.append(f"FAIL [approval-confirm-turn-role]: Expected user-role approval confirmation + activity, got hist={ap_hist[-3:]}, acts={ap_acts[-3:]}")
 
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")

@@ -207,6 +207,7 @@
       thinking: m.thinking || null,
       text: String(m.text || "").slice(0, 8000),
       fenced: !!m.fenced,
+      approvalConfirmed: !!m.approvalConfirmed,
       securityBanner: m.securityBanner || null,
       copyText: m.copyText ? String(m.copyText).slice(0, 3000) : null,
       cobrowseLog: Array.isArray(m.cobrowseLog) ? m.cobrowseLog.slice(0, 16) : [],
@@ -1837,7 +1838,7 @@
               : ""}
             <div class="card-actions">
               ${ap.applied
-                ? `<span class="tag ok">Applied &amp; Logged to Rock History</span>`
+                ? `<span class="tag ok">Applied &amp; Logged to Rock History</span>${ap.resultRoute ? `<button type="button" class="btn ghost" data-open-route="${esc(ap.resultRoute)}">Open ${esc(ap.resultRoute)}</button>` : ""}`
                 : `<button type="button" class="btn primary" data-approve-token="${esc(ap.token)}" ${ap.inFlight ? "disabled" : ""}>${ap.inFlight ? "Applying…" : "Approve & Apply"}</button>
                    <button type="button" class="btn ghost" data-dismiss-token="${esc(ap.token)}" ${ap.inFlight ? "disabled" : ""}>Cancel</button>`}
             </div>
@@ -1920,10 +1921,16 @@
         if (res.data?.tools) state.tools = res.data.tools;
         if (res.data?.audit) state.audit = res.data.audit;
         if (res.ok && res.data?.ok) {
-          if (target?.approval) target.approval.applied = true;
+          const routeMatch = String(res.data.message || "").match(/(\/(?:page|reporting\/reports|reporting\/dataviews|Person)\/\d+)/i);
+          if (target?.approval) {
+            target.approval.applied = true;
+            if (routeMatch) target.approval.resultRoute = routeMatch[1];
+          }
           triggerCelebratePulse();
+          window.__HEARTH_DRIVER__?.recordApprovalCommit?.(target?.approval?.title || "Approved action", res.data.message);
           state.messages.push({
             role: "hearth",
+            approvalConfirmed: true,
             text: `${res.data.message}${res.data.cacheEvent ? `\nCache event: ${res.data.cacheEvent}` : ""}`,
           });
         } else {
@@ -1936,6 +1943,17 @@
         state.messages = state.messages.slice(-40);
         saveStoredMessages(state.messages);
         render();
+      });
+    });
+
+    bodyEl.querySelectorAll("[data-open-route]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dest = btn.dataset.openRoute;
+        if (!dest) return;
+        const check = window.__HEARTH_DRIVER__?.validateSameOriginRoute?.(dest);
+        if (check?.ok) {
+          void window.__HEARTH_DRIVER__?.runPlan?.({ steps: [{ type: "navigate", route: check.href, label: dest }] });
+        }
       });
     });
 
@@ -2293,6 +2311,10 @@
         const m = priorMsgs[idx];
         if (m.isWelcome || m.fenced) continue;
         if (m.role === "user" && priorMsgs[idx + 1]?.fenced) continue;
+        if (m.approvalConfirmed) {
+          cleanHistory.push({ role: "user", text: `[Staff clicked Approve & Apply; server confirmed]: ${m.text}` });
+          continue;
+        }
         cleanHistory.push({ role: m.role === "user" ? "user" : "assistant", text: m.text });
       }
       const historyPayload = cleanHistory.slice(-8);
@@ -2453,7 +2475,7 @@
   window.addEventListener("hearth:user-action", (e) => {
     const act = e.detail;
     if (!act || !act.label) return;
-    if (act.confirmedSubmit) {
+    if (act.confirmedSubmit && act.type === "click") {
       externalPresenceMood = null;
       triggerCelebratePulse();
       // Reflect confirmed human submit click directly inside Hearth's last assistant card so the user sees Hearth stayed in sync

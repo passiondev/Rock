@@ -2971,6 +2971,15 @@
     } catch {}
   }
 
+  function recordApprovalCommit(title, message) {
+    return recordUserActivity({
+      type: "approve",
+      label: String(title || "Approved action").slice(0, 64),
+      detail: String(message || "").slice(0, 64),
+      confirmedSubmit: true,
+    });
+  }
+
   window.__HEARTH_DRIVER__ = {
     extractRockContext,
     indexPage,
@@ -2992,6 +3001,7 @@
     validateSameOriginRoute,
     redactUrlString,
     rememberPersonRoute,
+    recordApprovalCommit,
     getRecentActivity,
     clearUserActivity,
     startDomObserver,

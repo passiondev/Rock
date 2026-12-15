@@ -220,6 +220,8 @@ def check_cs(src: str) -> list[str]:
         errs.append("CS [cms-report-tools] Must expose approval-gated RunProposeCreatePage (default DisplayInNavWhen.Never), RunProposeAddPageBlock, and RunProposeCreateReport")
     if re.search(r"\btypeof\s*\(\s*(?:Group|Workflow)\s*\)", src):
         errs.append("CS [ambiguous-rock-model-typeof] Qualify typeof(Rock.Model.Group) and typeof(Rock.Model.Workflow) to avoid Regex.Group / Rock.Workflow namespace collisions")
+    if '["type"] = "adaptive"' not in src or '["output_config"]' not in src or '["effort"]' not in src:
+        errs.append("CS [adaptive-thinking-api] CallAnthropicAsync must use thinking.type='adaptive' + output_config.effort for Claude 4.6+/5.x models (with legacy fallback)")
 
     return errs
 
@@ -360,6 +362,8 @@ def check_drawer(src: str) -> list[str]:
         errs.append("DRAWER [dismissed-submit-state-sync] hearth:user-action listener must handle act.dismissedSubmit to clear shield mood and sync drawer state when user clicks off or closes a highlighted control")
     if "window.self !== window.top" not in src:
         errs.append("DRAWER [no-duplicate-iframe-drawer] Must bail out when window.self !== window.top so Rock modal iframes never spawn a duplicate Hearth chat")
+    if "approvalConfirmed: true" not in src or "[Staff clicked Approve & Apply; server confirmed]" not in src:
+        errs.append("DRAWER [approval-confirm-turn-role] Must tag approved commit messages with approvalConfirmed and send them as user role in historyPayload so the LLM never mistakes a server-confirmed write for its own unapproved draft")
     for idx, line in enumerate(src.splitlines(), 1):
         stripped = line.strip()
         if "—" in stripped and not stripped.startswith("//"):
@@ -439,9 +443,11 @@ def run_negative_self_tests() -> list[str]:
         ("ef6-no-stringcomparison", check_cs, "btService.Queryable().FirstOrDefault(x => x.Name.Equals(n, StringComparison.OrdinalIgnoreCase));"),
         ("cms-report-tools", check_cs, "public class HearthController {}"),
         ("ambiguous-rock-model-typeof", check_cs, "var t = typeof( Group );"),
+        ("adaptive-thinking-api", check_cs, 'payload["thinking"] = new JObject { ["type"] = "enabled", ["budget_tokens"] = 1024 };'),
         ("modal-iframe-cobrowse", check_driver, "function indexPage() { return document.querySelectorAll('button'); }"),
         ("cross-realm-iframe-safe", check_driver, "if (el instanceof HTMLInputElement) proto = HTMLInputElement.prototype;"),
         ("no-duplicate-iframe-drawer", check_drawer, "(() => { if (document.getElementById('hearth-root')) return; })();"),
+        ("approval-confirm-turn-role", check_drawer, "state.messages.push({ role: 'hearth', text: res.data.message });"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:

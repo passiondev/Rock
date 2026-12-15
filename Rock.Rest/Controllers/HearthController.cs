@@ -2740,12 +2740,16 @@ namespace Rock.Rest.Controllers
                 ["messages"] = messages
             };
 
-            if ( thinking != null && thinking.BudgetTokens > 0 )
+            var useAdaptiveThinking = thinking != null && thinking.BudgetTokens > 0;
+            if ( useAdaptiveThinking )
             {
                 payload["thinking"] = new JObject
                 {
-                    ["type"] = "enabled",
-                    ["budget_tokens"] = thinking.BudgetTokens
+                    ["type"] = "adaptive"
+                };
+                payload["output_config"] = new JObject
+                {
+                    ["effort"] = thinking.Id
                 };
             }
 
@@ -2762,8 +2766,10 @@ namespace Rock.Rest.Controllers
             }
 
             var jsonBody = payload.ToString( Formatting.None );
+            var triedLegacyThinking = false;
+            var retriedTransient = false;
 
-            for ( var attempt = 0; attempt < 2; attempt++ )
+            for ( var attempt = 0; attempt < 3; attempt++ )
             {
                 try
                 {
@@ -2778,8 +2784,23 @@ namespace Rock.Rest.Controllers
                             var statusCode = ( int ) res.StatusCode;
                             var body = await res.Content.ReadAsStringAsync().ConfigureAwait( false );
 
-                            if ( ( statusCode == 429 || statusCode == 529 ) && attempt == 0 )
+                            if ( statusCode == 400 && useAdaptiveThinking && !triedLegacyThinking &&
+                                 body.IndexOf( "adaptive", StringComparison.OrdinalIgnoreCase ) >= 0 )
                             {
+                                triedLegacyThinking = true;
+                                payload.Remove( "output_config" );
+                                payload["thinking"] = new JObject
+                                {
+                                    ["type"] = "enabled",
+                                    ["budget_tokens"] = thinking.BudgetTokens
+                                };
+                                jsonBody = payload.ToString( Formatting.None );
+                                continue;
+                            }
+
+                            if ( ( statusCode == 429 || statusCode == 529 ) && !retriedTransient )
+                            {
+                                retriedTransient = true;
                                 await Task.Delay( 900, cancellationToken ).ConfigureAwait( false );
                                 continue;
                             }
