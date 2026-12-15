@@ -214,6 +214,10 @@ def check_cs(src: str) -> list[str]:
         errs.append("CS [submit-feedback] Must expose submit_feedback tool and POST api/Hearth/Feedback endpoint")
     if "IsSameNormalizedRoute" not in src:
         errs.append("CS [no-same-page-renav] TryValidateDomPlanSteps & TryDeterministicPersonNavigation must prevent redundant same-page reloads")
+    if re.search(r"\.Queryable\(\)[\s\S]{0,220}StringComparison\.", src):
+        errs.append("CS [ef6-no-stringcomparison] Never pass StringComparison inside EF6 Queryable() LINQ-to-Entities predicates (throws NotSupportedException at runtime)")
+    if "DisplayInNavWhen.Never" not in src or "RunProposeCreatePage" not in src or "RunProposeAddPageBlock" not in src or "RunProposeCreateReport" not in src:
+        errs.append("CS [cms-report-tools] Must expose approval-gated RunProposeCreatePage (default DisplayInNavWhen.Never), RunProposeAddPageBlock, and RunProposeCreateReport")
 
     return errs
 
@@ -267,6 +271,15 @@ def check_driver(src: str) -> list[str]:
         or 'reason: "clicked off on page"' not in src
     ):
         errs.append("DRIVER [no-ghost-spotlight] Must track target visibility/collapse via isSpotlightTargetAlive + attributeFilter MutationObserver + reconcileActiveOverlays and clear rings/filled borders on outside clicks")
+    if (
+        "window.self !== window.top" not in src
+        or "function getVisibleModalFrames(" not in src
+        or "function getViewportRect(" not in src
+        or "notifyModalFrameChanged" not in src
+    ):
+        errs.append("DRIVER [modal-iframe-cobrowse] Must guard subframes via window.self !== window.top and index/drive same-origin Rock modal iframes via getVisibleModalFrames + getViewportRect + notifyModalFrameChanged")
+    if re.search(r"instanceof\s+HTML(?:Input|TextArea|Select)Element", src):
+        errs.append("DRIVER [cross-realm-iframe-safe] Never use instanceof HTMLInputElement/HTMLTextAreaElement/HTMLSelectElement (fails inside same-origin modal iframes); use tagName + el.ownerDocument.defaultView")
 
     return errs
 
@@ -343,6 +356,8 @@ def check_drawer(src: str) -> list[str]:
         errs.append("DRAWER [dark-mode-theme-sync] Must adapt Hearth Shadow DOM to Rock's Light/Dark theme via :host([data-theme='dark']) and detectRockDarkTheme()")
     if "act.dismissedSubmit" not in src:
         errs.append("DRAWER [dismissed-submit-state-sync] hearth:user-action listener must handle act.dismissedSubmit to clear shield mood and sync drawer state when user clicks off or closes a highlighted control")
+    if "window.self !== window.top" not in src:
+        errs.append("DRAWER [no-duplicate-iframe-drawer] Must bail out when window.self !== window.top so Rock modal iframes never spawn a duplicate Hearth chat")
     for idx, line in enumerate(src.splitlines(), 1):
         stripped = line.strip()
         if "—" in stripped and not stripped.startswith("//"):
@@ -419,6 +434,11 @@ def run_negative_self_tests() -> list[str]:
         ("no-em-dash-ui", check_drawer, 'const msg = "Canceled — nothing written.";'),
         ("no-ghost-spotlight", check_driver, "function showSpotlight(el) { if (!document.body.contains(el)) clearSpotlight(); }"),
         ("dismissed-submit-state-sync", check_drawer, "window.addEventListener('hearth:user-action', (e) => { if (!e.detail?.confirmedSubmit) return; });"),
+        ("ef6-no-stringcomparison", check_cs, "btService.Queryable().FirstOrDefault(x => x.Name.Equals(n, StringComparison.OrdinalIgnoreCase));"),
+        ("cms-report-tools", check_cs, "public class HearthController {}"),
+        ("modal-iframe-cobrowse", check_driver, "function indexPage() { return document.querySelectorAll('button'); }"),
+        ("cross-realm-iframe-safe", check_driver, "if (el instanceof HTMLInputElement) proto = HTMLInputElement.prototype;"),
+        ("no-duplicate-iframe-drawer", check_drawer, "(() => { if (document.getElementById('hearth-root')) return; })();"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:

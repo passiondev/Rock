@@ -3,12 +3,18 @@
 // letter-level reasoning picker (B / A / S / S+), Thinking effort control (Off / Low / Med / High),
 // movable & 4-corner resizable floating shell, and hardened XSS-safe Markdown rendering.
 (() => {
+  // Never mount a second Hearth drawer inside same-origin Rock modal iframes (Child Pages, Page Properties, Block Config, etc.)
+  try {
+    if (window.self !== window.top) return;
+  } catch {
+    return;
+  }
   if (document.getElementById("hearth-root")) return;
 
   const cfg = window.__HEARTH__ || {};
   const API_BASE = (cfg.apiBase || "/api/Hearth").replace(/\/+$/, "");
   const ASSET_BASE = (cfg.assetBase || "/Scripts/Hearth/assets").replace(/\/+$/, "");
-  const ASSET_V = encodeURIComponent(cfg.version || "1.0.16");
+  const ASSET_V = encodeURIComponent(cfg.version || "1.0.20");
   const spriteUrl = (file) => `${ASSET_BASE}/${file}?v=${ASSET_V}`;
   const prefersReducedMotion = () => {
     try { return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true; } catch { return false; }

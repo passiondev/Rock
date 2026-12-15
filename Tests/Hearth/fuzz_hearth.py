@@ -993,6 +993,95 @@ def main() -> int:
         ):
             failures.append(f"FAIL [no-ghost-spotlight]: Unexpected ghost-highlight lifecycle result: {ghost_res}")
 
+        # Check 15: Rock same-origin modal iframe must NEVER spawn a duplicate Hearth drawer, and top Hearth must index + drive + spotlight inside it
+        modal_res = page.evaluate("""async ([driverSrc, drawerSrc]) => {
+            const d = window.__HEARTH_DRIVER__;
+            d.setGuidedMotionEnabled(false);
+            d.dismissAllHelpers();
+
+            const modalWrap = document.createElement('div');
+            modalWrap.className = 'modal show';
+            modalWrap.style.cssText = 'position:fixed;left:120px;top:90px;width:680px;height:420px;z-index:200;background:#111;';
+            modalWrap.innerHTML = '<div class="modal-header"><h3 class="modal-title">Child Pages</h3></div>';
+            const ifr = document.createElement('iframe');
+            ifr.id = 'rockModalFrame';
+            ifr.style.cssText = 'width:680px;height:360px;border:0;display:block;';
+            modalWrap.appendChild(ifr);
+            document.body.appendChild(modalWrap);
+
+            const idoc = ifr.contentDocument;
+            idoc.open();
+            idoc.write(`<!doctype html><html><body data-page-id="29" style="margin:0;padding:16px;">
+              <h1>Child Pages</h1>
+              <form id="childPageForm">
+                <label for="tbChildName">Page Title</label>
+                <input id="tbChildName" type="text" placeholder="Enter page title" />
+                <button id="btnSaveChildPage" type="button" class="btn btn-primary" onclick="window.__childSaved=true">Save</button>
+              </form>
+            </body></html>`);
+            idoc.close();
+
+            // Simulate Site #1 PageHeaderContent loading Hearth driver + drawer inside the modal iframe
+            const s1 = idoc.createElement('script');
+            s1.textContent = driverSrc;
+            idoc.body.appendChild(s1);
+            const s2 = idoc.createElement('script');
+            s2.textContent = drawerSrc;
+            idoc.body.appendChild(s2);
+            await new Promise(r => setTimeout(r, 80));
+
+            const duplicateDrawerInIframe = !!idoc.getElementById('hearth-root');
+            const idx = d.indexPage();
+            const modalHasTitle = /Child Pages.*#29/i.test(idx.activeModal || '');
+            const modalInputFound = idx.inputs.some(i => i.id === 'tbChildName' && i.section === 'modal');
+            const modalBtnFound = idx.buttons.some(b => b.id === 'btnSaveChildPage' && b.section === 'modal');
+
+            // Fill + auto-stop inside the modal iframe, verify spotlight coordinates are translated into top-window viewport
+            const planRes = await d.runPlan({ steps: [{ type: 'fill', target: 'Page Title', value: 'Hearth Test Sandbox' }] });
+            const valInIframe = idoc.getElementById('tbChildName').value;
+            const ringEl = document.querySelector('.hearth-spotlight-ring.submit-stop');
+            const frameRect = ifr.getBoundingClientRect();
+            const ringRect = ringEl?.getBoundingClientRect();
+            const ringInsideFrameViewport = !!ringRect && ringRect.left >= frameRect.left - 8 && ringRect.top >= frameRect.top - 8;
+
+            // Hiding the modal removes the spotlight ring and filled highlight cleanly
+            modalWrap.style.display = 'none';
+            await new Promise(r => setTimeout(r, 120));
+            const ringAfterModalClose = !!document.querySelector('.hearth-spotlight-ring');
+            const filledAfterModalClose = !!idoc.querySelector('.hearth-field-filled');
+            const navPages = d.tryDeterministicCommand('open cms pages');
+            const navReports = d.tryDeterministicCommand('open reports');
+
+            modalWrap.remove();
+            return {
+                duplicateDrawerInIframe,
+                modalHasTitle,
+                modalInputFound,
+                modalBtnFound,
+                stoppedBeforeSave: planRes.stoppedBeforeSubmit === true,
+                valInIframe,
+                ringInsideFrameViewport,
+                ringAfterModalClose,
+                filledAfterModalClose,
+                navPagesOk: navPages?.domPlan?.steps?.[0]?.route === '/admin/cms/pages',
+                navReportsOk: navReports?.domPlan?.steps?.[0]?.route === '/reporting/reports',
+            };
+        }""", [DRIVER_JS, DRAWER_JS])
+        if (
+            modal_res["duplicateDrawerInIframe"]
+            or not modal_res["modalHasTitle"]
+            or not modal_res["modalInputFound"]
+            or not modal_res["modalBtnFound"]
+            or not modal_res["stoppedBeforeSave"]
+            or modal_res["valInIframe"] != "Hearth Test Sandbox"
+            or not modal_res["ringInsideFrameViewport"]
+            or modal_res["ringAfterModalClose"]
+            or modal_res["filledAfterModalClose"]
+            or not modal_res["navPagesOk"]
+            or not modal_res["navReportsOk"]
+        ):
+            failures.append(f"FAIL [modal-iframe-cobrowse]: Unexpected modal iframe result: {modal_res}")
+
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")
 
