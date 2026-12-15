@@ -3,16 +3,33 @@
 // letter-level reasoning picker (B / A / S / S+), Thinking effort control (Off / Low / Med / High),
 // movable & 4-corner resizable floating shell, and hardened XSS-safe Markdown rendering.
 (() => {
+  // Never mount a second Hearth drawer inside same-origin Rock modal iframes (Child Pages, Page Properties, Block Config, etc.)
+  try {
+    if (window.self !== window.top) return;
+  } catch {
+    return;
+  }
   if (document.getElementById("hearth-root")) return;
 
   const cfg = window.__HEARTH__ || {};
   const API_BASE = (cfg.apiBase || "/api/Hearth").replace(/\/+$/, "");
+  const ASSET_BASE = (cfg.assetBase || "/Scripts/Hearth/assets").replace(/\/+$/, "");
+  const ASSET_V = encodeURIComponent(cfg.version || "1.0.20");
+  const spriteUrl = (file) => `${ASSET_BASE}/${file}?v=${ASSET_V}`;
+  const prefersReducedMotion = () => {
+    try { return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true; } catch { return false; }
+  };
+  const motionAllowed = () => !prefersReducedMotion() && window.__HEARTH_DRIVER__?.isGuidedMotionEnabled?.() !== false;
   const STORAGE_OPEN_KEY = "passion.hearth.open.v1";
   const STORAGE_MSGS_KEY = "passion.hearth.messages.v1";
   const STORAGE_RECT_KEY = "passion.hearth.windowRect.v1";
   const STORAGE_TIER_KEY = "passion.hearth.tier.v2";
   const STORAGE_THINK_KEY = "passion.hearth.thinking.v1";
   const STORAGE_CHIPS_HIDDEN_KEY = "passion.hearth.chipsHidden.v1";
+  const STORAGE_FOCUS_KEY = "passion.hearth.inputFocused.v1";
+  const STORAGE_PENDING_CONTINUE_KEY = "passion.hearth.pendingContinue.v1";
+  const PENDING_CONTINUE_TTL_MS = 45000;
+  const MAX_CONTINUE_HOPS = 2;
 
   const FALLBACK_TIERS = [
     { id: "B", label: "B", description: "Fast" },
@@ -83,6 +100,48 @@
   document.body.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
 
+  function detectRockDarkTheme() {
+    const html = document.documentElement;
+    const body = document.body;
+    const themeAttr = (html?.getAttribute("theme") || html?.getAttribute("data-theme") || body?.getAttribute("data-theme") || "").trim().toLowerCase();
+    if (themeAttr === "dark") return true;
+    if (themeAttr === "light") return false;
+    if (html?.classList?.contains("dark") || html?.classList?.contains("theme-dark") || body?.classList?.contains("dark") || body?.classList?.contains("theme-dark")) {
+      return true;
+    }
+    if (themeAttr === "system") {
+      try {
+        if (window.matchMedia?.("(prefers-color-scheme: dark)")?.matches) return true;
+      } catch {}
+    }
+    try {
+      const bg = getComputedStyle(body).backgroundColor || "";
+      const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?/i);
+      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.2)) {
+        const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+        return lum < 110;
+      }
+    } catch {}
+    try {
+      return window.matchMedia?.("(prefers-color-scheme: dark)")?.matches === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function syncRockTheme() {
+    host.setAttribute("data-theme", detectRockDarkTheme() ? "dark" : "light");
+  }
+  syncRockTheme();
+  try {
+    const themeObs = new MutationObserver(() => syncRockTheme());
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["theme", "data-theme", "class", "style"] });
+    if (document.body) themeObs.observe(document.body, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (mq?.addEventListener) mq.addEventListener("change", syncRockTheme);
+    else if (mq?.addListener) mq.addListener(syncRockTheme);
+  } catch {}
+
   function loadStoredOpen() {
     try {
       return sessionStorage.getItem(STORAGE_OPEN_KEY) === "1";
@@ -97,12 +156,35 @@
     } catch {}
   }
 
+  function loadStoredFocus() {
+    try {
+      return sessionStorage.getItem(STORAGE_FOCUS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function saveStoredFocus(val) {
+    try {
+      sessionStorage.setItem(STORAGE_FOCUS_KEY, val ? "1" : "0");
+    } catch {}
+  }
+
+  function isEditableTarget(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = el.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    const ce = el.getAttribute?.("contenteditable");
+    if (el.isContentEditable === true || ce === "" || ce === "true" || ce === "plaintext-only") return true;
+    return !!el.closest?.(".ace_editor, .monaco-editor, .CodeMirror");
+  }
+
   function defaultWelcome() {
     return [
       {
         role: "hearth",
         isWelcome: true,
-        text: "I am Hearth, running inside CONNECT on your existing Rock session. I can read your current page, glide over and highlight buttons, fill forms live (stopping right before Save or Send), look up people and workflows, and propose approval-gated edits.",
+        text: "I run right inside CONNECT using your Rock login. Ask me to open profiles, fill out forms (I always stop before Save, Send, or Delete), look up people or workflows, or draft edits for your approval.",
       },
     ];
   }
@@ -125,6 +207,7 @@
       thinking: m.thinking || null,
       text: String(m.text || "").slice(0, 8000),
       fenced: !!m.fenced,
+      approvalConfirmed: !!m.approvalConfirmed,
       securityBanner: m.securityBanner || null,
       copyText: m.copyText ? String(m.copyText).slice(0, 3000) : null,
       cobrowseLog: Array.isArray(m.cobrowseLog) ? m.cobrowseLog.slice(0, 16) : [],
@@ -164,8 +247,8 @@
     configured: true,
     userTierOverride: loadStoredChoice(STORAGE_TIER_KEY, ["B", "A", "S", "S+"]),
     userThinkingOverride: loadStoredChoice(STORAGE_THINK_KEY, ["off", "low", "medium", "high"]),
-    defaultTier: "B",
-    defaultThinking: "off",
+    defaultTier: "A",
+    defaultThinking: "low",
     tiers: FALLBACK_TIERS,
     thinkingLevels: FALLBACK_THINKING,
     fencedRoutes: ["/giving", "/finance", "/checkin", "/check-in"],
@@ -189,11 +272,11 @@
   };
 
   function activeTier() {
-    return state.userTierOverride || state.defaultTier || "B";
+    return state.userTierOverride || state.defaultTier || "A";
   }
 
   function activeThinking() {
-    return state.userThinkingOverride || state.defaultThinking || "off";
+    return state.userThinkingOverride || state.defaultThinking || "low";
   }
 
   function thinkingLabel(id) {
@@ -538,6 +621,13 @@
         --add-wash: rgb(22 163 74 / 0.11);
         --del-wash: rgb(220 38 38 / 0.1);
         --warn-wash: rgb(217 119 6 / 0.14);
+        --ok-ink: #166534;
+        --del-ink: #7f1d1d;
+        --warn-ink: #78350f;
+        --user-bg: #1c1a17;
+        --user-ink: #f6f2ea;
+        --user-border: transparent;
+        --switch-knob: #f6f2ea;
         --cyan-ring: rgb(0 206 255 / 0.34);
         --cyan-edge: #0098bd;
         --ambient: 0 28px 64px -28px rgb(41 33 20 / 0.42);
@@ -555,6 +645,44 @@
         :host {
           --panel-hi: rgb(253 251 247 / 0.88);
           --panel-lo: rgb(246 242 234 / 0.82);
+        }
+      }
+      :host([data-theme="dark"]) {
+        --alabaster: #151412;
+        --ink: #f3efe8;
+        --ink-2: #bab3a8;
+        --ink-3: #8e877d;
+        --panel-hi: rgb(28 26 24 / 0.96);
+        --panel-lo: rgb(19 18 17 / 0.97);
+        --surface: rgb(38 35 32 / 0.8);
+        --surface-strong: rgb(46 42 38 / 0.94);
+        --hairline: rgb(255 245 230 / 0.1);
+        --hairline-strong: rgb(255 245 230 / 0.18);
+        --wash: rgb(255 245 230 / 0.05);
+        --wash-strong: rgb(255 245 230 / 0.1);
+        --specular: rgb(255 245 230 / 0.14);
+        --rim: rgb(255 245 230 / 0.12);
+        --glow: rgb(249 115 22 / 0.14);
+        --edge-shade: rgb(0 0 0 / 0.45);
+        --add-wash: rgb(34 197 94 / 0.16);
+        --del-wash: rgb(239 68 68 / 0.18);
+        --warn-wash: rgb(245 158 11 / 0.18);
+        --ok-ink: #86efac;
+        --del-ink: #fca5a5;
+        --warn-ink: #fcd34d;
+        --user-bg: #2c2824;
+        --user-ink: #faf6ef;
+        --user-border: rgb(255 245 230 / 0.12);
+        --switch-knob: #faf6ef;
+        --cyan-ring: rgb(0 206 255 / 0.36);
+        --cyan-edge: #38bdf8;
+        --ambient: 0 28px 68px -20px rgb(0 0 0 / 0.72);
+        color-scheme: dark;
+      }
+      @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :host([data-theme="dark"]) {
+          --panel-hi: rgb(28 26 24 / 0.86);
+          --panel-lo: rgb(18 17 16 / 0.84);
         }
       }
       * { box-sizing: border-box; }
@@ -582,8 +710,45 @@
       .fab:active { transform: scale(0.96); }
       .fab.hidden { display: none; }
       .fab kbd { font: 600 10.5px/1 var(--font); padding: 3px 5px; border-radius: 5px; background: var(--wash-strong); box-shadow: inset 0 -1px 0 var(--hairline); color: var(--ink-2); }
-      .flame { display: inline-flex; border-radius: 50%; color: var(--ember); }
-      .flame.busy { animation: emberBreathe 2.4s ease-in-out infinite; }
+      .flame {
+        position: relative; display: inline-flex; align-items: center; justify-content: center;
+        border-radius: 50%; color: var(--ember);
+        transition: transform 340ms var(--spring), filter 260ms ease;
+      }
+      .flame .hearth-sprite {
+        display: block; object-fit: contain; pointer-events: none; user-select: none; -webkit-user-select: none;
+        filter: drop-shadow(0 2px 6px rgb(249 115 22 / 0.28));
+        transition: transform 340ms var(--spring), filter 260ms ease;
+      }
+      .fab .hearth-sprite { width: 26px; height: 26px; }
+      .head .hearth-sprite { width: 24px; height: 24px; }
+      .flame.mood-listening { transform: scale(1.07) rotate(-4deg); filter: drop-shadow(0 2px 9px rgb(249 115 22 / 0.42)); }
+      .flame.mood-busy { animation: emberBreathe 1.8s ease-in-out infinite; filter: drop-shadow(0 2px 10px rgb(249 115 22 / 0.55)); }
+      .flame.mood-shield { transform: scale(1.06); filter: drop-shadow(0 2px 10px rgb(245 158 11 / 0.52)); }
+      .flame.mood-celebrate { animation: hearthCelebrate 700ms var(--spring) 1; filter: drop-shadow(0 0 14px rgb(249 115 22 / 0.72)); }
+      @keyframes hearthCelebrate {
+        0% { transform: scale(1); }
+        35% { transform: scale(1.22) rotate(-6deg); }
+        70% { transform: scale(0.97) rotate(3deg); }
+        100% { transform: scale(1); }
+      }
+      .welcome-hero {
+        display: flex; align-items: center; gap: 12px; margin-bottom: 8px;
+      }
+      .welcome-lantern {
+        width: 54px; height: 54px; flex: none; object-fit: contain;
+        filter: drop-shadow(0 6px 14px rgb(41 33 20 / 0.24));
+        animation: lanternFloat 4.2s ease-in-out infinite;
+      }
+      @keyframes lanternFloat {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-2.5px); }
+      }
+      .welcome-title { font-size: 14px; font-weight: 680; letter-spacing: -0.02em; color: var(--ink); line-height: 1.25; }
+      .welcome-sub { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+      .thinking-sprite { width: 20px; height: 20px; flex: none; object-fit: contain; filter: drop-shadow(0 1px 4px rgb(249 115 22 / 0.35)); }
+      .approval-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+      .approval-shield { width: 22px; height: 22px; flex: none; object-fit: contain; filter: drop-shadow(0 2px 6px rgb(245 158 11 / 0.35)); }
 
       /* Floating movable/resizable window */
       .drawer {
@@ -652,17 +817,17 @@
       .body::-webkit-scrollbar { width: 8px; }
       .body::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--hairline-strong); background-clip: padding-box; }
 
-      .fenced-banner { padding: 12px 14px; border-radius: 14px; background: var(--del-wash); border: 1px solid rgb(220 38 38 / 0.24); color: #7f1d1d; font-size: 12.5px; line-height: 1.5; animation: enterUp 380ms var(--spring) both; }
+      .fenced-banner { padding: 12px 14px; border-radius: 14px; background: var(--del-wash); border: 1px solid rgb(220 38 38 / 0.24); color: var(--del-ink); font-size: 12.5px; line-height: 1.5; animation: enterUp 380ms var(--spring) both; }
       .fenced-banner strong { display: block; margin-bottom: 3px; font-weight: 650; }
-      .setup-banner { padding: 12px 14px; border-radius: 14px; background: var(--warn-wash); border: 1px solid rgb(217 119 6 / 0.28); color: #78350f; font-size: 12px; line-height: 1.5; }
+      .setup-banner { padding: 12px 14px; border-radius: 14px; background: var(--warn-wash); border: 1px solid rgb(217 119 6 / 0.28); color: var(--warn-ink); font-size: 12px; line-height: 1.5; }
       .setup-banner strong { display: block; margin-bottom: 3px; font-weight: 650; }
 
       .msg { padding: 11px 14px 12px; border-radius: 16px; font-size: 13px; line-height: 1.52; overflow-wrap: anywhere; animation: enterUp 380ms var(--spring) both; }
       .msg.hearth { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px 16px 16px 5px; box-shadow: inset 0 1px 0 var(--specular); color: var(--ink); }
-      .msg.hearth.fenced { background: var(--del-wash); border-color: rgb(220 38 38 / 0.3); box-shadow: none; color: #7f1d1d; }
-      .msg.user { align-self: flex-end; max-width: 88%; white-space: pre-wrap; background: var(--ink); color: var(--alabaster); border-radius: 16px 16px 5px 16px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1); }
+      .msg.hearth.fenced { background: var(--del-wash); border-color: rgb(220 38 38 / 0.3); box-shadow: none; color: var(--del-ink); }
+      .msg.user { align-self: flex-end; max-width: 88%; white-space: pre-wrap; background: var(--user-bg); color: var(--user-ink); border: 1px solid var(--user-border); border-radius: 16px 16px 5px 16px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1); }
       .msg-badge { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 10px; font-weight: 700; line-height: 1; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3); }
-      .sec-banner { margin-top: 8px; padding: 6px 9px; border-left: 2px solid var(--warn); border-radius: 0 7px 7px 0; background: var(--warn-wash); color: #8a4b0f; font-size: 11px; font-weight: 600; }
+      .sec-banner { margin-top: 8px; padding: 6px 9px; border-left: 2px solid var(--warn); border-radius: 0 7px 7px 0; background: var(--warn-wash); color: var(--warn-ink); font-size: 11px; font-weight: 600; }
 
       /* Rich Markdown */
       .md-body { display: flex; flex-direction: column; gap: 7px; }
@@ -717,9 +882,9 @@
       .btn.ghost { background: transparent; border-color: transparent; color: var(--ink-3); }
       .btn.ghost:hover { background: var(--wash-strong); color: var(--ink); }
       .tag { flex: none; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; line-height: 1; text-transform: uppercase; letter-spacing: 0.06em; }
-      .tag.ok { background: var(--add-wash); color: #166534; }
-      .tag.no { background: var(--del-wash); color: #991b1b; }
-      .tag.warn { background: var(--warn-wash); color: #8a4b0f; }
+      .tag.ok { background: var(--add-wash); color: var(--ok-ink); }
+      .tag.no { background: var(--del-wash); color: var(--del-ink); }
+      .tag.warn { background: var(--warn-wash); color: var(--warn-ink); }
 
       /* Composer Dock + Quick Model Pop-Out */
       .dock { position: relative; padding: 6px 14px 13px; display: flex; flex-direction: column; gap: 8px; }
@@ -795,7 +960,7 @@
       .row strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); }
       .row span { display: block; font-size: 11px; color: var(--ink-3); }
       .switch { position: relative; flex: none; width: 34px; height: 20px; border: 0; border-radius: 999px; background: var(--wash-strong); box-shadow: inset 0 0 0 1px var(--hairline-strong); cursor: pointer; transition: background-color 220ms ease; }
-      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--alabaster); box-shadow: inset 0 1px 0 var(--specular), 0 1px 3px rgb(28 26 23 / 0.25); transition: transform 420ms var(--spring); }
+      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-knob); box-shadow: inset 0 1px 0 var(--specular), 0 1px 3px rgb(28 26 23 / 0.25); transition: transform 420ms var(--spring); }
       .switch[aria-checked="true"] { background: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan-edge); }
       .switch[aria-checked="true"]::after { transform: translateX(14px); }
 
@@ -834,8 +999,8 @@
     </style>
 
     <button class="fab ${state.open ? "hidden" : ""}" id="hearth-fab" aria-label="Open Hearth">
-      <span class="flame" id="fab-flame">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+      <span class="flame" id="fab-flame" data-mood="idle">
+        <img class="hearth-sprite" id="fab-sprite" src="${esc(spriteUrl("hearth-badge-idle.webp"))}" alt="" aria-hidden="true" width="26" height="26" />
       </span>
       <span>Hearth</span>
       <kbd>⌘K</kbd>
@@ -849,8 +1014,8 @@
 
       <header class="head" id="hearth-head" title="Drag to move Hearth">
         <div class="brand">
-          <span class="flame" id="head-flame">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+          <span class="flame" id="head-flame" data-mood="idle">
+            <img class="hearth-sprite" id="head-sprite" src="${esc(spriteUrl("hearth-badge-idle.webp"))}" alt="" aria-hidden="true" width="24" height="24" />
           </span>
           <span>Hearth</span>
         </div>
@@ -858,7 +1023,7 @@
         <button class="icon-btn" id="btn-settings" aria-label="Settings" aria-expanded="false" aria-controls="settings-view" title="Settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
-        <button class="icon-btn" id="btn-close" title="Minimize to pill (⌘K) — session keeps running" aria-label="Minimize Hearth">
+        <button class="icon-btn" id="btn-close" title="Minimize to pill (⌘K). Your session stays active." aria-label="Minimize Hearth">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 12h12"/></svg>
         </button>
       </header>
@@ -878,7 +1043,7 @@
               <button type="button" class="chips-dismiss" id="btn-dismiss-chips" title="Dismiss suggestions" aria-label="Dismiss suggestions">&times;</button>
             </div>
             <div class="composer">
-              <textarea id="hearth-input" rows="1" placeholder="Ask Hearth about this Rock page…"></textarea>
+              <textarea id="hearth-input" rows="1" placeholder="Ask Hearth about this Rock page… (/ to focus)"></textarea>
               <div class="dock-row">
                 <button class="quick-pill" id="btn-quick-model" aria-haspopup="dialog" aria-expanded="false" aria-controls="quick-pop">
                   <span id="quick-tier-lbl">B</span><i>·</i><span id="quick-think-lbl">Off</span>
@@ -1069,6 +1234,7 @@
     state.open = val;
     if (!val) {
       state.popOpen = false;
+      saveStoredFocus(false);
       window.__HEARTH_DRIVER__?.dismissAllHelpers?.();
     }
     saveStoredOpen(val);
@@ -1080,13 +1246,17 @@
       }
       void fetchStatus();
       setTimeout(() => {
-        if (state.view === "chat") inputEl.focus();
-      }, 180);
+        if (state.open && state.view === "chat") inputEl.focus();
+      }, 120);
     }
   }
 
   let statusRetryTimer = null;
   let statusRetryCount = 0;
+  let initialFocusApplied = false;
+  let isUnloading = false;
+  window.addEventListener("beforeunload", () => { isUnloading = true; });
+  window.addEventListener("pagehide", () => { isUnloading = true; });
   const STATUS_RETRY_DELAYS_MS = [2000, 5000, 10000];
 
   async function fetchStatus() {
@@ -1140,6 +1310,17 @@
     state.tools = data.tools || [];
     state.audit = data.audit || [];
     render();
+    if (!initialFocusApplied) {
+      initialFocusApplied = true;
+      if (state.open && state.view === "chat" && loadStoredFocus() && !isEditableTarget(document.activeElement)) {
+        requestAnimationFrame(() => {
+          if (state.open && state.view === "chat" && !isEditableTarget(document.activeElement)) {
+            inputEl.focus();
+          }
+        });
+      }
+      void maybeResumePendingContinuation();
+    }
     return true;
   }
 
@@ -1319,6 +1500,7 @@
       settingsPagesEl.querySelector("[data-action='clear-chat']")?.addEventListener("click", () => {
         state.messages = defaultWelcome();
         saveStoredMessages(state.messages);
+        window.__HEARTH_DRIVER__?.clearUserActivity?.();
         state.view = "chat";
         render();
       });
@@ -1513,6 +1695,73 @@
     bindTierAndThinkingControls(quickPopEl);
   }
 
+  let externalPresenceMood = null; // "shield" while stop_before_submit spotlight is active
+  let inputFocusedState = false;
+  let celebrateTimer = null;
+  let celebrating = false;
+
+  function computeHearthMood() {
+    if (state.busy) return "busy";
+    const hasOpenApproval = state.messages.some((m) => m.approval && !m.approval.applied);
+    if (externalPresenceMood === "shield" || hasOpenApproval) return "shield";
+    if (celebrating) return "celebrate";
+    if (inputFocusedState && state.open) return "listening";
+    return "idle";
+  }
+
+  function spriteFileForMood(mood) {
+    if (mood === "shield") return "hearth-shield.webp";
+    if (!motionAllowed()) return "hearth-badge-still.webp";
+    if (mood === "busy" || mood === "celebrate") return "hearth-badge-active.webp";
+    return "hearth-badge-idle.webp";
+  }
+
+  function syncHearthPresence() {
+    const mood = computeHearthMood();
+    const targetSrc = spriteUrl(spriteFileForMood(mood));
+    for (const [wrapId, imgId] of [["head-flame", "head-sprite"], ["fab-flame", "fab-sprite"]]) {
+      const wrap = shadow.getElementById(wrapId);
+      const img = shadow.getElementById(imgId);
+      if (wrap) {
+        wrap.dataset.mood = mood;
+        wrap.classList.toggle("mood-listening", mood === "listening");
+        wrap.classList.toggle("mood-busy", mood === "busy");
+        wrap.classList.toggle("mood-shield", mood === "shield");
+        wrap.classList.toggle("mood-celebrate", mood === "celebrate");
+      }
+      if (img && img.dataset.spriteSrc !== targetSrc) {
+        img.dataset.spriteSrc = targetSrc;
+        img.src = targetSrc;
+      }
+    }
+  }
+
+  function triggerCelebratePulse() {
+    celebrating = true;
+    clearTimeout(celebrateTimer);
+    syncHearthPresence();
+    celebrateTimer = setTimeout(() => {
+      celebrating = false;
+      syncHearthPresence();
+    }, 1500);
+  }
+
+  // Graceful inline SVG fallback if sprite assets ever fail to load in offline test harnesses
+  for (const [wrapId, imgId] of [["head-flame", "head-sprite"], ["fab-flame", "fab-sprite"]]) {
+    const img = shadow.getElementById(imgId);
+    if (img) {
+      img.addEventListener("error", () => {
+        const wrap = shadow.getElementById(wrapId);
+        if (!wrap || wrap.querySelector("svg")) return;
+        img.style.display = "none";
+        wrap.insertAdjacentHTML(
+          "beforeend",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`
+        );
+      });
+    }
+  }
+
   function render() {
     state.ctx = getLiveContext();
     const fenced = isFencedRoute(state.ctx.route);
@@ -1520,14 +1769,13 @@
     ctxLabelEl.textContent = screenLabel(state.ctx);
     const cachedIdx = state.flags?.coBrowse !== false ? window.__HEARTH_DRIVER__?.getCachedIndex?.() : null;
     if (cachedIdx?.summary) {
-      ctxLabelEl.parentElement.title = `${cachedIdx.url} — ${cachedIdx.summary.buttons} action(s), ${cachedIdx.summary.links} link(s), ${cachedIdx.summary.inputs} input(s)`;
+      ctxLabelEl.parentElement.title = `${cachedIdx.url} (${cachedIdx.summary.buttons} actions, ${cachedIdx.summary.links} links, ${cachedIdx.summary.inputs} inputs)`;
     } else {
       ctxLabelEl.parentElement.title = state.ctx.url || state.ctx.route || "";
     }
     shadow.getElementById("ctx-dot").classList.toggle("fenced", fenced);
     shadow.getElementById("ctx-role").textContent = state.staff?.roleLabel || "Rock Session";
-    shadow.getElementById("head-flame").classList.toggle("busy", state.busy);
-    shadow.getElementById("fab-flame").classList.toggle("busy", state.busy);
+    syncHearthPresence();
     sendBtn.disabled = !inputEl.value.trim() || state.busy;
 
     const inSettings = state.view === "settings";
@@ -1580,14 +1828,17 @@
         const ap = m.approval;
         extra += `
           <div class="approval-card ${ap.applied ? "applied" : ""}">
-            <div class="approval-title">${esc(ap.title)}</div>
+            <div class="approval-head">
+              <img class="approval-shield" src="${esc(spriteUrl("hearth-shield.webp"))}" alt="" aria-hidden="true" width="22" height="22" onerror="this.remove()" />
+              <div class="approval-title">${esc(ap.title)}</div>
+            </div>
             <div class="approval-sub">${esc(ap.summary)}</div>
             ${ap.beforeText || ap.afterText
               ? `<div class="diff-box">${ap.beforeText ? `<div class="diff-before">${esc(ap.beforeText)}</div>` : ""}${ap.afterText ? `<div class="diff-after">${esc(ap.afterText)}</div>` : ""}</div>`
               : ""}
             <div class="card-actions">
               ${ap.applied
-                ? `<span class="tag ok">Applied &amp; Logged to Rock History</span>`
+                ? `<span class="tag ok">Applied &amp; Logged to Rock History</span>${ap.resultRoute ? `<button type="button" class="btn ghost" data-open-route="${esc(ap.resultRoute)}">Open ${esc(ap.resultRoute)}</button>` : ""}`
                 : `<button type="button" class="btn primary" data-approve-token="${esc(ap.token)}" ${ap.inFlight ? "disabled" : ""}>${ap.inFlight ? "Applying…" : "Approve & Apply"}</button>
                    <button type="button" class="btn ghost" data-dismiss-token="${esc(ap.token)}" ${ap.inFlight ? "disabled" : ""}>Cancel</button>`}
             </div>
@@ -1600,9 +1851,24 @@
       const badgeParts = ["Hearth"];
       if (m.tier) badgeParts.push(m.tier);
       if (m.thinking && m.thinking !== "off") badgeParts.push(thinkingLabel(m.thinking));
+      let welcomeHeroHtml = "";
+      if (m.isWelcome) {
+        const firstName = String(state.staff?.name || "").trim().split(/\s+/)[0];
+        const greeting = firstName ? `Hey ${firstName}, I'm Hearth.` : "I'm Hearth.";
+        const lanternSrc = spriteUrl(motionAllowed() ? "hearth-hero-idle.webp" : "hearth-badge-still.webp");
+        welcomeHeroHtml = `
+          <div class="welcome-hero">
+            <img class="welcome-lantern" src="${esc(lanternSrc)}" alt="" aria-hidden="true" width="54" height="54" onerror="this.remove()" />
+            <div>
+              <div class="welcome-title">${esc(greeting)}</div>
+              <div class="welcome-sub">Built into CONNECT · Press / anytime</div>
+            </div>
+          </div>
+        `;
+      }
       msgsHtml.push(`
         <div class="msg hearth ${m.fenced ? "fenced" : ""}">
-          <div class="msg-badge">${esc(badgeParts.join(" · "))}</div>
+          ${m.isWelcome ? welcomeHeroHtml : `<div class="msg-badge">${esc(badgeParts.join(" · "))}</div>`}
           <div class="md-body">${renderMarkdown(m.text)}</div>
           ${extra}
         </div>
@@ -1611,8 +1877,9 @@
 
     if (state.busy) {
       const secs = state.busyStartMs ? ((Date.now() - state.busyStartMs) / 1000).toFixed(1) : "0.0";
+      const activeSrc = spriteUrl(motionAllowed() ? "hearth-badge-active.webp" : "hearth-badge-still.webp");
       msgsHtml.push(
-        `<div class="thinking-bar" id="hearth-thinking-bar" aria-label="Hearth is working"><span id="hearth-thinking-phase" style="flex:1">${esc(state.busyPhase || "Working with live Rock context…")}</span><span id="hearth-thinking-elapsed" style="font-family:var(--mono);font-size:11px;opacity:0.7;font-variant-numeric:tabular-nums">${secs}s</span></div>`
+        `<div class="thinking-bar" id="hearth-thinking-bar" aria-label="Hearth is working"><img class="thinking-sprite" src="${esc(activeSrc)}" alt="" aria-hidden="true" width="20" height="20" onerror="this.remove()" /><span id="hearth-thinking-phase" style="flex:1">${esc(state.busyPhase || "Working with live Rock context…")}</span><span id="hearth-thinking-elapsed" style="font-family:var(--mono);font-size:11px;opacity:0.7;font-variant-numeric:tabular-nums">${secs}s</span></div>`
       );
     }
 
@@ -1654,9 +1921,16 @@
         if (res.data?.tools) state.tools = res.data.tools;
         if (res.data?.audit) state.audit = res.data.audit;
         if (res.ok && res.data?.ok) {
-          if (target?.approval) target.approval.applied = true;
+          const routeMatch = String(res.data.message || "").match(/(\/(?:page|reporting\/reports|reporting\/dataviews|Person)\/\d+)/i);
+          if (target?.approval) {
+            target.approval.applied = true;
+            if (routeMatch) target.approval.resultRoute = routeMatch[1];
+          }
+          triggerCelebratePulse();
+          window.__HEARTH_DRIVER__?.recordApprovalCommit?.(target?.approval?.title || "Approved action", res.data.message);
           state.messages.push({
             role: "hearth",
+            approvalConfirmed: true,
             text: `${res.data.message}${res.data.cacheEvent ? `\nCache event: ${res.data.cacheEvent}` : ""}`,
           });
         } else {
@@ -1672,13 +1946,24 @@
       });
     });
 
+    bodyEl.querySelectorAll("[data-open-route]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dest = btn.dataset.openRoute;
+        if (!dest) return;
+        const check = window.__HEARTH_DRIVER__?.validateSameOriginRoute?.(dest);
+        if (check?.ok) {
+          void window.__HEARTH_DRIVER__?.runPlan?.({ steps: [{ type: "navigate", route: check.href, label: dest }] });
+        }
+      });
+    });
+
     bodyEl.querySelectorAll("[data-dismiss-token]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const token = btn.dataset.dismissToken;
         const msg = state.messages.find((m) => m.approval?.token === token);
         if (!msg?.approval || msg.approval.inFlight) return;
         msg.approval = null;
-        state.messages.push({ role: "hearth", text: "Canceled — zero changes written to Rock." });
+        state.messages.push({ role: "hearth", text: "Canceled. Nothing changed in Rock." });
         state.messages = state.messages.slice(-40);
         saveStoredMessages(state.messages);
         render();
@@ -1699,21 +1984,202 @@
 
   let busyTickTimer = null;
   let activePlanMsgObj = null;
+  let continuationChecked = false;
+
+  const ACTION_VERB_RE = /\b(delete|remove|add|write|edit|update|fill|create|send|click|check|find|inspect|change|set|pin|save|highlight|mark|assign|archive|clear|copy|export|draft)\b/i;
+  const COMPOUND_JOIN_RE = /\s+(?:and(?:\s+then)?|then)\s+|,\s*then\s+/i;
+
+  function normComparableRoute(r) {
+    try {
+      const u = new URL(String(r || "/"), location.origin);
+      const p = (u.pathname || "/").replace(/\/+$/, "").toLowerCase() || "/";
+      return `${p}${u.search.toLowerCase()}`;
+    } catch {
+      return String(r || "/").replace(/\/+$/, "").toLowerCase() || "/";
+    }
+  }
 
   function inferInitialPhase(prompt) {
     const p = String(prompt || "").trim();
-    const navM = p.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+(.{2,48}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
-    if (navM) return `Finding ${navM[1].trim()} in CONNECT…`;
+    if (!COMPOUND_JOIN_RE.test(p)) {
+      const navM = p.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+(.{2,48}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
+      if (navM) return `Finding ${navM[1].trim()} in CONNECT…`;
+    }
     if (/\b(workflow|exception|error|stuck|fail)/i.test(p)) return "Checking Rock workflows & logs…";
-    if (/\b(fill|type|write|note|click|select|check|edit|update|save)\b/i.test(p)) return "Preparing live page actions…";
+    if (/\b(fill|type|write|note|click|select|check|edit|update|save|delete|remove)\b/i.test(p)) return "Preparing live page actions…";
     if (/\b(search|find|who\s+is|brief|person|family|household)\b/i.test(p)) return "Searching CONNECT directory…";
     return "Reading live CONNECT context…";
   }
 
   function isLikelyPureNavPrompt(prompt) {
-    return /^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+[a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i.test(
-      String(prompt || "").trim()
+    const p = String(prompt || "").trim();
+    if (COMPOUND_JOIN_RE.test(p) || ACTION_VERB_RE.test(p)) return false;
+    return /^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+[a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i.test(p);
+  }
+
+  function extractFollowUpTask(prompt) {
+    const p = String(prompt || "").trim();
+    if (!p || isLikelyPureNavPrompt(p)) return "";
+    const compound = p.match(
+      /^(?:please\s+)?(?:open|go\s+to|navigate\s+to|pull\s+up|take\s+me\s+to|switch\s+to|visit|load|view|show(?:\s+me)?)\s+.+?(?:\s+(?:and(?:\s+then)?|then)|,\s*(?:then\s+)?)\s+(.+)$/i
     );
+    if (compound && compound[1]) {
+      return compound[1].trim().replace(/\.+$/, "");
+    }
+    if (ACTION_VERB_RE.test(p)) {
+      return p;
+    }
+    return "";
+  }
+
+  function clearPendingContinuation() {
+    try {
+      sessionStorage.removeItem(STORAGE_PENDING_CONTINUE_KEY);
+    } catch {}
+  }
+
+  function stageContinuationBeforePlan(domPlan, originalPrompt, explicitFollowUp, currentHops) {
+    const steps = domPlan?.steps || [];
+    const navIdx = steps.findIndex((s) => s && s.type === "navigate" && s.route);
+    if (navIdx === -1) return false;
+    const navStep = steps[navIdx];
+    const nextHops = (Number(currentHops) || 0) + 1;
+    if (nextHops > MAX_CONTINUE_HOPS) return false;
+    if (isFencedRoute(navStep.route) || window.__HEARTH_DRIVER__?.isFencedRoute?.(navStep.route)) return false;
+    const remainingSteps = steps.slice(navIdx + 1);
+    const followUpTask = String(explicitFollowUp || "").trim() || extractFollowUpTask(originalPrompt);
+    if (!remainingSteps.length && !followUpTask) return false;
+    try {
+      sessionStorage.setItem(
+        STORAGE_PENDING_CONTINUE_KEY,
+        JSON.stringify({
+          originalPrompt: String(originalPrompt || "").trim(),
+          followUpTask,
+          remainingSteps,
+          fromRoute: location.pathname + location.search,
+          targetRoute: navStep.route,
+          hops: nextHops,
+          createdAt: Date.now(),
+        })
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function consumePendingContinuation() {
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem(STORAGE_PENDING_CONTINUE_KEY);
+      // Consume immediately so a reload or exception can never double-fire or loop
+      sessionStorage.removeItem(STORAGE_PENDING_CONTINUE_KEY);
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    try {
+      const rec = JSON.parse(raw);
+      if (!rec || typeof rec !== "object") return null;
+      const age = Date.now() - Number(rec.createdAt || 0);
+      const hops = Number(rec.hops || 0);
+      if (age < 0 || age > PENDING_CONTINUE_TTL_MS) return null;
+      if (hops < 1 || hops > MAX_CONTINUE_HOPS) return null;
+      return rec;
+    } catch {
+      return null;
+    }
+  }
+
+  async function waitForPageDomReady(maxWaitMs = 2000) {
+    const start = Date.now();
+    if (document.readyState !== "complete") {
+      await new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.removeEventListener("load", done);
+          resolve();
+        };
+        window.addEventListener("load", done, { once: true });
+        setTimeout(done, Math.min(1200, maxWaitMs));
+      });
+    }
+    const driver = window.__HEARTH_DRIVER__;
+    if (!driver?.indexPage) return;
+    let lastSig = "";
+    let stableTicks = 0;
+    while (Date.now() - start < maxWaitMs) {
+      const idx = driver.indexPage();
+      const s = idx?.summary || {};
+      const total = (s.buttons || 0) + (s.inputs || 0) + (s.links || 0);
+      const sig = `${s.buttons || 0}:${s.inputs || 0}:${s.links || 0}`;
+      if (total > 0 && sig === lastSig) {
+        stableTicks++;
+        if (stableTicks >= 2) return;
+      } else {
+        stableTicks = 0;
+        lastSig = sig;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+
+  async function maybeResumePendingContinuation() {
+    if (continuationChecked) return;
+    continuationChecked = true;
+    const rec = consumePendingContinuation();
+    if (!rec) return;
+    if (state.flags?.coBrowse === false) return;
+    const currentRoute = location.pathname + location.search;
+    if (isFencedRoute(currentRoute) || window.__HEARTH_DRIVER__?.isFencedRoute?.(currentRoute)) return;
+    const movedPage =
+      normComparableRoute(currentRoute) !== normComparableRoute(rec.fromRoute) ||
+      normComparableRoute(currentRoute) === normComparableRoute(rec.targetRoute);
+    if (!movedPage) return;
+
+    const shortTask = String(rec.followUpTask || rec.originalPrompt || "continuing task").slice(0, 64);
+    state.view = "chat";
+    state.popOpen = false;
+    if (!state.open) setOpen(true);
+    state.busy = true;
+    startBusyClock(`Continuing on this page: ${shortTask}…`, activeTier());
+    render();
+
+    try {
+      await waitForPageDomReady(2000);
+      const driver = window.__HEARTH_DRIVER__;
+      if (Array.isArray(rec.remainingSteps) && rec.remainingSteps.length && driver?.runPlan) {
+        const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+        if (lastHearth) activePlanMsgObj = lastHearth;
+        const exec = await driver.runPlan({ steps: rec.remainingSteps });
+        activePlanMsgObj = null;
+        if (exec && (exec.ok || exec.stoppedBeforeSubmit)) {
+          if (lastHearth) {
+            lastHearth.cobrowseLog = [...(lastHearth.cobrowseLog || []), ...(exec.log || [])];
+            saveStoredMessages(state.messages);
+          }
+          stopBusyClock();
+          state.busy = false;
+          render();
+          return;
+        }
+      }
+    } catch {}
+
+    stopBusyClock();
+    state.busy = false;
+    const taskDesc = rec.followUpTask || rec.originalPrompt;
+    const resumePrompt = `Continue the user's request now that we arrived on ${currentRoute}: "${taskDesc}". You are already on the destination page. Do not navigate away or reload. Act on the visible controls right away and stop right before any Save, Send, or Delete click.`;
+    await sendPrompt(resumePrompt, {
+      isContinuation: true,
+      continuationHops: rec.hops,
+      displayHint: shortTask,
+    });
+    if (state.open && state.view === "chat" && loadStoredFocus() && !isEditableTarget(document.activeElement)) {
+      inputEl.focus();
+    }
   }
 
   function startBusyClock(initialPhase, tier) {
@@ -1761,25 +2227,32 @@
     }
   });
 
-  async function sendPrompt(text) {
+  async function sendPrompt(text, opts = {}) {
     const clean = String(text || "").trim();
     if (!clean || state.busy) return;
+    const isContinuation = !!opts.isContinuation;
+    const continuationHops = Number(opts.continuationHops || 0);
     state.view = "chat";
     state.popOpen = false;
-    state.messages.push({ role: "user", text: clean });
-    state.messages = state.messages.slice(-40);
-    saveStoredMessages(state.messages);
-    inputEl.value = "";
+    if (!isContinuation) {
+      state.messages.push({ role: "user", text: clean });
+      state.messages = state.messages.slice(-40);
+      saveStoredMessages(state.messages);
+      inputEl.value = "";
+    }
     state.busy = true;
     const chosenTierEarly = activeTier();
-    startBusyClock(inferInitialPhase(clean), chosenTierEarly);
+    startBusyClock(
+      isContinuation ? `Continuing on this page: ${opts.displayHint || "resuming"}…` : inferInitialPhase(clean),
+      chosenTierEarly
+    );
     render();
 
     try {
       const coBrowseAllowed = state.flags?.coBrowse !== false;
       // Zero-LLM fast path (gated by coBrowse feature flag so Admin kill switch disables all DOM inspection & browser nav)
-      let localRes = coBrowseAllowed ? window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean) : null;
-      if (coBrowseAllowed && !localRes && /^(?:open|go\s+to|view)\s+(?:the\s+|their\s+|his\s+|her\s+)?profile\.?$/i.test(clean)) {
+      let localRes = !isContinuation && coBrowseAllowed ? window.__HEARTH_DRIVER__?.tryDeterministicCommand?.(clean) : null;
+      if (!isContinuation && coBrowseAllowed && !localRes && /^(?:open|go\s+to|view)\s+(?:the\s+|their\s+|his\s+|her\s+)?profile\.?$/i.test(clean)) {
         const lastHearth = [...state.messages].slice(0, -1).reverse().find((m) => m.role === "hearth" && !m.isWelcome && !m.fenced);
         const matches = [...new Set((lastHearth?.text || "").match(/\/Person\/\d+/gi) || [])];
         if (matches.length === 1) {
@@ -1812,26 +2285,36 @@
         render();
 
         if (coBrowseAllowed && localRes.domPlan && window.__HEARTH_DRIVER__) {
+          const staged = stageContinuationBeforePlan(localRes.domPlan, clean, localRes.continueFollowUp, continuationHops);
           activePlanMsgObj = localMsg;
           const exec = await window.__HEARTH_DRIVER__.runPlan(localRes.domPlan);
           activePlanMsgObj = null;
+          if (staged && !exec?.navigating) clearPendingContinuation();
           localMsg.cobrowseLog = exec.log || [];
           saveStoredMessages(state.messages);
         }
         return;
       }
 
-      // Skip expensive full-page DOM indexing for pure person-lookup nav prompts (saves 50-120ms main-thread layout work)
-      const skipDomScan = isLikelyPureNavPrompt(clean);
-      const domSnapshot = coBrowseAllowed && !skipDomScan && window.__HEARTH_DRIVER__ ? window.__HEARTH_DRIVER__.indexPage() : null;
+      // Skip expensive full-page DOM indexing for pure person-lookup nav prompts (still attach recent user activity!)
+      const skipDomScan = !isContinuation && isLikelyPureNavPrompt(clean);
+      const domSnapshot = coBrowseAllowed && window.__HEARTH_DRIVER__
+        ? (skipDomScan
+            ? { recentActivity: window.__HEARTH_DRIVER__.getRecentActivity?.() || [] }
+            : window.__HEARTH_DRIVER__.indexPage())
+        : null;
       const ctx = getLiveContext();
       // Exclude welcome banner, fenced/blocked replies, and their triggering user turns so prior fenced checks never pollute later clean prompts
-      const priorMsgs = state.messages.slice(0, -1);
+      const priorMsgs = isContinuation ? state.messages : state.messages.slice(0, -1);
       const cleanHistory = [];
       for (let idx = 0; idx < priorMsgs.length; idx++) {
         const m = priorMsgs[idx];
         if (m.isWelcome || m.fenced) continue;
         if (m.role === "user" && priorMsgs[idx + 1]?.fenced) continue;
+        if (m.approvalConfirmed) {
+          cleanHistory.push({ role: "user", text: `[Staff clicked Approve & Apply; server confirmed]: ${m.text}` });
+          continue;
+        }
         cleanHistory.push({ role: m.role === "user" ? "user" : "assistant", text: m.text });
       }
       const historyPayload = cleanHistory.slice(-8);
@@ -1895,9 +2378,11 @@
       render();
 
       if (effectiveCoBrowse && data.domPlan && window.__HEARTH_DRIVER__) {
+        const staged = stageContinuationBeforePlan(data.domPlan, clean, null, continuationHops);
         activePlanMsgObj = msgObj;
         const exec = await window.__HEARTH_DRIVER__.runPlan(data.domPlan);
         activePlanMsgObj = null;
+        if (staged && !exec?.navigating) clearPendingContinuation();
         msgObj.cobrowseLog = exec.log || [];
         saveStoredMessages(state.messages);
       }
@@ -1981,26 +2466,105 @@
     }
   });
 
+  window.addEventListener("hearth:presence", (e) => {
+    const mood = e.detail?.mood || "idle";
+    externalPresenceMood = mood === "shield" ? "shield" : null;
+    syncHearthPresence();
+  });
+
+  window.addEventListener("hearth:user-action", (e) => {
+    const act = e.detail;
+    if (!act || !act.label) return;
+    if (act.confirmedSubmit && act.type === "click") {
+      externalPresenceMood = null;
+      triggerCelebratePulse();
+      // Reflect confirmed human submit click directly inside Hearth's last assistant card so the user sees Hearth stayed in sync
+      const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+      if (!lastHearth) return;
+      if (!Array.isArray(lastHearth.cobrowseLog)) lastHearth.cobrowseLog = [];
+      const line = `✓ You clicked "${act.label}"`;
+      if (lastHearth.cobrowseLog[lastHearth.cobrowseLog.length - 1] !== line) {
+        lastHearth.cobrowseLog.push(line);
+        saveStoredMessages(state.messages);
+        if (state.open && state.view === "chat") render();
+      }
+      return;
+    }
+    if (act.dismissedSubmit) {
+      externalPresenceMood = null;
+      syncHearthPresence();
+      const lastHearth = [...state.messages].reverse().find((m) => m.role === "hearth" && !m.isWelcome);
+      if (!lastHearth) return;
+      if (!Array.isArray(lastHearth.cobrowseLog)) lastHearth.cobrowseLog = [];
+      const targetName = act.dismissedSubmitLabel || act.label;
+      const line =
+        act.type === "click" && act.label && act.label !== targetName
+          ? `You clicked "${act.label}" (cleared "${targetName}" highlight)`
+          : act.detail === "control closed"
+            ? `"${targetName}" closed (highlight cleared)`
+            : `Highlight cleared ("${targetName}")`;
+      if (lastHearth.cobrowseLog[lastHearth.cobrowseLog.length - 1] !== line) {
+        lastHearth.cobrowseLog.push(line);
+        saveStoredMessages(state.messages);
+        if (state.open && state.view === "chat") render();
+      }
+    }
+  });
+
   window.addEventListener("hearth:motion-changed", () => {
+    syncHearthPresence();
     if (state.open) render();
   });
 
+  inputEl.addEventListener("focus", () => {
+    inputFocusedState = true;
+    celebrating = false;
+    clearTimeout(celebrateTimer);
+    saveStoredFocus(true);
+    syncHearthPresence();
+  });
+  inputEl.addEventListener("blur", () => {
+    inputFocusedState = false;
+    if (!isUnloading && document.hasFocus()) {
+      saveStoredFocus(false);
+    }
+    syncHearthPresence();
+  });
   inputEl.addEventListener("input", () => {
     sendBtn.disabled = !inputEl.value.trim() || state.busy;
   });
   inputEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!sendBtn.disabled) void sendPrompt(inputEl.value);
+      if (!sendBtn.disabled) {
+        saveStoredFocus(true);
+        void sendPrompt(inputEl.value);
+      }
     }
   });
-  sendBtn.addEventListener("click", () => void sendPrompt(inputEl.value));
+  sendBtn.addEventListener("click", () => {
+    saveStoredFocus(true);
+    void sendPrompt(inputEl.value);
+  });
 
   window.addEventListener("keydown", (e) => {
     if (!state.enabled) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       setOpen(!state.open);
+      return;
+    }
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const origin = (typeof e.composedPath === "function" && e.composedPath()[0]) || e.target;
+      if (isEditableTarget(origin)) return;
+      e.preventDefault();
+      state.view = "chat";
+      state.popOpen = false;
+      if (!state.open) {
+        setOpen(true);
+      }
+      render();
+      inputEl.focus();
     }
   });
 
@@ -2009,7 +2573,7 @@
     const idx = state.flags?.coBrowse !== false ? (e?.detail || window.__HEARTH_DRIVER__?.getCachedIndex?.()) : null;
     const ctxLabelEl = shadow.getElementById("ctx-label");
     if (ctxLabelEl && idx?.summary) {
-      ctxLabelEl.parentElement.title = `${idx.url} — ${idx.summary.buttons} action(s), ${idx.summary.links} link(s), ${idx.summary.inputs} input(s)`;
+      ctxLabelEl.parentElement.title = `${idx.url} (${idx.summary.buttons} actions, ${idx.summary.links} links, ${idx.summary.inputs} inputs)`;
     }
     if (nextCtx.route !== state.ctx.route || nextCtx.pageId !== state.ctx.pageId) {
       state.ctx = nextCtx;
