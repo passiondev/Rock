@@ -3553,7 +3553,7 @@ namespace Rock.Rest.Controllers
         private static TierDefinition ResolveDefaultTier()
         {
             var configured = SystemSettings.GetValue( SETTING_DEFAULT_TIER );
-            return FindTier( configured ) ?? _tierCatalog[0];
+            return FindTier( configured ) ?? FindTier( "A" ) ?? _tierCatalog[0];
         }
 
         private static TierDefinition ResolveTierForRequest( string requestedTier )
@@ -3587,7 +3587,7 @@ namespace Rock.Rest.Controllers
         private static ThinkingDefinition ResolveDefaultThinking()
         {
             var configured = SystemSettings.GetValue( SETTING_DEFAULT_THINKING );
-            return FindThinking( configured ) ?? _thinkingCatalog[0];
+            return FindThinking( configured ) ?? FindThinking( "low" ) ?? _thinkingCatalog[0];
         }
 
         private static ThinkingDefinition ResolveThinkingForRequest( string requestedThinking )

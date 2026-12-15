@@ -247,8 +247,8 @@
     configured: true,
     userTierOverride: loadStoredChoice(STORAGE_TIER_KEY, ["B", "A", "S", "S+"]),
     userThinkingOverride: loadStoredChoice(STORAGE_THINK_KEY, ["off", "low", "medium", "high"]),
-    defaultTier: "B",
-    defaultThinking: "off",
+    defaultTier: "A",
+    defaultThinking: "low",
     tiers: FALLBACK_TIERS,
     thinkingLevels: FALLBACK_THINKING,
     fencedRoutes: ["/giving", "/finance", "/checkin", "/check-in"],
@@ -272,11 +272,11 @@
   };
 
   function activeTier() {
-    return state.userTierOverride || state.defaultTier || "B";
+    return state.userTierOverride || state.defaultTier || "A";
   }
 
   function activeThinking() {
-    return state.userThinkingOverride || state.defaultThinking || "off";
+    return state.userThinkingOverride || state.defaultThinking || "low";
   }
 
   function thinkingLabel(id) {
