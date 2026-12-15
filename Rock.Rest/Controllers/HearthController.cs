@@ -2186,12 +2186,12 @@ namespace Rock.Rest.Controllers
 
         private static readonly Dictionary<string, Type> _allowedReportEntityTypes = new Dictionary<string, Type>( StringComparer.OrdinalIgnoreCase )
         {
-            ["Person"] = typeof( Person ),
-            ["Group"] = typeof( Group ),
-            ["GroupMember"] = typeof( GroupMember ),
-            ["ConnectionRequest"] = typeof( ConnectionRequest ),
-            ["Workflow"] = typeof( Workflow ),
-            ["Registration"] = typeof( Registration )
+            ["Person"] = typeof( Rock.Model.Person ),
+            ["Group"] = typeof( Rock.Model.Group ),
+            ["GroupMember"] = typeof( Rock.Model.GroupMember ),
+            ["ConnectionRequest"] = typeof( Rock.Model.ConnectionRequest ),
+            ["Workflow"] = typeof( Rock.Model.Workflow ),
+            ["Registration"] = typeof( Rock.Model.Registration )
         };
 
         private ToolExecResult RunProposeCreateReport( JObject input, Person caller, RockContext rockContext, ref PendingApprovalClientDto capturedApproval )

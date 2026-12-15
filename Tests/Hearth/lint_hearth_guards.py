@@ -218,6 +218,8 @@ def check_cs(src: str) -> list[str]:
         errs.append("CS [ef6-no-stringcomparison] Never pass StringComparison inside EF6 Queryable() LINQ-to-Entities predicates (throws NotSupportedException at runtime)")
     if "DisplayInNavWhen.Never" not in src or "RunProposeCreatePage" not in src or "RunProposeAddPageBlock" not in src or "RunProposeCreateReport" not in src:
         errs.append("CS [cms-report-tools] Must expose approval-gated RunProposeCreatePage (default DisplayInNavWhen.Never), RunProposeAddPageBlock, and RunProposeCreateReport")
+    if re.search(r"\btypeof\s*\(\s*(?:Group|Workflow)\s*\)", src):
+        errs.append("CS [ambiguous-rock-model-typeof] Qualify typeof(Rock.Model.Group) and typeof(Rock.Model.Workflow) to avoid Regex.Group / Rock.Workflow namespace collisions")
 
     return errs
 
@@ -436,6 +438,7 @@ def run_negative_self_tests() -> list[str]:
         ("dismissed-submit-state-sync", check_drawer, "window.addEventListener('hearth:user-action', (e) => { if (!e.detail?.confirmedSubmit) return; });"),
         ("ef6-no-stringcomparison", check_cs, "btService.Queryable().FirstOrDefault(x => x.Name.Equals(n, StringComparison.OrdinalIgnoreCase));"),
         ("cms-report-tools", check_cs, "public class HearthController {}"),
+        ("ambiguous-rock-model-typeof", check_cs, "var t = typeof( Group );"),
         ("modal-iframe-cobrowse", check_driver, "function indexPage() { return document.querySelectorAll('button'); }"),
         ("cross-realm-iframe-safe", check_driver, "if (el instanceof HTMLInputElement) proto = HTMLInputElement.prototype;"),
         ("no-duplicate-iframe-drawer", check_drawer, "(() => { if (document.getElementById('hearth-root')) return; })();"),
