@@ -65,7 +65,7 @@
     <div class="checkin-body">
         <div class="checkin-scroll-panel">
             <div class="scroller">
-                <div class="checkin-search-body <%= (!CurrentCheckInState.Kiosk.RegistrationModeEnabled && (CurrentCheckInType == null || CurrentCheckInType.SearchType.Guid == new Guid(Rock.SystemGuid.DefinedValue.CHECKIN_SEARCH_TYPE_PHONE_NUMBER)) ? "search-phone" : "search-name") %>">
+                <div class="checkin-search-body <%= GetSearchBodyCssClass() %>">
 
                     <asp:Panel ID="pnlSearchPhone" runat="server" CssClass="clearfix">
                         <Rock:RockTextBox ID="tbPhone" MaxLength="10" CssClass="search-input checkin-phone-entry input-lg js-search-input js-phone-search" FormGroupCssClass="search-phone-form-group" runat="server" Label="Phone Number" autocomplete="off" />
