@@ -56,6 +56,26 @@ namespace RockWeb.Blocks.CheckIn
         }
 
         /// <summary>
+        /// Gets the CSS class for the search body in a null-safe way.
+        /// </summary>
+        protected string GetSearchBodyCssClass()
+        {
+            var kiosk = CurrentCheckInState?.Kiosk;
+            if ( kiosk != null && kiosk.RegistrationModeEnabled )
+            {
+                return "search-name";
+            }
+
+            var searchType = CurrentCheckInType?.SearchType;
+            if ( searchType == null || searchType.Guid == new Guid( Rock.SystemGuid.DefinedValue.CHECKIN_SEARCH_TYPE_PHONE_NUMBER ) )
+            {
+                return "search-phone";
+            }
+
+            return "search-name";
+        }
+
+        /// <summary>
         /// Raises the <see cref="E:System.Web.UI.Control.Load" /> event.
         /// </summary>
         /// <param name="e">The <see cref="T:System.EventArgs" /> object that contains the event data.</param>
@@ -72,7 +92,7 @@ namespace RockWeb.Blocks.CheckIn
                     tbPhone.Text = Request.Cookies[CheckInCookieKey.PhoneNumber].Value;
                 }
 
-                if ( CurrentCheckInType != null && this.CurrentCheckInState.Kiosk.RegistrationModeEnabled )
+                if ( CurrentCheckInType != null && CurrentCheckInState != null && CurrentCheckInState.Kiosk != null && CurrentCheckInState.Kiosk.RegistrationModeEnabled )
                 {
                     // If RegistrationMode is enabled for this device, override any SearchType settings and search by Phone or Name
                     pnlSearchName.Visible = true;
@@ -138,14 +158,14 @@ namespace RockWeb.Blocks.CheckIn
                 }
 
                 Guid searchTypeGuid = Rock.SystemGuid.DefinedValue.CHECKIN_SEARCH_TYPE_PHONE_NUMBER.AsGuid();
-                if ( ( this.CurrentCheckInState != null ) && this.CurrentCheckInState.Kiosk.RegistrationModeEnabled )
+                if ( this.CurrentCheckInState != null && this.CurrentCheckInState.Kiosk != null && this.CurrentCheckInState.Kiosk.RegistrationModeEnabled )
                 {
                     // If RegistrationMode is enabled for this device, override any SearchType settings and search by Phone or Name
                     searchTypeGuid = Rock.SystemGuid.DefinedValue.CHECKIN_SEARCH_TYPE_NAME_AND_PHONE.AsGuid();
                 }
                 else if ( CurrentCheckInType != null )
                 {
-                    searchTypeGuid = CurrentCheckInType.SearchType.Guid;
+                    searchTypeGuid = CurrentCheckInType.SearchType?.Guid ?? searchTypeGuid;
                 }
 
                 // check search type
