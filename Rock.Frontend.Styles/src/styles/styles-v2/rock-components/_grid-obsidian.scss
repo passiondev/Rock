@@ -544,6 +544,13 @@
   justify-content: right;
 }
 
+// Passion (PTP-20527): Give Person columns enough width for the 36px avatar
+// and full name without mid-word wrapping while preserving explicit px widths.
+.grid-obsidian .grid-column-header-person,
+.grid-obsidian .grid-cell-person {
+    min-width: 220px;
+}
+
 // When there is nothing in the footer, round the bottom corners of the last row and cells to match the rounded grid panel.
 .grid-obsidian:not(:has(.grid-footing > *)) {
     .grid-row:not(:has(~ .grid-row)) {
