@@ -314,6 +314,12 @@ namespace Rock.Blocks.CheckIn.Manager
         [BlockAction]
         public async Task<BlockActionResult> SubscribeToRealTime( string connectionId, Guid? oldLocationGuid, Guid? locationGuid )
         {
+            // A client without a connection has nothing to subscribe to.
+            if ( connectionId.IsNullOrWhiteSpace() )
+            {
+                return ActionOk();
+            }
+
             // Subscribe the client connection to all the required channels.
             var topicChannels = RealTimeHelper.GetTopicContext<IEntityUpdated>().Channels;
 
