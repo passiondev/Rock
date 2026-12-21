@@ -86,7 +86,7 @@ namespace RockWeb.Blocks.CheckIn
         /// <returns></returns>
         public override bool RequiresSelection( bool backingUp )
         {
-            if ( CurrentWorkflow == null || CurrentCheckInState == null )
+            if ( CurrentWorkflow == null || CurrentCheckInState == null || CurrentCheckInState.CheckIn == null )
             {
                 NavigateToHomePage();
                 return false;
@@ -95,7 +95,7 @@ namespace RockWeb.Blocks.CheckIn
             {
                 ClearSelection();
 
-                var person = CurrentCheckInState.CheckIn.CurrentPerson;
+                var person = CurrentCheckInState?.CheckIn?.CurrentPerson;
                 if ( person == null )
                 {
                     GoBack( true );
@@ -172,7 +172,7 @@ namespace RockWeb.Blocks.CheckIn
         {
             RockPage.AddScriptLink( "~/Scripts/CheckinClient/checkin-core.js" );
 
-            if ( CurrentWorkflow == null || CurrentCheckInState == null )
+            if ( CurrentWorkflow == null || CurrentCheckInState == null || CurrentCheckInState.CheckIn == null )
             {
                 NavigateToHomePage();
             }
@@ -180,7 +180,7 @@ namespace RockWeb.Blocks.CheckIn
             {
                 if ( !Page.IsPostBack )
                 {
-                    var person = CurrentCheckInState.CheckIn.CurrentPerson;
+                    var person = CurrentCheckInState?.CheckIn?.CurrentPerson;
                     if ( person == null || CurrentCheckInState.CheckIn.CurrentFamily == null )
                     {
                         GoBack();
@@ -242,7 +242,7 @@ namespace RockWeb.Blocks.CheckIn
                             switch ( sortBy )
                             {
                                 case 0:
-                                    locations = availLocations.OrderBy( l => l.Location.Name ).ToList();
+                                    locations = availLocations.OrderBy( l => l.Location?.Name ).ToList();
                                     break;
 
                                 case 1:
@@ -250,7 +250,7 @@ namespace RockWeb.Blocks.CheckIn
                                     break;
 
                                 default:
-                                    locations = availLocations.OrderBy( l => l.Location.Name ).ToList();
+                                    locations = availLocations.OrderBy( l => l.Location?.Name ).ToList();
                                     break;
                             }
 
@@ -285,7 +285,7 @@ namespace RockWeb.Blocks.CheckIn
         /// </summary>
         private void ClearSelection()
         {
-            var person = CurrentCheckInState.CheckIn.CurrentPerson;
+            var person = CurrentCheckInState?.CheckIn?.CurrentPerson;
             if ( person != null )
             {
                 var schedule = person.CurrentSchedule;
@@ -313,7 +313,12 @@ namespace RockWeb.Blocks.CheckIn
 
         private string GetTitleText()
         {
-            var checkinPerson = CurrentCheckInState.CheckIn.CurrentPerson;
+            var checkinPerson = CurrentCheckInState?.CheckIn?.CurrentPerson;
+            if ( checkinPerson == null )
+            {
+                return string.Empty;
+            }
+
             var selectedGroup = checkinPerson.SelectedGroupTypes( checkinPerson.CurrentSchedule ).FirstOrDefault()?.SelectedGroups( checkinPerson.CurrentSchedule ).FirstOrDefault()?.Group;
 
             var mergeFields = new Dictionary<string, object>
@@ -337,7 +342,7 @@ namespace RockWeb.Blocks.CheckIn
         {
             if ( KioskCurrentlyActive )
             {
-                var person = CurrentCheckInState.CheckIn.CurrentPerson;
+                var person = CurrentCheckInState?.CheckIn?.CurrentPerson;
                 if ( person != null )
                 {
                     var schedule = person.CurrentSchedule;
@@ -465,7 +470,7 @@ namespace RockWeb.Blocks.CheckIn
 
             if ( CurrentCheckInState.CheckInType.TypeOfCheckin == TypeOfCheckin.Family )
             {
-                var person = CurrentCheckInState.CheckIn.CurrentPerson;
+                var person = CurrentCheckInState?.CheckIn?.CurrentPerson;
                 if ( person != null )
                 {
                     var schedule = person.CurrentSchedule;
