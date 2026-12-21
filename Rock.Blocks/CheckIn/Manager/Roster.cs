@@ -314,6 +314,13 @@ namespace Rock.Blocks.CheckIn.Manager
         [BlockAction]
         public async Task<BlockActionResult> SubscribeToRealTime( string connectionId, Guid? oldLocationGuid, Guid? locationGuid )
         {
+            // A client without a connection cannot subscribe to real-time updates;
+            // return 400 so the Obsidian roster triggers onRealTimeDisconnected recovery.
+            if ( connectionId.IsNullOrWhiteSpace() )
+            {
+                return ActionBadRequest( "Connection identifier is required." );
+            }
+
             // Subscribe the client connection to all the required channels.
             var topicChannels = RealTimeHelper.GetTopicContext<IEntityUpdated>().Channels;
 
