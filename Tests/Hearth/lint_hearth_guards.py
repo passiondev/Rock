@@ -212,6 +212,16 @@ def check_cs(src: str) -> list[str]:
         errs.append("CS [persistent-interaction-telemetry] Must persist turns/approvals/feedback to Rock Interaction and hydrate cold-start audit")
     if '"submit_feedback"' not in src or 'api/Hearth/Feedback' not in src:
         errs.append("CS [submit-feedback] Must expose submit_feedback tool and POST api/Hearth/Feedback endpoint")
+    if "IsSameNormalizedRoute" not in src:
+        errs.append("CS [no-same-page-renav] TryValidateDomPlanSteps & TryDeterministicPersonNavigation must prevent redundant same-page reloads")
+    if re.search(r"\.Queryable\(\)[\s\S]{0,220}StringComparison\.", src):
+        errs.append("CS [ef6-no-stringcomparison] Never pass StringComparison inside EF6 Queryable() LINQ-to-Entities predicates (throws NotSupportedException at runtime)")
+    if "DisplayInNavWhen.Never" not in src or "RunProposeCreatePage" not in src or "RunProposeAddPageBlock" not in src or "RunProposeCreateReport" not in src:
+        errs.append("CS [cms-report-tools] Must expose approval-gated RunProposeCreatePage (default DisplayInNavWhen.Never), RunProposeAddPageBlock, and RunProposeCreateReport")
+    if re.search(r"\btypeof\s*\(\s*(?:Group|Workflow)\s*\)", src):
+        errs.append("CS [ambiguous-rock-model-typeof] Qualify typeof(Rock.Model.Group) and typeof(Rock.Model.Workflow) to avoid Regex.Group / Rock.Workflow namespace collisions")
+    if '["type"] = "adaptive"' not in src or '["output_config"]' not in src or '["effort"]' not in src:
+        errs.append("CS [adaptive-thinking-api] CallAnthropicAsync must use thinking.type='adaptive' + output_config.effort for Claude 4.6+/5.x models (with legacy fallback)")
 
     return errs
 
@@ -251,6 +261,29 @@ def check_driver(src: str) -> list[str]:
         errs.append("DRIVER [icon-delete-submit-guard] isSubmitGuarded must block icon-only delete/trash buttons (.ti-trash/.fa-trash)")
     if "window.ace?.edit ? window.ace.edit(el)" in src.split("function setCodeEditorValue")[0]:
         errs.append("DRIVER:readCodeEditorValue [readonly-ace-mutation] Never call window.ace.edit(el) inside read-only readCodeEditorValue scan")
+    if "isSameCurrentRoute(" not in src:
+        errs.append("DRIVER [no-same-page-renav] runPlan navigate step must skip redundant same-page reloads via isSameCurrentRoute()")
+    if '"dots-vertical"' not in src or ".note-view-item" not in src:
+        errs.append("DRIVER [overflow-menu-indexing] Must label ti-dots-vertical / .btn-overflow menus with contextual note/row labels (filtering sensitive notes)")
+    if "buildTargetQueryVariants(" not in src:
+        errs.append("DRIVER [descriptive-target-normalization] findElement must normalize parenthetical/clause LLM target labels via buildTargetQueryVariants()")
+    if (
+        "function isSpotlightTargetAlive(" not in src
+        or "function reconcileActiveOverlays(" not in src
+        or "function clearFilledHighlights(" not in src
+        or "attributeFilter:" not in src
+        or 'reason: "clicked off on page"' not in src
+    ):
+        errs.append("DRIVER [no-ghost-spotlight] Must track target visibility/collapse via isSpotlightTargetAlive + attributeFilter MutationObserver + reconcileActiveOverlays and clear rings/filled borders on outside clicks")
+    if (
+        "window.self !== window.top" not in src
+        or "function getVisibleModalFrames(" not in src
+        or "function getViewportRect(" not in src
+        or "notifyModalFrameChanged" not in src
+    ):
+        errs.append("DRIVER [modal-iframe-cobrowse] Must guard subframes via window.self !== window.top and index/drive same-origin Rock modal iframes via getVisibleModalFrames + getViewportRect + notifyModalFrameChanged")
+    if re.search(r"instanceof\s+HTML(?:Input|TextArea|Select)Element", src):
+        errs.append("DRIVER [cross-realm-iframe-safe] Never use instanceof HTMLInputElement/HTMLTextAreaElement/HTMLSelectElement (fails inside same-origin modal iframes); use tagName + el.ownerDocument.defaultView")
 
     return errs
 
@@ -314,7 +347,45 @@ def check_drawer(src: str) -> list[str]:
 
     if "STATUS_RETRY_DELAYS_MS" not in src or "res.status === 404" not in src:
         errs.append("DRAWER:fetchStatus [status-transient-retry] fetchStatus must retry transient 5xx/timeout warmup blips with backoff while bailing cleanly on 401/403/404")
+    if (
+        "STORAGE_PENDING_CONTINUE_KEY" not in src
+        or "PENDING_CONTINUE_TTL_MS" not in src
+        or "MAX_CONTINUE_HOPS" not in src
+        or "sessionStorage.removeItem(STORAGE_PENDING_CONTINUE_KEY)" not in src
+    ):
+        errs.append("DRAWER [cross-page-continuation] Must persist pending cross-page tasks with TTL, max hop cap, fenced-route check, and immediate consume-once removal")
+    if "syncHearthPresence(" not in src or "prefersReducedMotion" not in src or "hearth-badge-still.webp" not in src:
+        errs.append("DRAWER [living-sprites-reduced-motion] Must drive living Hearth sprites via syncHearthPresence() with prefersReducedMotion static fallback")
+    if ':host([data-theme="dark"])' not in src or "detectRockDarkTheme(" not in src:
+        errs.append("DRAWER [dark-mode-theme-sync] Must adapt Hearth Shadow DOM to Rock's Light/Dark theme via :host([data-theme='dark']) and detectRockDarkTheme()")
+    if "act.dismissedSubmit" not in src:
+        errs.append("DRAWER [dismissed-submit-state-sync] hearth:user-action listener must handle act.dismissedSubmit to clear shield mood and sync drawer state when user clicks off or closes a highlighted control")
+    if "window.self !== window.top" not in src:
+        errs.append("DRAWER [no-duplicate-iframe-drawer] Must bail out when window.self !== window.top so Rock modal iframes never spawn a duplicate Hearth chat")
+    if "approvalConfirmed: true" not in src or "[Staff clicked Approve & Apply; server confirmed]" not in src:
+        errs.append("DRAWER [approval-confirm-turn-role] Must tag approved commit messages with approvalConfirmed and send them as user role in historyPayload so the LLM never mistakes a server-confirmed write for its own unapproved draft")
+    for idx, line in enumerate(src.splitlines(), 1):
+        stripped = line.strip()
+        if "—" in stripped and not stripped.startswith("//"):
+            errs.append(f"DRAWER:L{idx} [no-em-dash-ui] Em-dash found in Hearth UI code/copy; use commas, periods, or parentheses instead")
 
+    return errs
+
+
+def check_sprite_assets() -> list[str]:
+    errs: list[str] = []
+    assets_dir = DRAWER_PATH.parent / "assets"
+    required = [
+        "hearth-badge-idle.webp",
+        "hearth-badge-active.webp",
+        "hearth-badge-still.webp",
+        "hearth-hero-idle.webp",
+        "hearth-shield.webp",
+    ]
+    for name in required:
+        p = assets_dir / name
+        if not p.exists() or p.stat().st_size < 1000:
+            errs.append(f"ASSETS [missing-sprite] Required Hearth sprite asset missing or empty: {p}")
     return errs
 
 
@@ -359,6 +430,24 @@ def run_negative_self_tests() -> list[str]:
         ("no-rejected-link-double-escape", check_drawer, "if (ok) {} else { out += esc(label); }"),
         ("rckipid-double-equals", check_cs, 'return _sensitiveQueryParamRegex.Replace( raw, "$1=[REDACTED]" );'),
         ("token-burn-before-authz", check_cs, "public IHttpActionResult Approve() { if (priorExec.PersonId != person.Id) return; _approvals.TryRemove(t, out _); }\n        #region"),
+        ("no-same-page-renav", check_cs, "public class HearthController { private static bool TryValidateDomPlanSteps(JArray r) { return true; } }"),
+        ("no-same-page-renav", check_driver, "async function runPlan(plan) { location.href = step.route; }"),
+        ("overflow-menu-indexing", check_driver, "function elementLabel(el) { return el.textContent; }"),
+        ("descriptive-target-normalization", check_driver, "function findElement(q) { return document.querySelector(q); }"),
+        ("cross-page-continuation", check_drawer, "async function sendPrompt(t) { runPlan(x); }"),
+        ("living-sprites-reduced-motion", check_drawer, "function render() { flame.classList.toggle('busy', state.busy); }"),
+        ("dark-mode-theme-sync", check_drawer, ":host { color-scheme: light; }"),
+        ("no-em-dash-ui", check_drawer, 'const msg = "Canceled — nothing written.";'),
+        ("no-ghost-spotlight", check_driver, "function showSpotlight(el) { if (!document.body.contains(el)) clearSpotlight(); }"),
+        ("dismissed-submit-state-sync", check_drawer, "window.addEventListener('hearth:user-action', (e) => { if (!e.detail?.confirmedSubmit) return; });"),
+        ("ef6-no-stringcomparison", check_cs, "btService.Queryable().FirstOrDefault(x => x.Name.Equals(n, StringComparison.OrdinalIgnoreCase));"),
+        ("cms-report-tools", check_cs, "public class HearthController {}"),
+        ("ambiguous-rock-model-typeof", check_cs, "var t = typeof( Group );"),
+        ("adaptive-thinking-api", check_cs, 'payload["thinking"] = new JObject { ["type"] = "enabled", ["budget_tokens"] = 1024 };'),
+        ("modal-iframe-cobrowse", check_driver, "function indexPage() { return document.querySelectorAll('button'); }"),
+        ("cross-realm-iframe-safe", check_driver, "if (el instanceof HTMLInputElement) proto = HTMLInputElement.prototype;"),
+        ("no-duplicate-iframe-drawer", check_drawer, "(() => { if (document.getElementById('hearth-root')) return; })();"),
+        ("approval-confirm-turn-role", check_drawer, "state.messages.push({ role: 'hearth', text: res.data.message });"),
     ]
     for expected_tag, fn, bad_src in cases:
         try:
@@ -367,16 +456,16 @@ def run_negative_self_tests() -> list[str]:
             got = []
         if not any(expected_tag in e for e in got):
             failures.append(f"SELF-TEST FAILED: guard '{expected_tag}' did not catch bad snippet")
-    return failures
+    return failures, len(cases)
 
 
 def main() -> int:
     if "--self-test" in sys.argv:
-        sf = run_negative_self_tests()
+        sf, total = run_negative_self_tests()
         if sf:
             print("\n".join(sf))
             return 1
-        print("HEARTH STATIC GUARD NEGATIVE SELF-TESTS PASSED (28/28 bad patterns caught).")
+        print(f"HEARTH STATIC GUARD NEGATIVE SELF-TESTS PASSED ({total}/{total} bad patterns caught).")
         return 0
 
     errors: list[str] = []
@@ -384,7 +473,9 @@ def main() -> int:
     errors.extend(check_driver(DRIVER_PATH.read_text(encoding="utf-8")))
     errors.extend(check_drawer(DRAWER_PATH.read_text(encoding="utf-8")))
     errors.extend(check_loader(LOADER_PATH.read_text(encoding="utf-8")))
-    errors.extend(run_negative_self_tests())
+    errors.extend(check_sprite_assets())
+    sf, total = run_negative_self_tests()
+    errors.extend(sf)
 
     if errors:
         print(f"HEARTH STATIC GUARDS FAILED ({len(errors)} violation(s)):")
@@ -392,7 +483,7 @@ def main() -> int:
             print(f"  - {e}")
         return 1
 
-    print("HEARTH STATIC GUARDS PASSED (0 violations across CS, driver, drawer, loader + 28/28 negative self-tests).")
+    print(f"HEARTH STATIC GUARDS PASSED (0 violations across CS, driver, drawer, loader + {total}/{total} negative self-tests).")
     return 0
 
 

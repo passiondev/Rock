@@ -4,6 +4,51 @@
 // highlights controls in cyan, clicks into inputs before typing, navigates/goes back with instant progress feedback,
 // supports an Instant/Fast mode toggle, and ALWAYS hard-stops right before Save/Submit/Send/Delete.
 (() => {
+  // Inside same-origin Rock modal iframes (Child Pages, Page Properties, Block Configuration, Page Zones),
+  // never install a second driver/overlay. Instead notify the single top-window Hearth driver so it can index and drive this modal.
+  let isSubframe = false;
+  try {
+    isSubframe = window.self !== window.top;
+  } catch {
+    isSubframe = true;
+  }
+  if (isSubframe) {
+    const pingTop = () => {
+      try {
+        window.top?.__HEARTH_DRIVER__?.notifyModalFrameChanged?.();
+      } catch {}
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", pingTop, { once: true });
+    } else {
+      pingTop();
+    }
+    window.addEventListener("load", pingTop);
+    window.addEventListener("pagehide", pingTop);
+    try {
+      const bindIframePrm = () => {
+        try {
+          const prm = window.Sys?.WebForms?.PageRequestManager?.getInstance?.();
+          if (prm && !prm.__hearthFrameBound) {
+            prm.__hearthFrameBound = true;
+            prm.add_endRequest(pingTop);
+          }
+        } catch {}
+      };
+      bindIframePrm();
+      window.addEventListener("load", bindIframePrm);
+      if (document.body && typeof MutationObserver === "function") {
+        let moTimer = null;
+        const fmo = new MutationObserver(() => {
+          clearTimeout(moTimer);
+          moTimer = setTimeout(pingTop, 120);
+        });
+        fmo.observe(document.body, { childList: true, subtree: true });
+      }
+    } catch {}
+    return;
+  }
+
   if (window.__HEARTH_DRIVER__) return;
 
   const POSITIVE_COMMIT_RE = /\b(save|submit|send|queue|publish|approve|confirm|merge|finish|complete)\b/i;
@@ -27,9 +72,88 @@
   const STORAGE_GUIDED_KEY = "passion.hearth.guidedMotion.v1";
   const STORAGE_ROUTE_CACHE_KEY = "passion.hearth.routeCache.v1";
   const STORAGE_PENDING_NAV_KEY = "passion.hearth.pendingNav.v1";
+  const STORAGE_ACTIVITY_KEY = "passion.hearth.userActivity.v1";
   let fencedRoutePrefixes = ["/giving", "/finance", "/checkin", "/check-in"];
   let cachedPageIndex = null;
   let navProgressTimer = null;
+  let activeSubmitStopEl = null;
+  let activeSubmitStopLabel = "";
+  let activeSpotlightEl = null;
+
+  function loadUserActivity() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_ACTIVITY_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function clearUserActivity() {
+    try {
+      sessionStorage.removeItem(STORAGE_ACTIVITY_KEY);
+    } catch {}
+  }
+
+  function recordUserActivity(entry) {
+    try {
+      const curRoute = redactUrlString(location.pathname + location.search);
+      if (isFencedRoute(curRoute)) return null;
+      const item = {
+        ts: Date.now(),
+        type: String(entry.type || "action").slice(0, 16),
+        route: curRoute.slice(0, 140),
+        label: String(entry.label || "").replace(/\s+/g, " ").trim().slice(0, 64),
+        detail: entry.detail ? String(entry.detail).replace(/\s+/g, " ").trim().slice(0, 64) : undefined,
+        submitGuarded: entry.submitGuarded ? true : undefined,
+        confirmedSubmit: entry.confirmedSubmit ? true : undefined,
+        dismissedSubmit: entry.dismissedSubmit ? true : undefined,
+        dismissedSubmitLabel: entry.dismissedSubmitLabel
+          ? String(entry.dismissedSubmitLabel).replace(/\s+/g, " ").trim().slice(0, 64)
+          : undefined,
+      };
+      const list = loadUserActivity();
+      const prev = list[list.length - 1];
+      // Coalesce identical consecutive visit/edit events within 2s
+      if (
+        prev &&
+        prev.type === item.type &&
+        prev.route === item.route &&
+        prev.label === item.label &&
+        item.ts - prev.ts < 2000 &&
+        !item.confirmedSubmit &&
+        !item.dismissedSubmit
+      ) {
+        list[list.length - 1] = item;
+      } else {
+        list.push(item);
+      }
+      sessionStorage.setItem(STORAGE_ACTIVITY_KEY, JSON.stringify(list.slice(-16)));
+      window.dispatchEvent(new CustomEvent("hearth:user-action", { detail: item }));
+      return item;
+    } catch {
+      return null;
+    }
+  }
+
+  function getRecentActivity() {
+    const now = Date.now();
+    return loadUserActivity()
+      .filter((e) => e && !isFencedRoute(e.route))
+      .slice(-10)
+      .map((e) => ({
+        type: e.type,
+        route: e.route,
+        label: e.label,
+        detail: e.detail,
+        submitGuarded: e.submitGuarded,
+        confirmedSubmit: e.confirmedSubmit,
+        dismissedSubmit: e.dismissedSubmit,
+        dismissedSubmitLabel: e.dismissedSubmitLabel,
+        ageSec: Math.max(0, Math.round((now - (Number(e.ts) || now)) / 1000)),
+      }));
+  }
 
   function loadRouteCache() {
     try {
@@ -219,7 +343,7 @@
     .hearth-spotlight-ring {
       position: fixed;
       pointer-events: none;
-      z-index: 2147483000;
+      z-index: 99990;
       border-radius: 8px;
       border: 2px solid #00ceff;
       box-shadow: 0 0 0 4px rgba(0, 206, 255, 0.22), 0 8px 24px -6px rgba(0, 206, 255, 0.45);
@@ -233,41 +357,57 @@
     }
     .hearth-spotlight-tag {
       position: absolute;
-      top: -30px;
+      top: calc(100% + 10px);
       left: 0;
       white-space: nowrap;
-      padding: 4px 8px 4px 10px;
+      padding: 5px 10px;
       border-radius: 999px;
       background: #1c1a17;
       color: #ffffff;
-      font: 700 11px/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      font: 700 11px/1.15 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
       letter-spacing: 0.02em;
       box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.35);
       display: inline-flex;
       align-items: center;
-      gap: 6px;
       pointer-events: auto;
     }
     .hearth-spotlight-dismiss {
-      width: 16px;
+      width: 0;
       height: 16px;
+      margin-left: 0;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
       border: 0;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.2);
       color: #ffffff;
       font: 700 11px/1 -apple-system, sans-serif;
       display: inline-grid;
       place-items: center;
       cursor: pointer;
       padding: 0;
+      transition: width 160ms ease, opacity 140ms ease, margin-left 160ms ease, background-color 140ms ease;
     }
-    .hearth-spotlight-dismiss:hover { background: rgba(255, 255, 255, 0.34); }
+    .hearth-spotlight-tag:hover .hearth-spotlight-dismiss,
+    .hearth-spotlight-tag:focus-within .hearth-spotlight-dismiss {
+      width: 16px;
+      margin-left: 6px;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .hearth-spotlight-dismiss:hover { background: rgba(255, 255, 255, 0.36); }
     .hearth-spotlight-ring.submit-stop .hearth-spotlight-tag {
-      top: 50%;
-      left: calc(100% + 10px);
-      transform: translateY(-50%);
       background: #f97316;
       color: #ffffff;
+      gap: 5px;
+    }
+    .hearth-spotlight-shield {
+      width: 15px;
+      height: 15px;
+      object-fit: contain;
+      flex: none;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
     }
     .hearth-field-filled {
       outline: 2px solid #00ceff !important;
@@ -279,7 +419,7 @@
       position: fixed;
       top: 0;
       left: 0;
-      z-index: 2147483002;
+      z-index: 99995;
       pointer-events: none;
       display: flex;
       align-items: flex-start;
@@ -289,6 +429,7 @@
       transition: opacity 200ms ease;
     }
     .hearth-cursor.visible { opacity: 1; }
+    .hearth-cursor.pill-hidden .hearth-cursor-pill { display: none; }
     .hearth-cursor-svg {
       width: 24px;
       height: 24px;
@@ -333,7 +474,7 @@
       border-radius: 50%;
       border: 2px solid #00ceff;
       background: rgba(0, 206, 255, 0.24);
-      z-index: 2147483001;
+      z-index: 99994;
       pointer-events: none;
       animation: hearthRipple 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
@@ -458,7 +599,7 @@
 
     const drawerRect = getDrawerRect();
     if (!drawerRect) return;
-    const r = el.getBoundingClientRect();
+    const r = getViewportRect(el);
     const pad = 20;
     const overlaps =
       r.right + pad > drawerRect.left &&
@@ -505,10 +646,18 @@
     setTimeout(() => r.remove(), 520);
   }
 
-  async function glideCursorTo(x, y, label, { submitStop = false, durationMs = 280 } = {}) {
+  function getBottomRightPoint(rect, insetX = 6, insetY = 5) {
+    return {
+      x: Math.max(rect.left + 8, rect.right - insetX),
+      y: Math.max(rect.top + 8, rect.bottom - insetY),
+    };
+  }
+
+  async function glideCursorTo(x, y, label, { submitStop = false, durationMs = 280, hidePill = false } = {}) {
     if (!isGuidedMotionEnabled()) return;
     clearTimeout(cursorHideTimer);
     const cur = ensureCursor();
+    cur.classList.toggle("pill-hidden", !!hidePill);
     setCursorLabel(label, submitStop);
 
     const start = cursorPos || getDrawerActionOrigin();
@@ -624,83 +773,293 @@
     } catch {}
   }
 
-  function clearSpotlight() {
+  const boundFrameDocs = new WeakSet();
+  const markedFilledEls = new Set();
+
+  function getVisibleModalFrames() {
+    const out = [];
+    for (const frame of document.querySelectorAll("iframe")) {
+      if (frame.closest("#hearth-root") || frame.closest("[data-hearth-overlay]")) continue;
+      if (frame.classList.contains("cke_wysiwyg_frame") || /mce|tiny|cke|editor/i.test(`${frame.id} ${frame.className}`)) continue;
+      const cs = getComputedStyle(frame);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.01) continue;
+      const fr = frame.getBoundingClientRect();
+      if (!Number.isFinite(fr.width) || !Number.isFinite(fr.height) || fr.width < 120 || fr.height < 80) continue;
+      try {
+        const doc = frame.contentDocument;
+        const win = frame.contentWindow;
+        if (!doc || !doc.body || !win || doc.readyState === "uninitialized") continue;
+        out.push({ frame, doc, win });
+      } catch {}
+    }
+    return out;
+  }
+
+  function getActiveSearchRoots() {
+    const frames = getVisibleModalFrames();
+    return [...frames.map((f) => f.doc), document];
+  }
+
+  function getViewportRect(el) {
+    if (!el || !el.getBoundingClientRect) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    const r = el.getBoundingClientRect();
+    const ownerWin = el.ownerDocument?.defaultView;
+    if (!ownerWin || ownerWin === window) return r;
+    let frameEl = null;
+    try {
+      frameEl = ownerWin.frameElement;
+    } catch {}
+    if (!frameEl || !frameEl.getBoundingClientRect) return r;
+    const fr = frameEl.getBoundingClientRect();
+    return {
+      left: fr.left + r.left,
+      top: fr.top + r.top,
+      right: fr.left + r.right,
+      bottom: fr.top + r.bottom,
+      width: r.width,
+      height: r.height,
+    };
+  }
+
+  function ensureFrameFieldHighlightStyle(doc) {
+    if (!doc || doc === document || !doc.head) return;
+    if (doc.getElementById("hearth-frame-field-style")) return;
+    try {
+      const st = doc.createElement("style");
+      st.id = "hearth-frame-field-style";
+      st.dataset.hearthOverlay = "1";
+      st.textContent =
+        ".hearth-field-filled{outline:2px solid #00ceff !important;outline-offset:1px !important;background-color:rgba(0,206,255,0.06) !important;transition:background-color 400ms ease,outline-color 400ms ease;}";
+      doc.head.appendChild(st);
+    } catch {}
+  }
+
+  function isElementVisibleInOwnDoc(el) {
+    const doc = el?.ownerDocument;
+    const win = doc?.defaultView;
+    if (!el || el.nodeType !== 1 || !doc || !doc.body || !win || !el.isConnected || !doc.body.contains(el)) return false;
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") return false;
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+    const r = el.getBoundingClientRect();
+    if (!Number.isFinite(r.width) || !Number.isFinite(r.height) || r.width < 2 || r.height < 2) return false;
+    let cur = el;
+    while (cur && cur !== doc.body && cur.nodeType === 1) {
+      if (cur.hidden || cur.getAttribute("aria-hidden") === "true") return false;
+      const cs = win.getComputedStyle(cur);
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return false;
+      const op = parseFloat(cs.opacity);
+      if (Number.isFinite(op) && op <= 0.01) return false;
+      if (
+        cur !== el &&
+        (cs.overflow === "hidden" ||
+          cs.overflowY === "hidden" ||
+          cs.overflowX === "hidden" ||
+          cs.overflow === "clip" ||
+          cs.overflowY === "clip")
+      ) {
+        const cr = cur.getBoundingClientRect();
+        if (cr.width < 2 || cr.height < 2) return false;
+      }
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
+  function isSpotlightTargetAlive(el) {
+    if (!isElementVisibleInOwnDoc(el)) return false;
+    const ownerWin = el.ownerDocument?.defaultView;
+    if (ownerWin && ownerWin !== window) {
+      let frameEl = null;
+      try {
+        frameEl = ownerWin.frameElement;
+      } catch {}
+      if (!frameEl || !isElementVisibleInOwnDoc(frameEl)) return false;
+    }
+    return true;
+  }
+
+  function clearFilledHighlights() {
+    for (const el of markedFilledEls) {
+      try {
+        el.classList.remove("hearth-field-filled");
+      } catch {}
+    }
+    markedFilledEls.clear();
+    for (const root of getActiveSearchRoots()) {
+      root.querySelectorAll(".hearth-field-filled").forEach((n) => n.classList.remove("hearth-field-filled"));
+    }
+  }
+
+  function clearSpotlight({ clearFilled = !activePlanRunning, hideCursor = false, reason = null } = {}) {
+    const wasShield = !!activeSubmitStopEl;
+    const prevSubmitLabel = activeSubmitStopLabel;
     if (activeRing) {
       activeRing.remove();
       activeRing = null;
     }
+    activeSpotlightEl = null;
+    activeSubmitStopEl = null;
+    activeSubmitStopLabel = "";
     if (stopBeaconCleanup) {
       stopBeaconCleanup();
       stopBeaconCleanup = null;
     }
+    if (clearFilled) {
+      clearFilledHighlights();
+    }
+    if (hideCursor) {
+      clearTimeout(cursorHideTimer);
+      if (cursorEl) cursorEl.classList.remove("visible");
+    }
+    if (wasShield) {
+      window.dispatchEvent(new CustomEvent("hearth:presence", { detail: { mood: "idle" } }));
+      if (reason && prevSubmitLabel) {
+        recordUserActivity({
+          type: "dismiss",
+          label: prevSubmitLabel,
+          detail: reason,
+          dismissedSubmit: true,
+          dismissedSubmitLabel: prevSubmitLabel,
+        });
+      }
+    }
   }
 
-  function dismissAllHelpers() {
+  function reconcileActiveOverlays(reason = "control closed") {
+    if (activePlanRunning) return;
+    if (activeRing && activeSpotlightEl && !isSpotlightTargetAlive(activeSpotlightEl)) {
+      clearSpotlight({ clearFilled: true, hideCursor: true, reason });
+      notifyDomChanged();
+      return;
+    }
+    for (const root of getActiveSearchRoots()) {
+      root.querySelectorAll(".hearth-field-filled").forEach((n) => {
+        if (!isSpotlightTargetAlive(n)) n.classList.remove("hearth-field-filled");
+      });
+    }
+  }
+
+  function dismissAllHelpers({ silent = true, reason = null } = {}) {
+    const wasRunning = activePlanRunning;
     activePlanId++;
     activePlanRunning = false;
     clearTimeout(cursorHideTimer);
     clearTimeout(dodgeRestoreTimer);
     clearTimeout(navProgressTimer);
     navProgressTimer = null;
-    clearSpotlight();
-    if (cursorEl) cursorEl.classList.remove("visible");
+    clearSpotlight({
+      clearFilled: true,
+      hideCursor: true,
+      reason: !silent && !wasRunning ? reason || "dismissed highlight" : null,
+    });
     cursorPos = null;
     document.querySelectorAll(".hearth-click-ripple, .hearth-nav-bar, .hearth-nav-toast").forEach((n) => n.remove());
-    document.querySelectorAll(".hearth-field-filled").forEach((n) => n.classList.remove("hearth-field-filled"));
   }
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (activeRing || activePlanRunning || (cursorEl && cursorEl.classList.contains("visible"))) {
-        dismissAllHelpers();
+        dismissAllHelpers({ silent: false, reason: "pressed Escape" });
       }
     }
   });
 
-  function showSpotlight(el, label, { submitStop = false, autoClearMs = 0 } = {}) {
-    clearSpotlight();
-    if (!el || !el.getBoundingClientRect) return;
+  function showSpotlight(el, label, { submitStop = false, autoClearMs = 0, showTag = true } = {}) {
+    clearSpotlight({ clearFilled: false });
+    if (!el || !el.getBoundingClientRect || !isSpotlightTargetAlive(el)) return;
 
     const ring = document.createElement("div");
     ring.className = "hearth-spotlight-ring" + (submitStop ? " submit-stop" : "");
     ring.dataset.hearthOverlay = "1";
-    const tag = document.createElement("div");
-    tag.className = "hearth-spotlight-tag";
-    const lblSpan = document.createElement("span");
-    lblSpan.textContent = label;
-    const dismissBtn = document.createElement("button");
-    dismissBtn.type = "button";
-    dismissBtn.className = "hearth-spotlight-dismiss";
-    dismissBtn.title = "Dismiss highlight & cursor (Esc)";
-    dismissBtn.setAttribute("aria-label", "Dismiss highlight");
-    dismissBtn.textContent = "×";
-    dismissBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      dismissAllHelpers();
-    });
-    tag.appendChild(lblSpan);
-    tag.appendChild(dismissBtn);
-    ring.appendChild(tag);
+
+    let tag = null;
+    if (showTag && label) {
+      // Never stack two tooltips: hide the cursor's floating pill whenever the spotlight displays its own badge
+      if (cursorEl) cursorEl.classList.add("pill-hidden");
+      tag = document.createElement("div");
+      tag.className = "hearth-spotlight-tag";
+      if (submitStop) {
+        const assetBase = (window.__HEARTH__?.assetBase || "/Scripts/Hearth/assets").replace(/\/+$/, "");
+        const assetV = encodeURIComponent(window.__HEARTH__?.version || "1.0.20");
+        const shieldImg = document.createElement("img");
+        shieldImg.className = "hearth-spotlight-shield";
+        shieldImg.alt = "";
+        shieldImg.setAttribute("aria-hidden", "true");
+        shieldImg.src = `${assetBase}/hearth-shield.webp?v=${assetV}`;
+        shieldImg.onerror = () => shieldImg.remove();
+        tag.appendChild(shieldImg);
+      }
+      const lblSpan = document.createElement("span");
+      lblSpan.textContent = label;
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "hearth-spotlight-dismiss";
+      dismissBtn.title = "Dismiss highlight & cursor (Esc)";
+      dismissBtn.setAttribute("aria-label", "Dismiss highlight");
+      dismissBtn.textContent = "×";
+      dismissBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        dismissAllHelpers({ silent: false, reason: "dismissed highlight" });
+      });
+      tag.appendChild(lblSpan);
+      tag.appendChild(dismissBtn);
+      ring.appendChild(tag);
+    }
     document.body.appendChild(ring);
     activeRing = ring;
+    activeSpotlightEl = el;
+    activeSubmitStopEl = submitStop ? el : null;
+    activeSubmitStopLabel = submitStop ? elementLabel(el) || label || "" : "";
+    if (submitStop) {
+      window.dispatchEvent(new CustomEvent("hearth:presence", { detail: { mood: "shield" } }));
+    }
+
+    const ownerDoc = el.ownerDocument || document;
+    const ownerWin = ownerDoc.defaultView || window;
+    const inSubframe = ownerDoc !== document;
+    let frameEl = null;
+    if (inSubframe) {
+      try {
+        frameEl = ownerWin.frameElement;
+      } catch {}
+    }
 
     let rafId = null;
     const place = () => {
       rafId = null;
       if (activeRing !== ring) return;
-      if (!document.body.contains(el)) return clearSpotlight();
-      const r = el.getBoundingClientRect();
+      if (!isSpotlightTargetAlive(el)) {
+        clearSpotlight({
+          clearFilled: !activePlanRunning,
+          hideCursor: !activePlanRunning,
+          reason: !activePlanRunning && submitStop ? "control closed" : null,
+        });
+        notifyDomChanged();
+        return;
+      }
+      const r = getViewportRect(el);
       ring.style.left = `${Math.max(4, r.left - 4)}px`;
       ring.style.top = `${Math.max(4, r.top - 4)}px`;
       ring.style.width = `${r.width + 8}px`;
       ring.style.height = `${r.height + 8}px`;
-      if (submitStop) {
-        const spaceRight = window.innerWidth - r.right;
-        if (spaceRight < 260) {
-          tag.style.left = "auto";
-          tag.style.right = "calc(100% + 10px)";
+      if (tag) {
+        const drawerRect = getDrawerRect();
+        const rightLimit = drawerRect && drawerRect.left > r.left + 20 ? drawerRect.left - 12 : window.innerWidth - 12;
+        const tagW = tag.offsetWidth || 210;
+        const nearBottom = window.innerHeight - r.bottom < 54;
+        if (nearBottom) {
+          tag.style.top = "auto";
+          tag.style.bottom = "calc(100% + 10px)";
         } else {
-          tag.style.left = "calc(100% + 10px)";
+          tag.style.top = "calc(100% + 10px)";
+          tag.style.bottom = "auto";
+        }
+        // Keep the single tooltip clear of BOTH the bottom-right cursor arrow AND the open Hearth drawer
+        if (r.left + tagW > rightLimit || (submitStop && isGuidedMotionEnabled())) {
+          tag.style.left = "auto";
+          tag.style.right = submitStop && isGuidedMotionEnabled() ? "24px" : "0";
+        } else {
+          tag.style.left = "0";
           tag.style.right = "auto";
         }
       }
@@ -713,15 +1072,65 @@
 
     window.addEventListener("scroll", schedulePlace, { passive: true, capture: true });
     window.addEventListener("resize", schedulePlace, { passive: true });
+    document.addEventListener("transitionend", schedulePlace, { passive: true, capture: true });
+    document.addEventListener("animationend", schedulePlace, { passive: true, capture: true });
+    if (inSubframe) {
+      ownerWin.addEventListener("scroll", schedulePlace, { passive: true, capture: true });
+      ownerDoc.addEventListener("transitionend", schedulePlace, { passive: true, capture: true });
+    }
+
     let ro = null;
     if (typeof ResizeObserver === "function") {
       ro = new ResizeObserver(schedulePlace);
       ro.observe(el);
+      if (el.parentElement && el.parentElement !== ownerDoc.body) {
+        ro.observe(el.parentElement);
+      }
+      if (frameEl) ro.observe(frameEl);
+    }
+
+    let io = null;
+    if (typeof IntersectionObserver === "function") {
+      io = new IntersectionObserver(schedulePlace);
+      io.observe(el);
+    }
+
+    let spotMo = null;
+    let frameSpotMo = null;
+    if (typeof MutationObserver === "function") {
+      const isOverlayNode = (n) =>
+        n && n.nodeType === 1 && (n.id === "hearth-root" || n.dataset?.hearthOverlay === "1");
+      const moCb = (mutations) => {
+        for (const m of mutations) {
+          if (isOverlayNode(m.target)) continue;
+          if (
+            m.type === "attributes" ||
+            [...m.addedNodes].some((n) => !isOverlayNode(n)) ||
+            [...m.removedNodes].some((n) => !isOverlayNode(n))
+          ) {
+            schedulePlace();
+            break;
+          }
+        }
+      };
+      const moOpts = {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["style", "class", "hidden", "aria-hidden", "disabled"],
+      };
+      if (document.body) {
+        spotMo = new MutationObserver(moCb);
+        spotMo.observe(document.body, moOpts);
+      }
+      if (inSubframe && ownerDoc.body) {
+        frameSpotMo = new MutationObserver(moCb);
+        frameSpotMo.observe(ownerDoc.body, moOpts);
+      }
     }
 
     const onUserClick = () => {
-      clearSpotlight();
-      if (cursorEl) cursorEl.classList.remove("visible");
+      clearSpotlight({ clearFilled: true, hideCursor: true });
     };
     if (submitStop) el.addEventListener("click", onUserClick, { once: true });
 
@@ -732,13 +1141,24 @@
       }
       window.removeEventListener("scroll", schedulePlace, { capture: true });
       window.removeEventListener("resize", schedulePlace);
+      document.removeEventListener("transitionend", schedulePlace, { capture: true });
+      document.removeEventListener("animationend", schedulePlace, { capture: true });
+      if (inSubframe) {
+        try {
+          ownerWin.removeEventListener("scroll", schedulePlace, { capture: true });
+          ownerDoc.removeEventListener("transitionend", schedulePlace, { capture: true });
+        } catch {}
+      }
       if (ro) ro.disconnect();
+      if (io) io.disconnect();
+      if (spotMo) spotMo.disconnect();
+      if (frameSpotMo) frameSpotMo.disconnect();
       if (submitStop) el.removeEventListener("click", onUserClick);
     };
 
     if (autoClearMs > 0) {
       setTimeout(() => {
-        if (activeRing === ring) clearSpotlight();
+        if (activeRing === ring) clearSpotlight({ clearFilled: false });
       }, autoClearMs);
     }
   }
@@ -774,12 +1194,19 @@
     "info-circle": "Info",
     "chevron-down": "Expand",
     "chevron-up": "Collapse",
+    "dots-vertical": "More Actions",
+    dots: "More Actions",
+    "ellipsis-v": "More Actions",
+    "ellipsis-h": "More Actions",
+    "menu-2": "Menu",
   };
 
   function isDirectVisible(el) {
     if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return false;
     if (el.disabled || el.getAttribute("aria-disabled") === "true") return false;
-    const cs = getComputedStyle(el);
+    const win = el.ownerDocument?.defaultView;
+    if (!win) return false;
+    const cs = win.getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
@@ -790,7 +1217,7 @@
     const wrapping = el.closest("label");
     if (wrapping && isDirectVisible(wrapping)) return wrapping;
     if (el.id) {
-      const byFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const byFor = (el.ownerDocument || document).querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (byFor && isDirectVisible(byFor)) return byFor;
     }
     return null;
@@ -922,7 +1349,7 @@
     }
 
     if (el.id) {
-      const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const lbl = (el.ownerDocument || document).querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (lbl) {
         const t = lbl.textContent.replace(/\s+/g, " ").trim();
         if (t) return t.slice(0, 72);
@@ -944,13 +1371,50 @@
 
     const isValBtn = el.tagName === "INPUT" && (el.type === "submit" || el.type === "button" || el.type === "reset");
     const textVal = String(el.textContent || "").replace(/\s+/g, " ").trim();
-    const raw = isValBtn && el.value
+    let base = isValBtn && el.value
       ? el.value
       : textVal || el.placeholder || attrPlaceholder || inferIconOrIdLabel(el) || el.name || el.id || el.tagName;
-    return String(raw || "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 72);
+    base = String(base || "").replace(/\s+/g, " ").trim();
+
+    // Contextualize overflow/row-action menus (e.g. Obsidian Note 3-dots .btn-overflow, grid row menus) so Hearth sees exact item + menu actions
+    const isOverflowMenu =
+      base === "More Actions" ||
+      el.classList?.contains("btn-overflow") ||
+      !!el.querySelector?.(".ti-dots-vertical, .ti-dots, .fa-ellipsis-v, .fa-ellipsis-h");
+    if (isOverflowMenu) {
+      const dropdown = el.closest(".dropdown, .btn-group");
+      const menuActions = dropdown
+        ? [...dropdown.querySelectorAll(".dropdown-menu button, .dropdown-menu a")]
+            .map((m) => (m.textContent || "").replace(/\s+/g, " ").trim())
+            .filter(Boolean)
+            .slice(0, 4)
+        : [];
+      const actTag = menuActions.length ? ` (${menuActions.join("/")})` : "";
+
+      const noteItem = el.closest(".note-view-item, li.note");
+      if (noteItem) {
+        const noteType = (noteItem.querySelector(".note-type-heading")?.textContent || "").replace(/\s+/g, " ").trim();
+        const noteText = (noteItem.querySelector(".note-text")?.textContent || "").replace(/\s+/g, " ").trim();
+        // Never expose sensitive notes (Pastoral Care / Counseling / HR / BGC) in button labels
+        if (SENSITIVE_FIELD_RE.test(`${noteType} ${noteText}`)) {
+          return "";
+        }
+        const preview = noteText ? `: "${noteText.slice(0, 28)}"` : noteType ? `: ${noteType}` : "";
+        return `Note menu${actTag}${preview}`.slice(0, 72);
+      }
+
+      const row = el.closest("tr");
+      if (row) {
+        const firstCell = [...row.querySelectorAll("td")].map((td) => td.textContent.replace(/\s+/g, " ").trim()).find(Boolean);
+        if (firstCell && !SENSITIVE_FIELD_RE.test(firstCell)) {
+          return `More${actTag}: ${firstCell.slice(0, 32)}`.slice(0, 72);
+        }
+      }
+
+      return `More Actions${actTag}`.slice(0, 72);
+    }
+
+    return base.slice(0, 72);
   }
 
   function collectSubmitInspectNodes(el) {
@@ -977,12 +1441,16 @@
       const idAndName = `${node.id || ""} ${node.getAttribute?.("name") || ""}`;
       const isImplicitFormSubmit = node.tagName === "BUTTON" && nativeType === "submit" && !!node.closest("form");
       const hasDangerTrashIcon = !!node.querySelector?.(".ti-trash, .fa-trash, .fa-trash-o, .ti-trash-x");
+      const isOverflowMenuTrigger =
+        node.classList?.contains("btn-overflow") ||
+        node.classList?.contains("dropdown-toggle") ||
+        !!node.querySelector?.(".ti-dots-vertical, .ti-dots, .fa-ellipsis-v, .fa-ellipsis-h");
       if (
         nativeType === "submit" ||
         nativeType === "reset" ||
         isImplicitFormSubmit ||
         hasDangerTrashIcon ||
-        SUBMIT_GUARD_RE.test(label) ||
+        (!isOverflowMenuTrigger && SUBMIT_GUARD_RE.test(label)) ||
         POSTBACK_SUBMIT_RE.test(href) ||
         POSTBACK_SUBMIT_RE.test(onclick) ||
         WEBFORMS_SUBMIT_ID_RE.test(idAndName)
@@ -1021,14 +1489,15 @@
     if (!el) return false;
     const type = (el.getAttribute("type") || "").toLowerCase();
     if (type === "password") return true;
+    const ownerDoc = el.ownerDocument || document;
     const ariaLabelledByText = (el.getAttribute("aria-labelledby") || "")
       .split(/\s+/)
       .filter(Boolean)
-      .map((id) => document.getElementById(id)?.textContent || "")
+      .map((id) => ownerDoc.getElementById(id)?.textContent || "")
       .join(" ");
     let forLabelText = "";
     if (el.id) {
-      const forLbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const forLbl = ownerDoc.querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (forLbl) forLabelText = forLbl.textContent || "";
     }
     const meta = [
@@ -1103,9 +1572,28 @@
       .slice(0, 8);
 
     const modalEl = [...document.querySelectorAll(".modal.in, .modal.show, [role='dialog']")].find((m) => isVisible(m));
-    const activeModal = modalEl
+    let activeModal = modalEl
       ? (modalEl.querySelector(".modal-title, h1, h2, h3, h4")?.textContent || "Open dialog").replace(/\s+/g, " ").trim().slice(0, 80)
       : null;
+    const modalFrames = getVisibleModalFrames();
+    if (modalFrames.length) {
+      const topFrame = modalFrames[modalFrames.length - 1];
+      const fTitle = (
+        topFrame.doc.querySelector("h1, .page-title, .panel-title")?.textContent ||
+        topFrame.doc.title ||
+        ""
+      )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 80);
+      const fPageId =
+        num(topFrame.win?.Rock?.settings?.get?.("pageId")) ||
+        num(topFrame.doc.body?.dataset?.pageId) ||
+        num((topFrame.win?.location?.pathname || "").match(/\/page\/(\d+)/i)?.[1]) ||
+        null;
+      const modalLabel = activeModal || fTitle || "Modal Dialog";
+      activeModal = fPageId && !modalLabel.includes(`#${fPageId}`) ? `${modalLabel} (Page #${fPageId})` : modalLabel;
+    }
 
     const safeSearch = redactQueryString(location.search);
     const safeHash = location.hash && location.hash.includes("=") ? "#" + redactQueryString(location.hash.slice(1)) : location.hash;
@@ -1135,6 +1623,7 @@
 
   function classifyControlSection(el) {
     if (!el) return "page";
+    if (el.ownerDocument && el.ownerDocument !== document) return "modal";
     if (el.closest(".modal, [role='dialog']")) return "modal";
     if (el.closest(".breadcrumb, nav[aria-label='breadcrumb']")) return "breadcrumb";
     if (el.matches(".nav-tabs a, [role='tab']") || el.closest(".nav-tabs, [role='tablist']")) return "tab";
@@ -1155,6 +1644,8 @@
   }
 
   function indexPage() {
+    bindModalFrameListeners();
+    const roots = getActiveSearchRoots();
     const buttons = [];
     const links = [];
     const inputs = [];
@@ -1163,138 +1654,150 @@
     const seenIndexed = new Set();
     let refCounter = 1;
 
-    const btnNodes = document.querySelectorAll(BUTTON_SELECTOR);
-    for (const el of btnNodes) {
-      if (buttons.length >= 60) break;
-      // Leave ARIA input-role widgets (e.g., <button role="switch">) for the inputs pass so refs never collide
-      if (seenIndexed.has(el) || isAriaWidgetInput(el) || !isVisible(el)) continue;
-      const label = elementLabel(el);
-      if (!label) continue;
-      seenIndexed.add(el);
-      const ref = `btn-${refCounter++}`;
-      const section = classifyControlSection(el);
-      const href = el.tagName === "A" ? normalizeHrefForIndex(el) : null;
-      const submitGuarded = isSubmitGuarded(el);
-      refWrites.push([el, ref]);
-      const item = {
-        ref,
-        id: el.id || null,
-        label,
-        section,
-        submitGuarded,
-      };
-      if (href) item.href = href;
-      buttons.push(item);
+    for (const root of roots) {
+      const btnNodes = root.querySelectorAll(BUTTON_SELECTOR);
+      for (const el of btnNodes) {
+        if (buttons.length >= 60) break;
+        // Leave ARIA input-role widgets (e.g., <button role="switch">) for the inputs pass so refs never collide
+        if (seenIndexed.has(el) || isAriaWidgetInput(el) || !isVisible(el)) continue;
+        const label = elementLabel(el);
+        if (!label) continue;
+        seenIndexed.add(el);
+        const ref = `btn-${refCounter++}`;
+        const section = classifyControlSection(el);
+        const href = el.tagName === "A" ? normalizeHrefForIndex(el) : null;
+        const submitGuarded = isSubmitGuarded(el);
+        refWrites.push([el, ref]);
+        const item = {
+          ref,
+          id: el.id || null,
+          label,
+          section,
+          submitGuarded,
+        };
+        if (href) item.href = href;
+        buttons.push(item);
 
-      if (section === "tab") {
-        const isActive =
-          el.getAttribute("aria-selected") === "true" ||
-          el.classList.contains("active") ||
-          !!el.closest("li.active");
-        tabs.push({ ref, label, active: isActive, href });
+        if (section === "tab") {
+          const isActive =
+            el.getAttribute("aria-selected") === "true" ||
+            el.classList.contains("active") ||
+            !!el.closest("li.active");
+          tabs.push({ ref, label, active: isActive, href });
+        }
       }
+      if (buttons.length >= 60) break;
     }
 
-    const linkNodes = document.querySelectorAll("a[href]");
     const seenLinkKeys = new Set();
-    for (const el of linkNodes) {
+    for (const root of roots) {
+      const linkNodes = root.querySelectorAll("a[href]");
+      for (const el of linkNodes) {
+        if (links.length >= 30) break;
+        if (seenIndexed.has(el) || !isVisible(el)) continue;
+        const href = normalizeHrefForIndex(el);
+        if (!href) continue;
+        const label = elementLabel(el);
+        if (!label) continue;
+        const dedupeKey = `${label.toLowerCase()}|${href}`;
+        if (seenLinkKeys.has(dedupeKey)) continue;
+        seenLinkKeys.add(dedupeKey);
+        seenIndexed.add(el);
+        const ref = `lnk-${refCounter++}`;
+        refWrites.push([el, ref]);
+        links.push({
+          ref,
+          label,
+          href,
+          section: classifyControlSection(el),
+          submitGuarded: isSubmitGuarded(el),
+        });
+      }
       if (links.length >= 30) break;
-      if (seenIndexed.has(el) || !isVisible(el)) continue;
-      const href = normalizeHrefForIndex(el);
-      if (!href) continue;
-      const label = elementLabel(el);
-      if (!label) continue;
-      const dedupeKey = `${label.toLowerCase()}|${href}`;
-      if (seenLinkKeys.has(dedupeKey)) continue;
-      seenLinkKeys.add(dedupeKey);
-      seenIndexed.add(el);
-      const ref = `lnk-${refCounter++}`;
-      refWrites.push([el, ref]);
-      links.push({
-        ref,
-        label,
-        href,
-        section: classifyControlSection(el),
-        submitGuarded: isSubmitGuarded(el),
+    }
+
+    for (const root of roots) {
+      const inputNodes = root.querySelectorAll(INPUT_SELECTOR);
+      for (const el of inputNodes) {
+        if (inputs.length >= 50) break;
+        if (seenIndexed.has(el)) continue;
+        // Avoid double-indexing internal helper inputs inside AntSelect, Ace, Monaco, CodeMirror, or Chosen/Select2 search boxes
+        if (
+          (el.tagName === "INPUT" || el.tagName === "TEXTAREA") &&
+          (el.closest(".ant-select, .ace_editor, .monaco-editor, .CodeMirror, .chosen-search, .select2-search") && !isAntSelectControl(el))
+        ) {
+          continue;
+        }
+        if (el.classList.contains("tt-hint")) continue;
+        if (!isVisible(el)) continue;
+        seenIndexed.add(el);
+
+        const isCE = isContentEditableControl(el);
+        const codeKind = getCodeEditorKind(el);
+        const isAnt = isAntSelectControl(el);
+        const isAria = isAriaWidgetInput(el);
+        const label = elementLabel(el);
+        if (isSensitiveField(el, label)) continue;
+
+        const ref = `fld-${refCounter++}`;
+        refWrites.push([el, ref]);
+
+        let tag = el.tagName.toLowerCase();
+        let type = (el.type || "").toLowerCase();
+        let value = "";
+        if (codeKind) {
+          tag = codeKind;
+          type = "code";
+          value = readCodeEditorValue(el, codeKind).slice(0, 120);
+        } else if (isAnt) {
+          tag = "ant-select";
+          type = "select";
+          value = (el.querySelector(".ant-select-selection-item")?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+        } else if (isCE) {
+          tag = "contenteditable";
+          type = "richtext";
+          value = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+        } else if (isAria && el.tagName !== "INPUT" && el.tagName !== "SELECT") {
+          tag = el.getAttribute("role").toLowerCase();
+          type = tag;
+          value =
+            el.getAttribute("aria-checked") ||
+            el.getAttribute("aria-valuenow") ||
+            (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+        } else if (el.type === "checkbox" || el.type === "radio") {
+          value = String(!!el.checked);
+        } else {
+          value = (el.value || "").slice(0, 120);
+        }
+
+        const entry = {
+          ref,
+          id: el.id || null,
+          tag,
+          type,
+          label,
+          section: classifyControlSection(el),
+          value,
+          placeholder: el.placeholder || el.getAttribute("placeholder") || "",
+          required: !!(el.required || el.getAttribute("aria-required") === "true"),
+        };
+        if (el.tagName === "SELECT") {
+          entry.options = [...el.options]
+            .map((o) => o.textContent.replace(/\s+/g, " ").trim())
+            .filter(Boolean)
+            .slice(0, 12);
+        }
+        inputs.push(entry);
+      }
+      if (inputs.length >= 50) break;
+    }
+
+    // Clear stale refs from previously visible controls across top doc and modal iframes, then batch new writes
+    for (const root of roots) {
+      root.querySelectorAll("[data-hearth-ref]").forEach((n) => {
+        delete n.dataset.hearthRef;
       });
     }
-
-    const inputNodes = document.querySelectorAll(INPUT_SELECTOR);
-    for (const el of inputNodes) {
-      if (inputs.length >= 50) break;
-      if (seenIndexed.has(el)) continue;
-      // Avoid double-indexing internal helper inputs inside AntSelect, Ace, Monaco, CodeMirror, or Chosen/Select2 search boxes
-      if (
-        (el.tagName === "INPUT" || el.tagName === "TEXTAREA") &&
-        (el.closest(".ant-select, .ace_editor, .monaco-editor, .CodeMirror, .chosen-search, .select2-search") && !isAntSelectControl(el))
-      ) {
-        continue;
-      }
-      if (el.classList.contains("tt-hint")) continue;
-      if (!isVisible(el)) continue;
-      seenIndexed.add(el);
-
-      const isCE = isContentEditableControl(el);
-      const codeKind = getCodeEditorKind(el);
-      const isAnt = isAntSelectControl(el);
-      const isAria = isAriaWidgetInput(el);
-      const label = elementLabel(el);
-      if (isSensitiveField(el, label)) continue;
-
-      const ref = `fld-${refCounter++}`;
-      refWrites.push([el, ref]);
-
-      let tag = el.tagName.toLowerCase();
-      let type = (el.type || "").toLowerCase();
-      let value = "";
-      if (codeKind) {
-        tag = codeKind;
-        type = "code";
-        value = readCodeEditorValue(el, codeKind).slice(0, 120);
-      } else if (isAnt) {
-        tag = "ant-select";
-        type = "select";
-        value = (el.querySelector(".ant-select-selection-item")?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
-      } else if (isCE) {
-        tag = "contenteditable";
-        type = "richtext";
-        value = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
-      } else if (isAria && el.tagName !== "INPUT" && el.tagName !== "SELECT") {
-        tag = el.getAttribute("role").toLowerCase();
-        type = tag;
-        value =
-          el.getAttribute("aria-checked") ||
-          el.getAttribute("aria-valuenow") ||
-          (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
-      } else if (el.type === "checkbox" || el.type === "radio") {
-        value = String(!!el.checked);
-      } else {
-        value = (el.value || "").slice(0, 120);
-      }
-
-      const entry = {
-        ref,
-        id: el.id || null,
-        tag,
-        type,
-        label,
-        value,
-        placeholder: el.placeholder || el.getAttribute("placeholder") || "",
-        required: !!(el.required || el.getAttribute("aria-required") === "true"),
-      };
-      if (el.tagName === "SELECT") {
-        entry.options = [...el.options]
-          .map((o) => o.textContent.replace(/\s+/g, " ").trim())
-          .filter(Boolean)
-          .slice(0, 12);
-      }
-      inputs.push(entry);
-    }
-
-    // Clear stale refs from previously visible controls (e.g., hidden tabs/modals), then batch new writes
-    document.querySelectorAll("[data-hearth-ref]").forEach((n) => {
-      delete n.dataset.hearthRef;
-    });
     for (const [el, ref] of refWrites) {
       el.dataset.hearthRef = ref;
     }
@@ -1317,6 +1820,7 @@
       buttons,
       links,
       inputs,
+      recentActivity: getRecentActivity(),
     };
     return cachedPageIndex;
   }
@@ -1333,25 +1837,118 @@
     return new Promise((r) => setTimeout(r, ms));
   }
 
+  function buildTargetQueryVariants(query) {
+    const raw = String(query || "").trim().toLowerCase();
+    if (!raw) return [];
+    const seen = new Set();
+    const out = [];
+    const push = (v) => {
+      const clean = String(v || "").replace(/^["'`]+|["'`]+$/g, "").replace(/\s+/g, " ").trim();
+      if (clean.length >= 2 && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    };
+    push(raw);
+    // Strip parenthetical/bracketed LLM clarifiers like `Delete (in Note menu for "...")`
+    const noParens = raw.replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, " ").trim();
+    push(noParens);
+    // Strip trailing ` - ...` / ` — ...` / ` in ...` / ` for ...` clarifiers
+    const noClause = noParens.replace(/\s+(?:in|on|for|under|from)\s+.+$/i, "").replace(/\s+[—–-]\s+.+$/, "").trim();
+    push(noClause);
+    // Strip generic UI noun suffixes (`Delete button`, `Save option`, `Edit menu item`)
+    for (const base of [noParens, noClause]) {
+      push(base.replace(/\s+(?:menu\s+item|button|option|link|item|control|tab|action)$/i, "").trim());
+    }
+    return out;
+  }
+
+  function matchCandidateList(list, variants, allowLabelPrefix) {
+    if (!list.length || !variants.length) return null;
+    const labeled = list.map((el) => ({ el, lbl: elementLabel(el).toLowerCase() })).filter((x) => x.lbl);
+    for (const v of variants) {
+      const exact = labeled.find((x) => x.lbl === v);
+      if (exact) return exact.el;
+    }
+    for (const v of variants) {
+      if (v.length < 3) continue;
+      const inc = labeled.find((x) => x.lbl.includes(v));
+      if (inc) return inc.el;
+    }
+    if (allowLabelPrefix) {
+      const primary = variants[0];
+      const pref = labeled.find(
+        (x) => x.lbl.length >= 3 && (primary.startsWith(`${x.lbl} `) || primary.startsWith(`${x.lbl}(`))
+      );
+      if (pref) return pref.el;
+    }
+    return null;
+  }
+
   function findElement(query) {
     if (!query) return null;
+    const roots = getActiveSearchRoots();
     try {
       if (/^[#.\[]|^[a-z]+[#.\[]/i.test(query)) {
-        const direct = document.querySelector(query);
-        if (direct && isVisible(direct)) return direct;
+        for (const root of roots) {
+          const direct = root.querySelector(query);
+          if (direct && isVisible(direct)) return direct;
+        }
       }
     } catch {}
 
-    const byRef = [...document.querySelectorAll(`[data-hearth-ref="${CSS.escape(query)}"]`)].find(isVisible);
-    if (byRef) return byRef;
+    const escapedRef = CSS.escape(query);
+    for (const root of roots) {
+      const byRef = [...root.querySelectorAll(`[data-hearth-ref="${escapedRef}"]`)].find(isVisible);
+      if (byRef) return byRef;
+    }
 
-    const lower = query.toLowerCase();
+    const variants = buildTargetQueryVariants(query);
+    if (!variants.length) return null;
+
+    // Prefer controls inside an open dropdown menu or modal (including Rock same-origin modal iframes) first
+    const openMenuCandidates = [];
+    for (const root of roots) {
+      const sel =
+        root !== document
+          ? FIND_CANDIDATE_SELECTOR
+          : ".dropdown-menu button, .dropdown-menu a, .modal.in button, .modal.show button, [role='menu'] [role='menuitem']";
+      for (const el of root.querySelectorAll(sel)) {
+        if (isVisible(el)) openMenuCandidates.push(el);
+      }
+    }
+    const inOpenMenu = matchCandidateList(openMenuCandidates, variants, true);
+    if (inOpenMenu) return inOpenMenu;
+
     const candidates = [...document.querySelectorAll(FIND_CANDIDATE_SELECTOR)].filter(isVisible);
-    return (
-      candidates.find((el) => elementLabel(el).toLowerCase() === lower) ||
-      candidates.find((el) => elementLabel(el).toLowerCase().includes(lower)) ||
-      null
-    );
+    return matchCandidateList(candidates, variants, false);
+  }
+
+  async function waitForElement(query, maxMs = 700) {
+    let el = findElement(query);
+    if (el) return el;
+    const deadline = Date.now() + maxMs;
+    while (Date.now() < deadline) {
+      await sleep(35);
+      el = findElement(query);
+      if (el) return el;
+    }
+    return null;
+  }
+
+  function isSameCurrentRoute(destHref) {
+    try {
+      const target = new URL(destHref, location.origin);
+      const normPath = (p) => (p || "/").replace(/\/+$/, "").toLowerCase() || "/";
+      return (
+        target.origin === location.origin &&
+        normPath(target.pathname) === normPath(location.pathname) &&
+        target.search.toLowerCase() === location.search.toLowerCase() &&
+        target.hash.toLowerCase() === location.hash.toLowerCase()
+      );
+    } catch {
+      return false;
+    }
   }
 
   function readCodeEditorValue(el, kind) {
@@ -1425,7 +2022,7 @@
       }
 
       const lower = str.trim().toLowerCase();
-      const options = [...document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, [role='listbox'] [role='option']")].filter(isDirectVisible);
+      const options = [...(el.ownerDocument || document).querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, [role='listbox'] [role='option']")].filter(isDirectVisible);
       const match =
         options.find((o) => (o.textContent || "").trim().toLowerCase() === lower) ||
         options.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
@@ -1469,23 +2066,26 @@
   }
 
   function setNativeValue(el, value, { emitChange = false } = {}) {
+    const win = el?.ownerDocument?.defaultView || window;
+    const tag = (el?.tagName || "").toUpperCase();
     let proto = null;
-    if (el instanceof HTMLTextAreaElement) proto = HTMLTextAreaElement.prototype;
-    else if (el instanceof HTMLSelectElement) proto = HTMLSelectElement.prototype;
-    else if (el instanceof HTMLInputElement) proto = HTMLInputElement.prototype;
+    if (tag === "TEXTAREA") proto = win.HTMLTextAreaElement?.prototype;
+    else if (tag === "SELECT") proto = win.HTMLSelectElement?.prototype;
+    else if (tag === "INPUT") proto = win.HTMLInputElement?.prototype;
     if (!proto) return false;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
     if (setter) setter.call(el, value);
     else el.value = value;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+    const Evt = win.Event || Event;
+    el.dispatchEvent(new Evt("input", { bubbles: true }));
     if (emitChange) {
-      el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.dispatchEvent(new Evt("change", { bubbles: true }));
     }
     return true;
   }
 
   async function clickSafe(query) {
-    const el = findElement(query);
+    const el = await waitForElement(query, 650);
     if (!el) return { ok: false, error: `Could not find visible control "${query}".` };
     const interactive = el.closest(INTERACTIVE_ANCESTOR_SELECTOR) || el;
     const visual = getVisualTarget(interactive) || interactive;
@@ -1494,15 +2094,14 @@
 
     await ensureElementUnobstructed(visual);
     if (!visual.isConnected) return { ok: false, error: `Control "${label}" left the page before clicking.` };
-    const r = visual.getBoundingClientRect();
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
+    const r = getViewportRect(visual);
+    const pt = getBottomRightPoint(r, 6, 5);
 
     if (isSubmitGuarded(el)) {
       if (guided) {
-        await glideCursorTo(Math.max(12, r.left - 8), cy, `Stopped before "${label}"`, { submitStop: true });
+        await glideCursorTo(pt.x, pt.y, `Review & click "${label}"`, { submitStop: true, hidePill: true });
       }
-      showSpotlight(visual, `Stopped before "${label}" — review & click to submit`, { submitStop: true });
+      showSpotlight(visual, `Review & click "${label}"`, { submitStop: true, showTag: true });
       return {
         ok: true,
         stoppedBeforeSubmit: true,
@@ -1512,10 +2111,10 @@
     }
 
     if (guided) {
-      await glideCursorTo(cx, cy, `Clicking ${label}`);
-      showSpotlight(visual, `Hearth clicking: ${label}`, { autoClearMs: 900 });
+      await glideCursorTo(pt.x, pt.y, `Clicking ${label}`);
+      showSpotlight(visual, null, { autoClearMs: 900, showTag: false });
       await sleep(110);
-      await animateClickAt(cx, cy);
+      await animateClickAt(pt.x, pt.y);
       if (!visual.isConnected) return { ok: false, error: `Control "${label}" left the page before clicking.` };
       visual.click();
       await sleep(80);
@@ -1523,7 +2122,8 @@
     } else {
       visual.click();
     }
-    return { ok: true, stoppedBeforeSubmit: false, label, message: `Clicked "${label}".` };
+    const niceClicked = label.includes('"') ? label : `"${label}"`;
+    return { ok: true, stoppedBeforeSubmit: false, label, message: `Clicked ${niceClicked}.` };
   }
 
   async function fillField(target, value) {
@@ -1554,20 +2154,23 @@
     if (!el.isConnected || !visual.isConnected) {
       return { ok: false, error: `Input "${label}" left the page before filling.` };
     }
-    const r = visual.getBoundingClientRect();
-    const cx = r.left + Math.min(r.width * 0.35, 80);
-    const cy = r.top + r.height / 2;
+    const r = getViewportRect(visual);
+    const pt = getBottomRightPoint(r, 14, 6);
 
     if (guided) {
-      await glideCursorTo(cx, cy, `Filling ${label}`);
-      showSpotlight(visual, `Hearth filling: ${label}`);
-      await animateClickAt(cx, cy);
+      await glideCursorTo(pt.x, pt.y, `Filling ${label}`);
+      showSpotlight(visual, null, { showTag: false });
+      await animateClickAt(pt.x, pt.y);
       if (!el.isConnected) return { ok: false, error: `Input "${label}" left the page before filling.` };
     }
 
     const str = String(value ?? "");
     const markFilled = () => {
-      if (visual.isConnected) visual.classList.add("hearth-field-filled");
+      if (visual.isConnected) {
+        ensureFrameFieldHighlightStyle(visual.ownerDocument);
+        visual.classList.add("hearth-field-filled");
+        markedFilledEls.add(visual);
+      }
       return { ok: true, label };
     };
 
@@ -1603,7 +2206,7 @@
         try {
           await sleep(guided ? 200 : 60);
           const lower = str.trim().toLowerCase();
-          const opts = [...document.querySelectorAll("[role='option']")].filter(isDirectVisible);
+          const opts = [...(el.ownerDocument || document).querySelectorAll("[role='option']")].filter(isDirectVisible);
           const match = opts.find((o) => (o.textContent || "").trim().toLowerCase() === lower) || opts.find((o) => (o.textContent || "").trim().toLowerCase().includes(lower));
           if (!match) return { ok: false, error: `Option "${str}" not found in "${label}".` };
           match.click();
@@ -1719,13 +2322,14 @@
 
   function findNearestSubmitControl(filledEl) {
     // Only auto-recommend positive commit controls (Save/Submit/Send/Publish/Approve) — NEVER destructive Delete/Remove/Reset!
-    const scope = filledEl?.closest("form, .modal, .panel") || document;
+    const ownerDoc = filledEl?.ownerDocument || document;
+    const scope = filledEl?.closest("form, .modal, .panel") || ownerDoc;
     const candidates = [...scope.querySelectorAll(BUTTON_SELECTOR)].filter(
       (el) => isVisible(el) && isPositiveCommitControl(el)
     );
     if (candidates.length) return candidates[0];
-    if (scope !== document) {
-      return [...document.querySelectorAll(BUTTON_SELECTOR)].find(
+    if (scope !== ownerDoc) {
+      return [...ownerDoc.querySelectorAll(BUTTON_SELECTOR)].find(
         (el) => isVisible(el) && isPositiveCommitControl(el)
       ) || null;
     }
@@ -1759,6 +2363,15 @@
             emitStep(stepIdx, "error", check.error);
             return { ok: false, navigating: false, log };
           }
+          if (isSameCurrentRoute(check.href)) {
+            const msg = `Already on ${check.href} (skipped redundant reload)`;
+            log.push(msg);
+            emitStep(stepIdx, "done", msg);
+            if (stepIdx === steps.length - 1) {
+              return { ok: true, navigating: false, alreadyHere: true, log };
+            }
+            continue;
+          }
           if (step.label) rememberPersonRoute(step.label, check.href);
           const niceLabel = step.label ? `${step.label} (${check.href})` : check.href;
           log.push(`Opening ${niceLabel}…`);
@@ -1781,7 +2394,7 @@
           emitStep(stepIdx, res.stoppedBeforeSubmit ? "stopped" : res.ok ? "done" : "error", msg);
           if (res.stoppedBeforeSubmit) {
             stoppedOnSubmit = true;
-            return { ok: true, stoppedBeforeSubmit: true, log };
+            return { ok: true, stoppedBeforeSubmit: true, submitLabel: res.label, log };
           }
         } else if (step.type === "fill") {
           emitStep(stepIdx, "active", `Filling "${step.target}"…`);
@@ -1803,9 +2416,9 @@
           if (isGuidedMotionEnabled()) await sleep(140);
         } else if (step.type === "stop_before_submit") {
           emitStep(stepIdx, "active", `Locating "${step.target}"…`);
-          const el = findElement(step.target);
+          const el = await waitForElement(step.target, 700);
           if (!el) {
-            const msg = `Could not locate submit target "${step.target}" — stopped safely.`;
+            const msg = `Could not find "${step.target}", so I stopped safely.`;
             log.push(msg);
             emitStep(stepIdx, "stopped", msg);
             return { ok: false, stoppedBeforeSubmit: true, log };
@@ -1815,12 +2428,13 @@
           const label = elementLabel(interactive);
           await ensureElementUnobstructed(visual);
           if (isAborted()) return { ok: false, aborted: true, log };
-          const r = visual.getBoundingClientRect();
+          const r = getViewportRect(visual);
+          const pt = getBottomRightPoint(r, 6, 5);
           if (isGuidedMotionEnabled()) {
-            await glideCursorTo(Math.max(12, r.left - 8), r.top + r.height / 2, `Review & click "${label}"`, { submitStop: true });
+            await glideCursorTo(pt.x, pt.y, `Review & click "${label}"`, { submitStop: true, hidePill: true });
           }
           if (isAborted()) return { ok: false, aborted: true, log };
-          showSpotlight(visual, step.banner || `Ready for your review — click "${label}"`, { submitStop: true });
+          showSpotlight(visual, step.banner || `Review & click "${label}"`, { submitStop: true, showTag: true });
           const msg = `Stopped right before "${label}" for human review`;
           log.push(msg);
           emitStep(stepIdx, "stopped", msg);
@@ -1838,12 +2452,13 @@
           const label = elementLabel(submitEl);
           await ensureElementUnobstructed(visual);
           if (isAborted()) return { ok: false, aborted: true, log };
-          const r = visual.getBoundingClientRect();
+          const r = getViewportRect(visual);
+          const pt = getBottomRightPoint(r, 6, 5);
           if (isGuidedMotionEnabled()) {
-            await glideCursorTo(Math.max(12, r.left - 8), r.top + r.height / 2, `Review & click "${label}"`, { submitStop: true });
+            await glideCursorTo(pt.x, pt.y, `Review & click "${label}"`, { submitStop: true, hidePill: true });
           }
           if (isAborted()) return { ok: false, aborted: true, log };
-          showSpotlight(visual, `Ready for your review — click "${label}"`, { submitStop: true });
+          showSpotlight(visual, `Review & click "${label}"`, { submitStop: true, showTag: true });
           const msg = `Auto-stopped before "${label}" for human review`;
           log.push(msg);
           emitStep(steps.length, "stopped", msg);
@@ -1858,7 +2473,7 @@
       if (myPlanId === activePlanId) {
         activePlanRunning = false;
         if (!stoppedOnSubmit) {
-          clearSpotlight();
+          clearSpotlight({ clearFilled: !lastFilledEl });
           dodgeRestoreTimer = setTimeout(resetDrawerDodge, 900);
         }
       }
@@ -2043,6 +2658,9 @@
       { re: /^(?:go\s+to|navigate\s+to|open)\s+groups?(?:\s+(?:and|&)\s+serving)?\.?$/i, route: "/groups", name: "Groups & Serving" },
       { re: /^(?:go\s+to|navigate\s+to|open)\s+workflows?(?:\s+config(?:uration)?)?\.?$/i, route: "/admin/general/workflows", name: "Workflow Configuration" },
       { re: /^(?:go\s+to|navigate\s+to|open)\s+short\s*links?\.?$/i, route: "/admin/cms/short-links", name: "Short Links" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+(?:cms\s+)?pages?(?:\s+admin|\s+tree)?\.?$/i, route: "/admin/cms/pages", name: "CMS Pages" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+reports?(?:\s+builder)?\.?$/i, route: "/reporting/reports", name: "Reports" },
+      { re: /^(?:go\s+to|navigate\s+to|open)\s+data\s*views?\.?$/i, route: "/reporting/dataviews", name: "Data Views" },
       { re: /^(?:go\s+to|navigate\s+to|open)\s+exception(?:\s+log|\s+list|s)\.?$/i, route: "/admin/system/exceptions", name: "Exception List" },
       { re: /^(?:go\s+to|navigate\s+to|open)\s+(?:system\s+|rock\s+)?settings\.?$/i, route: "/admin/settings", name: "System Settings" },
     ];
@@ -2073,16 +2691,47 @@
     }
 
     // 2c. 0ms client-side Person lookup from visible page links or tab-scoped recent people cache
-    const personNavMatch = text.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i);
+    const hasCompoundJoin = /\s+(?:and(?:\s+then)?|then)\s+|,\s*then\s+/i.test(text);
+    const personNavMatch = !hasCompoundJoin
+      ? text.match(/^(?:open|go\s+to|navigate\s+to|pull\s+up|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)?\.?$/i)
+      : null;
     if (personNavMatch) {
       const cached = lookupCachedOrPagePerson(personNavMatch[1]);
       if (cached) {
         const check = validateSameOriginRoute(cached.route);
         if (check.ok) {
+          if (isSameCurrentRoute(check.href)) {
+            return {
+              handled: true,
+              local: true,
+              reply: `You're already on **${escapeMdCell(cached.name)}**'s profile (\`${escapeMdCode(check.href)}\`).`,
+            };
+          }
           return {
             handled: true,
             local: true,
             reply: `Opening **${escapeMdCell(cached.name)}** (\`${escapeMdCode(check.href)}\`).`,
+            domPlan: { steps: [{ type: "navigate", route: check.href, label: cached.name }] },
+          };
+        }
+      }
+    }
+
+    // 2d. 0ms compound navigation (`open <person>'s profile and <follow-up task>`) when destination is cached
+    const compoundPersonNav = hasCompoundJoin
+      ? text.match(/^(?:please\s+)?(?:open|go\s+to|navigate\s+to|pull\s+up|take\s+me\s+to|view|show\s+me)\s+([a-zA-Z][a-zA-Z0-9 .'\-]{1,60}?)(?:(?:'s|’s)?\s+(?:person\s+)?profile)\s+(?:and(?:\s+then)?|then)\s+(.+)$/i)
+      : null;
+    if (compoundPersonNav) {
+      const cached = lookupCachedOrPagePerson(compoundPersonNav[1]);
+      const followUp = String(compoundPersonNav[2] || "").trim().replace(/\.+$/, "");
+      if (cached && followUp) {
+        const check = validateSameOriginRoute(cached.route);
+        if (check.ok && !isSameCurrentRoute(check.href)) {
+          return {
+            handled: true,
+            local: true,
+            continueFollowUp: followUp,
+            reply: `Opening **${escapeMdCell(cached.name)}** (\`${escapeMdCode(check.href)}\`), then continuing: *${escapeMdCell(followUp)}*.`,
             domPlan: { steps: [{ type: "navigate", route: check.href, label: cached.name }] },
           };
         }
@@ -2148,17 +2797,158 @@
     } catch {}
   }
 
+  function hasAnyFilledHighlight() {
+    for (const root of getActiveSearchRoots()) {
+      if (root.querySelector(".hearth-field-filled")) return true;
+    }
+    return false;
+  }
+
+  function bindDocInteractionListeners(doc) {
+    if (!doc || boundFrameDocs.has(doc)) return;
+    boundFrameDocs.add(doc);
+
+    // Passive privacy-safe session activity observer + live ghost-highlight dismissal when the user interacts with the page or modal iframe
+    doc.addEventListener(
+      "click",
+      (e) => {
+        if (activePlanRunning) return;
+        const target = e.target;
+        if (!target || target.nodeType !== 1 || target.closest("#hearth-root") || target.closest("[data-hearth-overlay]")) return;
+        const hit = target.closest(INTERACTIVE_ANCESTOR_SELECTOR);
+        const label = hit ? elementLabel(hit) : "";
+        const safeInteractive = !!(hit && label && !isSensitiveField(hit, label));
+        const confirmedSubmit = !!(
+          activeSubmitStopEl &&
+          (target === activeSubmitStopEl ||
+            activeSubmitStopEl.contains(target) ||
+            (hit && (hit === activeSubmitStopEl || activeSubmitStopEl.contains(hit) || hit.contains(activeSubmitStopEl))))
+        );
+        if (confirmedSubmit) {
+          const submitName = (safeInteractive ? label : "") || activeSubmitStopLabel;
+          if (submitName) {
+            recordUserActivity({
+              type: "click",
+              label: submitName,
+              submitGuarded: true,
+              confirmedSubmit: true,
+            });
+          }
+          clearSpotlight({ clearFilled: true, hideCursor: true });
+          notifyDomChanged();
+          return;
+        }
+
+        const hadHighlight = !!(activeRing || activeSubmitStopEl || hasAnyFilledHighlight());
+        const prevSubmitLabel = activeSubmitStopLabel;
+        if (safeInteractive) {
+          recordUserActivity({
+            type: "click",
+            label,
+            detail: prevSubmitLabel ? `cleared "${prevSubmitLabel}" highlight` : undefined,
+            submitGuarded: isSubmitGuarded(hit),
+            dismissedSubmit: !!prevSubmitLabel,
+            dismissedSubmitLabel: prevSubmitLabel || undefined,
+          });
+          if (hadHighlight) {
+            clearSpotlight({ clearFilled: true, hideCursor: true });
+            notifyDomChanged();
+          }
+          return;
+        }
+
+        if (hadHighlight) {
+          clearSpotlight({ clearFilled: true, hideCursor: true, reason: "clicked off on page" });
+          notifyDomChanged();
+        }
+      },
+      true
+    );
+
+    doc.addEventListener(
+      "focusout",
+      (e) => {
+        if (activePlanRunning) return;
+        const el = e.target;
+        if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return;
+        if (!activeRing && !hasAnyFilledHighlight()) return;
+        requestAnimationFrame(() => reconcileActiveOverlays("control closed"));
+        setTimeout(() => reconcileActiveOverlays("control closed"), 180);
+      },
+      true
+    );
+
+    doc.addEventListener(
+      "input",
+      (e) => {
+        if (activePlanRunning) return;
+        const el = e.target;
+        if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return;
+        const filled = el.classList.contains("hearth-field-filled") ? el : el.closest(".hearth-field-filled");
+        if (filled) filled.classList.remove("hearth-field-filled");
+      },
+      true
+    );
+
+    doc.addEventListener(
+      "change",
+      (e) => {
+        if (activePlanRunning) return;
+        const el = e.target;
+        if (!el || el.nodeType !== 1 || el.closest("#hearth-root") || el.closest("[data-hearth-overlay]")) return;
+        const filled = el.classList.contains("hearth-field-filled") ? el : el.closest(".hearth-field-filled");
+        if (filled) filled.classList.remove("hearth-field-filled");
+        const label = elementLabel(el);
+        if (!label || isSensitiveField(el, label)) return;
+        let detail = "";
+        if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+          detail = el.checked ? "checked" : "unchecked";
+        } else if (el.tagName === "SELECT") {
+          detail = (el.options?.[el.selectedIndex]?.textContent || "").trim().slice(0, 48);
+        } else if (typeof el.value === "string") {
+          detail = `updated (${el.value.length} chars)`;
+        }
+        recordUserActivity({ type: "edit", label, detail });
+      },
+      true
+    );
+  }
+
+  function bindModalFrameListeners() {
+    for (const mf of getVisibleModalFrames()) {
+      bindDocInteractionListeners(mf.doc);
+    }
+  }
+
+  function notifyModalFrameChanged() {
+    bindModalFrameListeners();
+    reconcileActiveOverlays("control closed");
+    notifyDomChanged();
+  }
+
   let observerStarted = false;
   function startDomObserver() {
     if (observerStarted || !document.body) return;
     observerStarted = true;
     completePendingNavArrival();
     recordCurrentPersonIfApplicable();
+    const initTitle = String(document.title || "").split("|")[0].trim();
+    recordUserActivity({ type: "visit", label: initTitle || location.pathname });
     indexPage();
     bindWebFormsHook();
     window.addEventListener("load", bindWebFormsHook);
-    window.addEventListener("popstate", notifyDomChanged);
-    window.addEventListener("hashchange", notifyDomChanged);
+    window.addEventListener("popstate", () => {
+      clearSpotlight({ clearFilled: true, hideCursor: true, reason: "navigated away" });
+      recordUserActivity({ type: "visit", label: String(document.title || "").split("|")[0].trim() || location.pathname });
+      notifyDomChanged();
+    });
+    window.addEventListener("hashchange", () => {
+      clearSpotlight({ clearFilled: true, hideCursor: true, reason: "navigated away" });
+      notifyDomChanged();
+    });
+
+    bindDocInteractionListeners(document);
+    bindModalFrameListeners();
 
     try {
       const isOverlayNode = (n) =>
@@ -2170,6 +2960,8 @@
             [...m.addedNodes].some((n) => !isOverlayNode(n)) ||
             [...m.removedNodes].some((n) => !isOverlayNode(n));
           if (touchedApp) {
+            bindModalFrameListeners();
+            reconcileActiveOverlays("control closed");
             notifyDomChanged();
             break;
           }
@@ -2177,6 +2969,15 @@
       });
       mo.observe(document.body, { childList: true, subtree: true });
     } catch {}
+  }
+
+  function recordApprovalCommit(title, message) {
+    return recordUserActivity({
+      type: "approve",
+      label: String(title || "Approved action").slice(0, 64),
+      detail: String(message || "").slice(0, 64),
+      confirmedSubmit: true,
+    });
   }
 
   window.__HEARTH_DRIVER__ = {
@@ -2189,6 +2990,8 @@
     fillField,
     runPlan,
     clearSpotlight,
+    reconcileActiveOverlays,
+    notifyModalFrameChanged,
     dismissAllHelpers,
     showSpotlight,
     isGuidedMotionEnabled,
@@ -2198,6 +3001,9 @@
     validateSameOriginRoute,
     redactUrlString,
     rememberPersonRoute,
+    recordApprovalCommit,
+    getRecentActivity,
+    clearUserActivity,
     startDomObserver,
     glideCursorTo,
     ensureElementUnobstructed,

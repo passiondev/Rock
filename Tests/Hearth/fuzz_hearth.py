@@ -132,6 +132,16 @@ def main() -> int:
                     content_type="application/json",
                     body=json.dumps({"ok": True, "feedbackId": 901, "category": fb_json.get("category") or "Idea"}),
                 )
+            elif url.endswith("/api/Hearth/Approve"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "ok": True,
+                        "message": 'Created draft Page #3901 ("Hearth Sandbox") at /page/3901.',
+                        "cacheEvent": "PageCache.FlushPage(3673) + PageCache.FlushPage(3901)",
+                    }),
+                )
             elif url.endswith("/api/Hearth/Chat"):
                 chat_mode["calls"] = chat_mode.get("calls", 0) + 1
                 if chat_mode["kind"] == "html_502":
@@ -139,6 +149,25 @@ def main() -> int:
                     return
                 body_json = route.request.post_data_json or {}
                 chat_mode["last_req"] = body_json
+                if chat_mode["kind"] == "approval_card":
+                    chat_mode["kind"] = "md_fuzz"
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({
+                            "reply": "Ready for your approval to create Hearth Sandbox.",
+                            "tier": "A",
+                            "thinking": "low",
+                            "approval": {
+                                "token": "tok-page-3901",
+                                "title": 'Create Draft Page "Hearth Sandbox"',
+                                "summary": "Creates a draft page.",
+                                "beforeText": "Not created yet.",
+                                "afterText": "Name: Hearth Sandbox",
+                            },
+                        }),
+                    )
+                    return
                 adversarial_md = "\n".join([
                     "# ",
                     "## ",
@@ -510,6 +539,24 @@ def main() -> int:
 
             const fillRes = await d.runPlan({ steps: [{ type: 'fill', target: '#r2PubInput', value: 'hello' }] });
             const autoStopPickedSave = fillRes.stoppedBeforeSubmit === true && /save/i.test(fillRes.submitLabel || '') && !/delete/i.test(fillRes.submitLabel || '');
+            // Verify single tooltip (no duplicate cursor pill) and hover-only dismiss X (opacity 0 at rest)
+            const dismissAtRest = document.querySelector('.hearth-spotlight-dismiss');
+            const hoverDismissHidden = !!dismissAtRest && getComputedStyle(dismissAtRest).opacity === '0';
+            d.setGuidedMotionEnabled(true);
+            await d.clickSafe('#r2RealSave');
+            const curEl = document.querySelector('.hearth-cursor');
+            const singleTooltipOnly = !!curEl && curEl.classList.contains('pill-hidden') && !!document.querySelector('.hearth-spotlight-tag');
+            const saveRect = document.getElementById('r2RealSave').getBoundingClientRect();
+            const curRect = curEl?.getBoundingClientRect();
+            const cursorAtBottomRight = !!curRect && curRect.left >= saveRect.left + saveRect.width * 0.5 && curRect.top >= saveRect.top + saveRect.height * 0.4;
+            // User clicks the highlighted Save button -> Hearth tracks confirmedSubmit in session activity & omits sensitive edits
+            document.getElementById('r2RealSave').click();
+            const ssnEl = document.getElementById('tbSSN');
+            ssnEl.dispatchEvent(new Event('change', { bubbles: true }));
+            const recentActs = d.getRecentActivity();
+            const trackedUserSave = recentActs.some(a => a.type === 'click' && a.label === 'Save' && a.confirmedSubmit === true);
+            const omittedSensitiveAct = !recentActs.some(a => /ssn|pastoral|123-45/i.test(`${a.label} ${a.detail || ''}`));
+            d.setGuidedMotionEnabled(false);
             d.dismissAllHelpers();
 
             // Tab switch stale ref cleanup
@@ -566,10 +613,95 @@ def main() -> int:
             const fbDraftPreserved = sr.getElementById('fb-summary')?.value === 'abc' && sr.getElementById('fb-category')?.value === 'Bug';
             sr.getElementById('btn-settings-back').click();
 
+            // Check '/' shortcut focuses Hearth input (and does NOT hijack when already typing in a Rock input)
+            const tbPub = document.getElementById('r2PubInput');
+            tbPub.focus();
+            const slashInInput = new KeyboardEvent('keydown', { key: '/', cancelable: true, bubbles: true });
+            tbPub.dispatchEvent(slashInInput);
+            const slashIgnoredInRockInput = !slashInInput.defaultPrevented;
+            tbPub.blur();
+            const slashOnPage = new KeyboardEvent('keydown', { key: '/', cancelable: true, bubbles: true });
+            window.dispatchEvent(slashOnPage);
+            const slashFocusedHearth = slashOnPage.defaultPrevented && sr.activeElement === sr.getElementById('hearth-input');
+            const focusPersisted = sessionStorage.getItem('passion.hearth.inputFocused.v1') === '1';
+
+            // Exact Rock Obsidian Note 3-dots menu (.btn-overflow + ti-dots-vertical) + fail-forward click->stop_before_submit("Delete") + no same-page re-nav
+            const noteCard = document.createElement('div');
+            noteCard.innerHTML = `
+              <article class="note-view-item">
+                <header class="meta">
+                  <span class="note-type-heading">Personal Note</span>
+                  <div class="dropdown">
+                    <button id="r2NoteDots" class="btn btn-link btn-overflow" type="button" onclick="document.getElementById('r2NoteMenu').style.display='block'"><i class="ti ti-dots-vertical"></i></button>
+                    <ul id="r2NoteMenu" class="dropdown-menu" style="display:none">
+                      <li><button type="button" class="btn-link"><i class="ti ti-pencil"></i> Edit</button></li>
+                      <li><button id="r2NoteDelBtn" type="button" class="btn-link remove-note" onclick="window.__r2NoteDeleted=true"><i class="ti ti-trash"></i> Delete</button></li>
+                    </ul>
+                  </div>
+                </header>
+                <div class="note-content"><div class="note-text">Best coworker ever</div></div>
+              </article>
+              <article class="note-view-item">
+                <header class="meta">
+                  <span class="note-type-heading">Pastoral Care</span>
+                  <div class="dropdown">
+                    <button id="r2PastoralDots" class="btn btn-link btn-overflow" type="button"><i class="ti ti-dots-vertical"></i></button>
+                  </div>
+                </header>
+                <div class="note-content"><div class="note-text">Private counseling</div></div>
+              </article>
+            `;
+            box.appendChild(noteCard);
+            const idxNote = d.indexPage();
+            const noteDotsIndexed = idxNote.buttons.some(b => b.id === 'r2NoteDots' && /Best coworker ever/i.test(b.label) && /Delete/i.test(b.label));
+            const pastoralDotsOmitted = !idxNote.buttons.some(b => b.id === 'r2PastoralDots' || /Private counseling/i.test(b.label || ''));
+            const failForwardRes = await d.runPlan({
+                steps: [
+                    { type: 'click', target: '#r2NoteDots' },
+                    { type: 'stop_before_submit', target: 'Delete (in Note menu for "Best coworker ever")' },
+                ],
+            });
+            const failForwardStoppedDelete = failForwardRes.ok === true && failForwardRes.stoppedBeforeSubmit === true && /delete/i.test(failForwardRes.submitLabel || '') && !window.__r2NoteDeleted;
+            d.dismissAllHelpers();
+            const samePageNav = await d.runPlan({ steps: [{ type: 'navigate', route: location.pathname + location.search }] });
+            const skippedSamePageNav = samePageNav.ok === true && samePageNav.navigating === false && samePageNav.alreadyHere === true;
+
+            // Living sprite presence moods: idle -> listening -> shield -> static fallback when guided motion off
+            const srMood = document.getElementById('hearth-root').shadowRoot;
+            if (srMood.getElementById('hearth-drawer')?.classList.contains('closed')) {
+                srMood.getElementById('hearth-fab')?.click();
+            }
+            const headFlame = srMood.getElementById('head-flame');
+            const headSprite = srMood.getElementById('head-sprite');
+            srMood.getElementById('hearth-input').focus();
+            const moodListening = headFlame?.dataset?.mood === 'listening';
+            d.showSpotlight(document.getElementById('tbNote'), 'Review & click "Save"', { submitStop: true });
+            const moodShield = headFlame?.dataset?.mood === 'shield' && (headSprite?.dataset?.spriteSrc || '').includes('hearth-shield.webp');
+            d.dismissAllHelpers();
+            d.setGuidedMotionEnabled(false);
+            const stillFallbackOk = (headSprite?.dataset?.spriteSrc || '').includes('hearth-badge-still.webp');
+            d.setGuidedMotionEnabled(true);
+            const hasWelcomeLantern = !!srMood.querySelector('.welcome-hero');
+
+            // Adaptive Dark Mode sync with Rock <html theme="dark|light">
+            const rootHost = document.getElementById('hearth-root');
+            document.documentElement.setAttribute('theme', 'dark');
+            await new Promise(r => setTimeout(r, 30));
+            const darkModeSynced = rootHost?.getAttribute('data-theme') === 'dark';
+            document.documentElement.setAttribute('theme', 'light');
+            await new Promise(r => setTimeout(r, 30));
+            const lightModeSynced = rootHost?.getAttribute('data-theme') === 'light';
+            document.documentElement.removeAttribute('theme');
+
             box.remove();
             return {
                 rckipidRedacted, encodedFenceOk, pastoralBlocked, iconSaveStopped,
-                autoStopPickedSave, staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
+                autoStopPickedSave, hoverDismissHidden, singleTooltipOnly, cursorAtBottomRight,
+                trackedUserSave, omittedSensitiveAct,
+                noteDotsIndexed, pastoralDotsOmitted, failForwardStoppedDelete, skippedSamePageNav,
+                moodListening, moodShield, stillFallbackOk, hasWelcomeLantern, darkModeSynced, lightModeSynced,
+                slashIgnoredInRockInput, slashFocusedHearth, focusPersisted,
+                staleRefsCleared, switchSingleRef, navDotClean, namedScreensOk,
                 sliderSafe, mdEscaped, fbDraftPreserved,
             };
         }""")
@@ -674,6 +806,350 @@ def main() -> int:
         if nocb_chat_calls["n"] != 1 or nocb_chat_calls.get("last_dom") is not None or nocb_res["inputVal"] != "" or nocb_res["stampedRefs"] != 0:
             failures.append(f"FAIL [cobrowse-flag-gate]: coBrowse=false still ran local indexer or runPlan ({nocb_chat_calls}, {nocb_res})")
         ctx_nocb.close()
+
+        # Check 13: Cross-page multi-step continuation across full Rock MPA navigation
+        ctx_cont = browser.new_context(viewport={"width": 1280, "height": 800})
+        page_cont = ctx_cont.new_page()
+        cont_calls = {"prompts": [], "routes": []}
+        DEST_NOTE_HTML = """<!doctype html><html><head><title>Justin Barnett | CONNECT</title></head><body>
+            <h1>Justin Barnett</h1>
+            <article class="note-view-item note-type-personal-note">
+                <div class="dropdown">
+                    <button id="cNoteDots" class="btn btn-link btn-overflow" type="button"
+                        onclick="this.parentElement.classList.toggle('open'); this.nextElementSibling.style.display = this.parentElement.classList.contains('open') ? 'block' : 'none';">
+                        <i class="ti ti-dots-vertical"></i>
+                    </button>
+                    <ul class="dropdown-menu" style="display:none">
+                        <li><button id="cNoteDel" class="btn-link remove-note" type="button" onclick="window.__cNoteDeleted = true;"><i class="ti ti-trash"></i> Delete</button></li>
+                    </ul>
+                </div>
+                <div class="note-content"><div class="note-text">Test Note</div></div>
+            </article>
+        </body></html>"""
+        def cont_route(r):
+            u = r.request.url
+            if u == "https://hearth-cont.test/staff/home":
+                r.fulfill(status=200, content_type="text/html", body="<!doctype html><html><body><h1>Staff Home</h1></body></html>")
+            elif u == "https://hearth-cont.test/Person/17009":
+                r.fulfill(status=200, content_type="text/html", body=DEST_NOTE_HTML)
+            elif u == "https://hearth-cont.test/giving":
+                r.fulfill(status=200, content_type="text/html", body="<!doctype html><html><body><h1>Giving</h1></body></html>")
+            elif u.endswith("/api/Hearth/Status"):
+                r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "ok": True, "enabled": True, "configured": True, "defaultTier": "B", "defaultThinking": "off",
+                    "flags": {"enabled": True, "coBrowse": True, "writeApprovals": True, "allowAdmins": True},
+                    "staff": {"id": 1, "name": "Pilot", "isAdmin": True, "roleLabel": "Admin"},
+                    "usage": {"turns": 0, "estimatedUsd": 0, "dailyCapUsd": 5}, "tools": [], "audit": [],
+                }))
+            elif u.endswith("/api/Hearth/Chat"):
+                body = r.request.post_data_json or {}
+                route_now = (body.get("context") or {}).get("route") or ""
+                cont_calls["prompts"].append(body.get("prompt") or "")
+                cont_calls["routes"].append(route_now)
+                if "/staff/home" in route_now:
+                    r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                        "reply": "Opening `/Person/17009`.",
+                        "tier": "B",
+                        "domPlan": {"steps": [{"type": "navigate", "route": "/Person/17009", "label": "Justin Barnett"}]},
+                    }))
+                else:
+                    r.fulfill(status=200, content_type="application/json", body=json.dumps({
+                        "reply": "Opened Test Note menu and paused on Delete.",
+                        "tier": "B",
+                        "domPlan": {"steps": [
+                            {"type": "click", "target": "#cNoteDots"},
+                            {"type": "stop_before_submit", "target": 'Delete (note menu item for "Test Note")'},
+                        ]},
+                    }))
+            else:
+                r.abort()
+        page_cont.route("https://hearth-cont.test/**", cont_route)
+        page_cont.goto("https://hearth-cont.test/staff/home")
+        page_cont.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
+        page_cont.add_script_tag(content=DRIVER_JS)
+        page_cont.add_script_tag(content=DRAWER_JS)
+        page_cont.wait_for_timeout(300)
+        with page_cont.expect_navigation(url="https://hearth-cont.test/Person/17009", timeout=10000):
+            page_cont.evaluate("""() => {
+                window.__HEARTH_DRIVER__.setGuidedMotionEnabled(false);
+                const sr = document.getElementById('hearth-root').shadowRoot;
+                sr.getElementById('hearth-fab').click();
+                const inp = sr.getElementById('hearth-input');
+                inp.value = "open justin barnett's profile and delete the test note";
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                sr.getElementById('hearth-send').click();
+            }""")
+        # Inject Hearth on the newly navigated destination page (simulating Rock's Site #1 header)
+        page_cont.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
+        page_cont.add_script_tag(content=DRIVER_JS)
+        page_cont.add_script_tag(content=DRAWER_JS)
+        page_cont.wait_for_timeout(1200)
+        cont_res = page_cont.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const userBubbles = sr.querySelectorAll('.msg.user').length;
+            const hasSubmitRing = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            const pendingRemaining = sessionStorage.getItem('passion.hearth.pendingContinue.v1');
+            return {
+                userBubbles,
+                hasSubmitRing,
+                pendingRemaining,
+                noteDeleted: !!window.__cNoteDeleted,
+            };
+        }""")
+        # Verify fenced route never auto-continues even if a pending record exists
+        page_cont.evaluate("""() => {
+            sessionStorage.setItem('passion.hearth.pendingContinue.v1', JSON.stringify({
+                originalPrompt: 'open giving and edit',
+                followUpTask: 'edit',
+                remainingSteps: [],
+                fromRoute: '/Person/17009',
+                targetRoute: '/giving',
+                hops: 1,
+                createdAt: Date.now()
+            }));
+        }""")
+        page_cont.goto("https://hearth-cont.test/giving")
+        page_cont.add_script_tag(content="window.__HEARTH__={apiBase:'/api/Hearth'};")
+        page_cont.add_script_tag(content=DRIVER_JS)
+        page_cont.add_script_tag(content=DRAWER_JS)
+        page_cont.wait_for_timeout(450)
+        fenced_cleared = page_cont.evaluate("() => sessionStorage.getItem('passion.hearth.pendingContinue.v1') === null")
+        if (
+            len(cont_calls["prompts"]) != 2
+            or "/Person/17009" not in cont_calls["routes"][1]
+            or "delete the test note" not in cont_calls["prompts"][1].lower()
+            or cont_res["userBubbles"] != 1
+            or not cont_res["hasSubmitRing"]
+            or cont_res["pendingRemaining"] is not None
+            or cont_res["noteDeleted"]
+            or not fenced_cleared
+        ):
+            failures.append(f"FAIL [cross-page-continuation]: Unexpected continuation state ({cont_calls}, {cont_res}, fenced_cleared={fenced_cleared})")
+        ctx_cont.close()
+
+        # Check 14: Ghost highlight elimination + live state sync (click-off, Obsidian note collapse, DOM removal, drawer click preservation)
+        ghost_res = page.evaluate("""async () => {
+            const d = window.__HEARTH_DRIVER__;
+            d.setGuidedMotionEnabled(false);
+            d.dismissAllHelpers();
+
+            const host = document.createElement('div');
+            host.id = 'ghostNoteWrap';
+            host.style.cssText = 'position:relative;margin:16px;padding:12px;border:1px solid #444;';
+            host.innerHTML = `
+              <div id="ghostOutsideBg" style="width:200px;height:40px;margin-bottom:8px;">Outside Area</div>
+              <form id="ghostNoteForm">
+                <div id="ghostComposer" class="note-composer">
+                  <textarea id="ghostNoteInput" placeholder="Write a note..."></textarea>
+                  <div id="ghostFooter" style="display:flex;gap:8px;margin-top:8px;">
+                    <button id="ghostSaveBtn" type="button" class="btn btn-primary">Save Note</button>
+                    <button id="ghostCancelBtn" type="button" class="btn btn-link">Cancel</button>
+                  </div>
+                </div>
+              </form>
+            `;
+            document.body.appendChild(host);
+
+            // Case A: Fill + submit-stop highlight -> click inside Hearth drawer keeps highlight alive; click on empty background clears BOTH ring & filled border and records dismissal
+            const planA = await d.runPlan({ steps: [{ type: 'fill', target: '#ghostNoteInput', value: 'Follow up Sunday' }] });
+            const hadRingA = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            const hadFilledA = document.getElementById('ghostNoteInput').classList.contains('hearth-field-filled');
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            sr.getElementById('hearth-input').click();
+            await new Promise(r => setTimeout(r, 60));
+            const keptOnDrawerClick = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+
+            document.getElementById('ghostOutsideBg').click();
+            await new Promise(r => setTimeout(r, 80));
+            const ringAfterBgClick = !!document.querySelector('.hearth-spotlight-ring');
+            const filledAfterBgClick = !!document.querySelector('.hearth-field-filled');
+            const actsAfterBg = d.getRecentActivity();
+            const recordedBgDismiss = actsAfterBg.some(a => a.type === 'dismiss' && a.dismissedSubmit === true && /Save Note/i.test(a.label || ''));
+            const drawerLogAfterBg = [...sr.querySelectorAll('.cobrowse-log')].map(el => el.textContent || '').join(' ');
+            const drawerSyncedBg = drawerLogAfterBg.includes('Highlight cleared ("Save Note")');
+
+            // Case B: Obsidian composer hides footer via display:none (v-show collapse without clicking Save Note) -> zero ghost ring & zero filled outline
+            await d.runPlan({ steps: [{ type: 'fill', target: '#ghostNoteInput', value: 'Collapse test' }] });
+            const hadRingB = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            document.getElementById('ghostFooter').style.display = 'none';
+            await new Promise(r => setTimeout(r, 120));
+            const ringAfterHide = !!document.querySelector('.hearth-spotlight-ring');
+            const filledAfterHide = !!document.querySelector('.hearth-field-filled');
+            const actsAfterHide = d.getRecentActivity();
+            const recordedCloseDismiss = actsAfterHide.some(a => a.type === 'dismiss' && a.detail === 'control closed' && /Save Note/i.test(a.label || ''));
+
+            // Case C: Highlighted button unmounted from DOM -> zero ghost ring
+            document.getElementById('ghostFooter').style.display = 'flex';
+            await d.clickSafe('#ghostSaveBtn');
+            const hadRingC = !!document.querySelector('.hearth-spotlight-ring.submit-stop');
+            document.getElementById('ghostSaveBtn').remove();
+            await new Promise(r => setTimeout(r, 120));
+            const ringAfterRemove = !!document.querySelector('.hearth-spotlight-ring');
+
+            host.remove();
+            return {
+                stoppedOk: planA.stoppedBeforeSubmit === true,
+                hadRingA,
+                hadFilledA,
+                keptOnDrawerClick,
+                ringAfterBgClick,
+                filledAfterBgClick,
+                recordedBgDismiss,
+                drawerSyncedBg,
+                hadRingB,
+                ringAfterHide,
+                filledAfterHide,
+                recordedCloseDismiss,
+                hadRingC,
+                ringAfterRemove,
+            };
+        }""")
+        if (
+            not ghost_res["stoppedOk"]
+            or not ghost_res["hadRingA"]
+            or not ghost_res["hadFilledA"]
+            or not ghost_res["keptOnDrawerClick"]
+            or ghost_res["ringAfterBgClick"]
+            or ghost_res["filledAfterBgClick"]
+            or not ghost_res["recordedBgDismiss"]
+            or not ghost_res["drawerSyncedBg"]
+            or not ghost_res["hadRingB"]
+            or ghost_res["ringAfterHide"]
+            or ghost_res["filledAfterHide"]
+            or not ghost_res["recordedCloseDismiss"]
+            or not ghost_res["hadRingC"]
+            or ghost_res["ringAfterRemove"]
+        ):
+            failures.append(f"FAIL [no-ghost-spotlight]: Unexpected ghost-highlight lifecycle result: {ghost_res}")
+
+        # Check 15: Rock same-origin modal iframe must NEVER spawn a duplicate Hearth drawer, and top Hearth must index + drive + spotlight inside it
+        modal_res = page.evaluate("""async ([driverSrc, drawerSrc]) => {
+            const d = window.__HEARTH_DRIVER__;
+            d.setGuidedMotionEnabled(false);
+            d.dismissAllHelpers();
+
+            const modalWrap = document.createElement('div');
+            modalWrap.className = 'modal show';
+            modalWrap.style.cssText = 'position:fixed;left:120px;top:90px;width:680px;height:420px;z-index:200;background:#111;';
+            modalWrap.innerHTML = '<div class="modal-header"><h3 class="modal-title">Child Pages</h3></div>';
+            const ifr = document.createElement('iframe');
+            ifr.id = 'rockModalFrame';
+            ifr.style.cssText = 'width:680px;height:360px;border:0;display:block;';
+            modalWrap.appendChild(ifr);
+            document.body.appendChild(modalWrap);
+
+            const idoc = ifr.contentDocument;
+            idoc.open();
+            idoc.write(`<!doctype html><html><body data-page-id="29" style="margin:0;padding:16px;">
+              <h1>Child Pages</h1>
+              <form id="childPageForm">
+                <label for="tbChildName">Page Title</label>
+                <input id="tbChildName" type="text" placeholder="Enter page title" />
+                <button id="btnSaveChildPage" type="button" class="btn btn-primary" onclick="window.__childSaved=true">Save</button>
+              </form>
+            </body></html>`);
+            idoc.close();
+
+            // Simulate Site #1 PageHeaderContent loading Hearth driver + drawer inside the modal iframe
+            const s1 = idoc.createElement('script');
+            s1.textContent = driverSrc;
+            idoc.body.appendChild(s1);
+            const s2 = idoc.createElement('script');
+            s2.textContent = drawerSrc;
+            idoc.body.appendChild(s2);
+            await new Promise(r => setTimeout(r, 80));
+
+            const duplicateDrawerInIframe = !!idoc.getElementById('hearth-root');
+            const idx = d.indexPage();
+            const modalHasTitle = /Child Pages.*#29/i.test(idx.activeModal || '');
+            const modalInputFound = idx.inputs.some(i => i.id === 'tbChildName' && i.section === 'modal');
+            const modalBtnFound = idx.buttons.some(b => b.id === 'btnSaveChildPage' && b.section === 'modal');
+
+            // Fill + auto-stop inside the modal iframe, verify spotlight coordinates are translated into top-window viewport
+            const planRes = await d.runPlan({ steps: [{ type: 'fill', target: 'Page Title', value: 'Hearth Test Sandbox' }] });
+            const valInIframe = idoc.getElementById('tbChildName').value;
+            const ringEl = document.querySelector('.hearth-spotlight-ring.submit-stop');
+            const frameRect = ifr.getBoundingClientRect();
+            const ringRect = ringEl?.getBoundingClientRect();
+            const ringInsideFrameViewport = !!ringRect && ringRect.left >= frameRect.left - 8 && ringRect.top >= frameRect.top - 8;
+
+            // Hiding the modal removes the spotlight ring and filled highlight cleanly
+            modalWrap.style.display = 'none';
+            await new Promise(r => setTimeout(r, 120));
+            const ringAfterModalClose = !!document.querySelector('.hearth-spotlight-ring');
+            const filledAfterModalClose = !!idoc.querySelector('.hearth-field-filled');
+            const navPages = d.tryDeterministicCommand('open cms pages');
+            const navReports = d.tryDeterministicCommand('open reports');
+
+            modalWrap.remove();
+            return {
+                duplicateDrawerInIframe,
+                modalHasTitle,
+                modalInputFound,
+                modalBtnFound,
+                stoppedBeforeSave: planRes.stoppedBeforeSubmit === true,
+                valInIframe,
+                ringInsideFrameViewport,
+                ringAfterModalClose,
+                filledAfterModalClose,
+                navPagesOk: navPages?.domPlan?.steps?.[0]?.route === '/admin/cms/pages',
+                navReportsOk: navReports?.domPlan?.steps?.[0]?.route === '/reporting/reports',
+            };
+        }""", [DRIVER_JS, DRAWER_JS])
+        if (
+            modal_res["duplicateDrawerInIframe"]
+            or not modal_res["modalHasTitle"]
+            or not modal_res["modalInputFound"]
+            or not modal_res["modalBtnFound"]
+            or not modal_res["stoppedBeforeSave"]
+            or modal_res["valInIframe"] != "Hearth Test Sandbox"
+            or not modal_res["ringInsideFrameViewport"]
+            or modal_res["ringAfterModalClose"]
+            or modal_res["filledAfterModalClose"]
+            or not modal_res["navPagesOk"]
+            or not modal_res["navReportsOk"]
+        ):
+            failures.append(f"FAIL [modal-iframe-cobrowse]: Unexpected modal iframe result: {modal_res}")
+
+        # Check 16: Approval confirmation sends server result as user role on next turn & renders direct Open /page/3901 button
+        page.unroute("https://hearth-fuzz.test/api/Hearth/Chat", md_batch_handler)
+        chat_mode["kind"] = "approval_card"
+        page.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const inp = sr.getElementById('hearth-input');
+            inp.value = 'propose draft page sandbox';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            sr.getElementById('hearth-send').click();
+        }""")
+        page.wait_for_function("""() => {
+            const sr = document.getElementById('hearth-root')?.shadowRoot;
+            return !!sr?.querySelector('[data-approve-token="tok-page-3901"]');
+        }""", timeout=5000)
+        page.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            sr.querySelector('[data-approve-token="tok-page-3901"]').click();
+        }""")
+        page.wait_for_function("""() => {
+            const sr = document.getElementById('hearth-root')?.shadowRoot;
+            return !!sr?.querySelector('[data-open-route="/page/3901"]');
+        }""", timeout=5000)
+        page.evaluate("""() => {
+            const sr = document.getElementById('hearth-root').shadowRoot;
+            const inp = sr.getElementById('hearth-input');
+            inp.value = 'navigate to this page';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            sr.getElementById('hearth-send').click();
+        }""")
+        page.wait_for_timeout(450)
+        ap_hist = (chat_mode.get("last_req") or {}).get("history") or []
+        ap_acts = page.evaluate("() => window.__HEARTH_DRIVER__.getRecentActivity()")
+        has_user_confirm_turn = any(
+            h.get("role") == "user" and "[Staff clicked Approve & Apply; server confirmed]" in (h.get("text") or "") and "/page/3901" in (h.get("text") or "")
+            for h in ap_hist
+        )
+        has_approve_activity = any(a.get("type") == "approve" and "/page/3901" in (a.get("detail") or "") for a in ap_acts)
+        if not has_user_confirm_turn or not has_approve_activity:
+            failures.append(f"FAIL [approval-confirm-turn-role]: Expected user-role approval confirmation + activity, got hist={ap_hist[-3:]}, acts={ap_acts[-3:]}")
 
         if page_errors:
             failures.append(f"FAIL [page-errors]: Uncaught page errors: {page_errors}")
