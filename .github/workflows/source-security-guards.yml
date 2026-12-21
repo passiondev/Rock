@@ -1,0 +1,54 @@
+name: Source Security Guards
+
+# Static rules over the C# source, each one written after a real vulnerability so
+# that the whole category fails a pull request instead of waiting to be found again.
+#
+# This is its own workflow rather than a job in deployment-pipeline-tests.yml
+# because of what has to trigger it. That workflow filters on the specific paths its
+# suite reads, and deliberately does not name RockWeb/** or Rock/**. A rule about
+# how any C# file handles a bearer token has to run when any C# file changes, and
+# widening the pipeline suite's filter that far would run all of it on every
+# content change.
+#
+# It is cheap for the same reason that suite is: no Windows runner, no build, no
+# credentials. It reads text.
+#
+# There is no push trigger, on purpose. A push trigger would have to name the trunk
+# branch, which makes this file one more pin to flip at every trunk cutover
+# (test_base_branch_config.py fails a workflow that names the trunk without being on
+# its list). The trunk only takes changes through pull requests, so the
+# pull_request run is the one that gates a change.
+
+"on":
+  pull_request:
+    paths:
+      - '**/*.cs'
+      - '**/*.ashx'
+      - '**/*.ascx'
+      - '**/*.aspx'
+      - '**/*.asmx'
+      - '**/*.cshtml'
+      - 'Tests/SourceGuards/**'
+      - '.github/workflows/source-security-guards.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-security-guards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Run source security guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Run guards
+        run: python -m unittest discover -v -s Tests/SourceGuards -p "test_*.py"
