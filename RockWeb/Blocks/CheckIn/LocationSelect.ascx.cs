@@ -118,7 +118,7 @@ namespace RockWeb.Blocks.CheckIn
                     return false;
                 }
 
-                var availLocations = group.GetAvailableLocations( schedule );
+                var availLocations = group.GetAvailableLocations( schedule ) ?? new List<CheckInLocation>();
                 if ( availLocations.Any() )
                 {
                     if ( availLocations.Count == 1 )
@@ -131,7 +131,7 @@ namespace RockWeb.Blocks.CheckIn
                         else
                         {
                             var location = availLocations.First();
-                            if ( schedule == null )
+                            if ( schedule?.Schedule == null )
                             {
                                 location.Selected = true;
                             }
@@ -211,7 +211,7 @@ namespace RockWeb.Blocks.CheckIn
                     lTitle.Text = GetTitleText();
                     lCaption.Text = GetAttributeValue( AttributeKey.Caption );
 
-                    var availLocations = group.GetAvailableLocations( schedule );
+                    var availLocations = group.GetAvailableLocations( schedule ) ?? new List<CheckInLocation>();
                     if ( availLocations.Any() )
                     {
                         if ( availLocations.Count == 1 )
@@ -223,7 +223,7 @@ namespace RockWeb.Blocks.CheckIn
                             else
                             {
                                 var location = availLocations.First();
-                                if ( schedule == null )
+                                if ( schedule?.Schedule == null )
                                 {
                                     location.Selected = true;
                                 }
@@ -269,7 +269,7 @@ namespace RockWeb.Blocks.CheckIn
                         {
                             pnlNoOptions.Visible = true;
                             rSelection.Visible = false;
-                            lNoOptions.Text = string.Format( GetAttributeValue( AttributeKey.NoOptionMessage ),
+                            lNoOptions.Text = string.Format( GetAttributeValue( AttributeKey.NoOptionMessage ) ?? string.Empty,
                                 person.Person?.NickName,
                                 person.CurrentSchedule != null ? person.CurrentSchedule.ToString() : "this time" );
                         }
@@ -302,7 +302,7 @@ namespace RockWeb.Blocks.CheckIn
                         foreach ( var location in group.SelectedLocations( schedule ) )
                         {
                             location.Selected = false;
-                            location.SelectedForSchedule = schedule != null ?
+                            location.SelectedForSchedule = schedule?.Schedule != null ?
                                 location.SelectedForSchedule.Where( s => s != schedule.Schedule.Id ).ToList() :
                                 new List<int>();
                         }
@@ -319,17 +319,17 @@ namespace RockWeb.Blocks.CheckIn
                 return string.Empty;
             }
 
-            var selectedGroup = checkinPerson.SelectedGroupTypes( checkinPerson.CurrentSchedule ).FirstOrDefault()?.SelectedGroups( checkinPerson.CurrentSchedule ).FirstOrDefault()?.Group;
+            var selectedGroup = checkinPerson.SelectedGroupTypes( checkinPerson.CurrentSchedule )?.FirstOrDefault()?.SelectedGroups( checkinPerson.CurrentSchedule )?.FirstOrDefault()?.Group;
 
             var mergeFields = new Dictionary<string, object>
             {
-                { LavaMergeFieldName.Family, CurrentCheckInState.CheckIn.CurrentFamily?.Group },
+                { LavaMergeFieldName.Family, CurrentCheckInState?.CheckIn?.CurrentFamily?.Group },
                 { LavaMergeFieldName.Individual, checkinPerson?.Person },
                 { LavaMergeFieldName.SelectedGroup, selectedGroup },
                 { LavaMergeFieldName.SelectedSchedule, checkinPerson.CurrentSchedule?.Schedule }
             };
 
-            var locationSelectHeaderLavaTemplate = CurrentCheckInState.CheckInType?.LocationSelectHeaderLavaTemplate ?? string.Empty;
+            var locationSelectHeaderLavaTemplate = CurrentCheckInState?.CheckInType?.LocationSelectHeaderLavaTemplate ?? string.Empty;
             return locationSelectHeaderLavaTemplate.ResolveMergeFields( mergeFields );
         }
 
@@ -366,7 +366,7 @@ namespace RockWeb.Blocks.CheckIn
 
                             if ( location != null )
                             {
-                                if ( schedule == null )
+                                if ( schedule?.Schedule == null )
                                 {
                                     location.Selected = true;
                                 }
