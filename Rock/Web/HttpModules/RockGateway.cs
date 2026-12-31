@@ -284,10 +284,29 @@ namespace Rock.Web.HttpModules
 
             if ( activity != null )
             {
+                // Observability tags are optional, so a malformed host
+                // header must never fail the request.
+                Uri proxySafeUri = null;
+
+                try
+                {
+                    proxySafeUri = context.Request.UrlProxySafe();
+                }
+                catch ( UriFormatException )
+                {
+                    proxySafeUri = context.Request.Url;
+                }
+
                 // Set Attributes
-                activity?.AddTag( "http.host", context.Request.UrlProxySafe().Host );
+                if ( proxySafeUri != null )
+                {
+                    activity?.AddTag( "http.host", proxySafeUri.Host );
+                }
                 activity?.AddTag( "http.request.method", context.Request.HttpMethod );
-                activity?.AddTag( "http.url", context.Request.UrlProxySafe().AbsoluteUri );
+                if ( proxySafeUri != null )
+                {
+                    activity?.AddTag( "http.url", proxySafeUri.AbsoluteUri );
+                }
                 activity?.AddTag( "http.user_agent", context.Request.UserAgent );
                 activity?.AddTag( "server.address", context.Request.ServerVariables["LOCAL_ADDR"] );
                 activity?.AddTag( "client.address", Rock.Utility.WebRequestHelper.GetXForwardedForIpAddress( context.Request.ServerVariables["HTTP_X_FORWARDED_FOR"] )
